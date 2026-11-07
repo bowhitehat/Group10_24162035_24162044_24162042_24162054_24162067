@@ -1,0 +1,92 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const booleanFromEnv = z.preprocess(
+  (value) => String(value).toLowerCase() === 'true',
+  z.boolean(),
+);
+
+const environmentSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  HOST: z.string().default('0.0.0.0'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DB_MODE: z.enum(['mysql', 'memory']).default('mysql'),
+  DB_HOST: z.string().default('127.0.0.1'),
+  DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),
+  DB_NAME: z.string().default('zolo'),
+  DB_USER: z.string().default('root'),
+  DB_PASSWORD: z.string().default(''),
+  DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(50).default(10),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_OTP_SECRET: z.string().min(32),
+  ACCESS_TOKEN_TTL: z.string().default('15m'),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  OTP_TTL_MINUTES: z.coerce.number().int().min(1).max(30).default(5),
+  OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+  OTP_DEV_ECHO: booleanFromEnv.default(false),
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().default(587),
+  SMTP_SECURE: booleanFromEnv.default(false),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
+  SMTP_FROM: z.string().default('Zolo <no-reply@zolo.local>'),
+  SMS_WEBHOOK_URL: z.string().default(''),
+  SMS_WEBHOOK_TOKEN: z.string().default(''),
+  CORS_ORIGINS: z.string().default('*'),
+});
+
+export function loadConfig(overrides = {}) {
+  const parsed = environmentSchema.parse({ ...process.env, ...overrides });
+  const isProduction = parsed.NODE_ENV === 'production';
+  return {
+    env: parsed.NODE_ENV,
+    host: parsed.HOST,
+    port: parsed.PORT,
+    db: {
+      mode: parsed.DB_MODE,
+      host: parsed.DB_HOST,
+      port: parsed.DB_PORT,
+      name: parsed.DB_NAME,
+      user: parsed.DB_USER,
+      password: parsed.DB_PASSWORD,
+      connectionLimit: parsed.DB_CONNECTION_LIMIT,
+    },
+    jwt: {
+      accessSecret: parsed.JWT_ACCESS_SECRET,
+      otpSecret: parsed.JWT_OTP_SECRET,
+      accessTtl: parsed.ACCESS_TOKEN_TTL,
+      refreshTtlDays: parsed.REFRESH_TOKEN_TTL_DAYS,
+    },
+    otp: {
+      ttlMinutes: parsed.OTP_TTL_MINUTES,
+      maxAttempts: parsed.OTP_MAX_ATTEMPTS,
+      devEcho: !isProduction && parsed.OTP_DEV_ECHO,
+    },
+    smtp: {
+      host: parsed.SMTP_HOST,
+      port: parsed.SMTP_PORT,
+      secure: parsed.SMTP_SECURE,
+      user: parsed.SMTP_USER,
+      password: parsed.SMTP_PASSWORD,
+      from: parsed.SMTP_FROM,
+    },
+    sms: {
+      webhookUrl: parsed.SMS_WEBHOOK_URL,
+      webhookToken: parsed.SMS_WEBHOOK_TOKEN,
+    },
+    corsOrigins: parsed.CORS_ORIGINS === '*'
+      ? '*'
+      : parsed.CORS_ORIGINS.split(',').map((value) => value.trim()).filter(Boolean),
+  };
+}
+
+export function testConfig(overrides = {}) {
+  return loadConfig({
+    NODE_ENV: 'test',
+    DB_MODE: 'memory',
+    JWT_ACCESS_SECRET: 'test-access-secret-that-is-longer-than-32-characters',
+    JWT_OTP_SECRET: 'test-otp-secret-that-is-longer-than-32-characters',
+    OTP_DEV_ECHO: 'true',
+    ...overrides,
+  });
+}

@@ -1,0 +1,67 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Base.Theme.SayHello" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/zolo_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorSecondary">@color/zolo_blue</item>
+        <item name="colorSurface">@color/zolo_surface</item>
+        <item name="colorOnSurface">@color/zolo_text</item>
+        <item name="colorOutline">@color/zolo_outline</item>
+        <item name="android:colorAccent">@color/zolo_primary</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/zolo_background</item>
+        <item name="android:navigationBarColor">@color/white</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+
+    <style name="Theme.SayHello" parent="Base.Theme.SayHello" />
+
+    <style name="Widget.Zolo.Button.Primary" parent="Widget.Material3.Button">
+        <item name="android:minHeight">54dp</item>
+        <item name="cornerRadius">18dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="backgroundTint">@color/zolo_primary</item>
+    </style>
+
+    <style name="Widget.Zolo.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:minHeight">48dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="backgroundTint">@color/zolo_primary_soft</item>
+        <item name="android:textColor">@color/zolo_primary</item>
+    </style>
+
+    <style name="Widget.Zolo.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxCornerRadiusTopStart">18dp</item>
+        <item name="boxCornerRadiusTopEnd">18dp</item>
+        <item name="boxCornerRadiusBottomStart">18dp</item>
+        <item name="boxCornerRadiusBottomEnd">18dp</item>
+        <item name="boxStrokeColor">@color/zolo_primary</item>
+        <item name="hintTextColor">@color/zolo_text_secondary</item>
+    </style>
+
+    <style name="OtpDigit">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">58dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
+        <item name="android:background">@drawable/bg_otp_box</item>
+        <item name="android:gravity">center</item>
+        <item name="android:inputType">number</item>
+        <item name="android:maxLength">1</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:textColor">@color/zolo_text</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Zolo.Navigation" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Zolo.Navigation.Active" parent="TextAppearance.Zolo.Navigation">
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

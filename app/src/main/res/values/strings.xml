@@ -1,0 +1,15 @@
+
+<resources>
+    <string name="app_name">Zolo</string>
+    <string name="nav_messages">Tin nhắn</string>
+    <string name="nav_contacts">Danh bạ</string>
+    <string name="nav_profile">Cá nhân</string>
+    <string name="content_back">Quay lại</string>
+    <string name="content_notifications">Thông báo</string>
+    <string name="content_qr">Mã QR</string>
+    <string name="content_edit">Chỉnh sửa</string>
+    <string name="friend_count">%1$d bạn bè</string>
+    <string name="online_friend_count">%1$d đang online</string>
+    <string name="friend_request_count">%1$d lời mời</string>
+    <string name="friend_summary">Bạn đã kết nối với %1$d người bạn trên Zolo.</string>
+</resources>

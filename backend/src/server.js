@@ -1,0 +1,26 @@
+import { createServer } from 'node:http';
+import { loadConfig } from './config.js';
+import { createContainer } from './container.js';
+import { createApp } from './app.js';
+
+const config = loadConfig();
+const container = createContainer(config);
+const app = createApp(container);
+const server = createServer(app);
+
+server.listen(config.port, config.host, () => {
+  console.info(`Zolo API listening on http://${config.host}:${config.port}`);
+  console.info(`Database mode: ${config.db.mode}`);
+});
+
+async function shutdown(signal) {
+  console.info(`${signal} received, shutting down...`);
+  server.close(async () => {
+    await container.repository.close();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/editProfileRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/zolo_background"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp">
+        <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="Chỉnh sửa hồ sơ" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:id="@+id/saveProfileButton" android:layout_width="wrap_content" android:layout_height="48dp" android:gravity="center" android:paddingHorizontal="10dp" android:text="Lưu" android:textColor="@color/zolo_primary" android:textSize="16sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingBottom="28dp">
+
+            <FrameLayout android:layout_width="104dp" android:layout_height="104dp" android:layout_marginTop="18dp">
+                <TextView android:id="@+id/editAvatar" android:layout_width="96dp" android:layout_height="96dp" android:layout_gravity="top|start" android:background="@drawable/bg_avatar_pink" android:gravity="center" android:text="MN" android:textColor="@color/zolo_primary_dark" android:textSize="28sp" android:textStyle="bold" />
+                <TextView android:id="@+id/changeAvatarButton" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="bottom|end" android:background="@drawable/bg_circle_primary" android:gravity="center" android:text="✎" android:textColor="@color/white" android:textSize="18sp" android:textStyle="bold" />
+            </FrameLayout>
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Chạm để đổi ảnh đại diện" android:textColor="@color/zolo_primary" android:textSize="13sp" android:textStyle="bold" />
+
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="26dp" android:hint="Tên hiển thị">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/editNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName|textCapWords" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="Tên người dùng" app:helperText="Dùng để người khác tìm thấy bạn" app:prefixText="@">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/editUsernameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textNoSuggestions" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="Giới thiệu ngắn" app:counterEnabled="true" app:counterMaxLength="100">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/editBioInput" android:layout_width="match_parent" android:layout_height="100dp" android:gravity="top" android:inputType="textCapSentences|textMultiLine" android:maxLength="100" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="Ngày sinh">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/editBirthdayInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:focusable="false" android:inputType="date" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="22dp" android:text="Thông tin đã xác minh" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_card" android:orientation="vertical" android:padding="16dp">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="☎  +84 912 345 678        ✓ Đã xác minh" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="14dp" android:background="@color/zolo_outline" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="✉  minh.nguyen@gmail.com   ✓ Đã xác minh" android:textColor="@color/zolo_text" android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

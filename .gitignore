@@ -1,0 +1,15 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+
+backend/node_modules/
+backend/.env
+backend/coverage/
+*.log
+
+tmp/
+.idea/
+*.iml
