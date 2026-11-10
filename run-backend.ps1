@@ -10,19 +10,20 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendDirectory = Join-Path $projectRoot 'backend'
 
-$npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue
-if ($npmCommand) {
-    $npmPath = $npmCommand.Source
+$nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+$nodeExecutable = if ($nodeCommand) {
+    $nodeCommand.Source
+} elseif (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'nodejs\node.exe') -PathType Leaf) {
+    Join-Path $env:ProgramFiles 'nodejs\node.exe'
 } else {
-    $npmPath = Join-Path $env:ProgramFiles 'nodejs\npm.cmd'
-    if (-not (Test-Path -LiteralPath $npmPath -PathType Leaf)) {
-        throw 'Không tìm thấy npm. Hãy cài Node.js 20+ rồi mở lại PowerShell.'
-    }
-    $env:Path = "$(Split-Path -Parent $npmPath);$env:Path"
+    Join-Path $projectRoot '.local-runtime\node.exe'
+}
+if (-not (Test-Path -LiteralPath $nodeExecutable -PathType Leaf)) {
+    throw 'Không tìm thấy Node.js. Hãy cài Node.js 20+ và mở lại PowerShell.'
 }
 
 $env:NODE_ENV = 'development'
-$env:HOST = '0.0.0.0'
+$env:HOST = if ($Memory) { '127.0.0.1' } else { '0.0.0.0' }
 $env:PORT = [string]$Port
 $env:DB_HOST = if ($env:ZOLO_DB_HOST) { $env:ZOLO_DB_HOST } else { '127.0.0.1' }
 $env:DB_PORT = if ($env:ZOLO_DB_PORT) { $env:ZOLO_DB_PORT } else { '3306' }
@@ -37,11 +38,15 @@ if (-not $env:JWT_OTP_SECRET) {
     $env:JWT_OTP_SECRET = 'zolo-local-otp-secret-change-before-production-2026'
 }
 
+$env:ZOLO_SEED_MEMORY = 'false'
 if ($Memory) {
     $env:DB_MODE = 'memory'
     $env:DB_PASSWORD = ''
-    if ($Migrate -or $Seed) {
-        throw 'Không thể dùng -Migrate hoặc -Seed cùng -Memory.'
+    if ($Migrate) {
+        throw 'Không thể dùng -Migrate cùng -Memory.'
+    }
+    if ($Seed) {
+        $env:ZOLO_SEED_MEMORY = 'true'
     }
 } else {
     if ([string]::IsNullOrWhiteSpace($env:ZOLO_DB_PASSWORD)) {
@@ -56,35 +61,46 @@ Tại PowerShell ở thư mục gốc, chạy:
     $env:DB_PASSWORD = $env:ZOLO_DB_PASSWORD
 }
 
+$previousPath = $env:Path
 Push-Location $backendDirectory
 try {
     if (-not (Test-Path (Join-Path $backendDirectory 'node_modules'))) {
+        $env:Path = "$(Split-Path -Parent $nodeExecutable);$env:Path"
         Write-Host 'Đang cài dependency backend...'
         $pnpmCommand = Get-Command pnpm.cmd -CommandType Application -ErrorAction SilentlyContinue
         if ($pnpmCommand) {
             & $pnpmCommand.Source install --frozen-lockfile
         } else {
-            & $npmPath exec --yes --package=pnpm@10.34.0 -- pnpm install --frozen-lockfile
+            $npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue
+            if (-not $npmCommand) {
+                throw 'Cần pnpm hoặc npm để cài dependency backend.'
+            }
+            & $npmCommand.Source exec --yes --package=pnpm@10.34.0 -- pnpm install --frozen-lockfile
         }
         if ($LASTEXITCODE -ne 0) { throw 'pnpm install thất bại.' }
     }
 
     if ($Migrate) {
         Write-Host 'Đang áp dụng schema chung database/zolo_mysql.sql...'
-        & $npmPath run db:migrate
+        & $nodeExecutable scripts/migrate.js
         if ($LASTEXITCODE -ne 0) { throw 'Migration MySQL thất bại.' }
     }
 
-    if ($Seed) {
+    if ($Seed -and -not $Memory) {
         Write-Host 'Đang thêm dữ liệu demo dùng chung...'
-        & $npmPath run db:seed
+        & $nodeExecutable scripts/seed.js
         if ($LASTEXITCODE -ne 0) { throw 'Seed MySQL thất bại.' }
     }
 
     Write-Host "Zolo backend: http://localhost:$Port"
     Write-Host "Android Emulator API: http://10.0.2.2:$Port/api/v1"
-    & $npmPath run dev
+    if ($Memory) {
+        & $nodeExecutable src/server.js
+    } else {
+        & $nodeExecutable --watch src/server.js
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Khởi động backend thất bại.' }
 } finally {
+    $env:Path = $previousPath
     Pop-Location
 }

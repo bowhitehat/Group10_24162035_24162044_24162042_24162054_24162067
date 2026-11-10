@@ -2,9 +2,14 @@ import { createServer } from 'node:http';
 import { loadConfig } from './config.js';
 import { createContainer } from './container.js';
 import { createApp } from './app.js';
+import { seedDemo } from './services/demo-seed.js';
 
 const config = loadConfig();
 const container = createContainer(config);
+if (config.env === 'development' && config.db.mode === 'memory'
+    && process.env.ZOLO_SEED_MEMORY === 'true') {
+  await seedDemo(container.repository);
+}
 const app = createApp(container);
 const server = createServer(app);
 
