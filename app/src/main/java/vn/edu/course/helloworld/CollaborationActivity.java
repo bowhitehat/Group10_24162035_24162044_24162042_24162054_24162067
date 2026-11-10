@@ -1,5 +1,11 @@
 package vn.edu.course.helloworld;
 
+import android.Manifest;
+import android.app.DatePickerDialog;
+import android.content.pm.PackageManager;
+import android.net.InetAddresses;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -10,6 +16,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
@@ -21,20 +29,38 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.InetAddress;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
 
 public class CollaborationActivity extends AppCompatActivity {
     private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
     private static final String[] TASK_LABELS = {"Cần làm", "Đang làm", "Hoàn thành", "Đã hủy"};
+    private static final ZoneId TASK_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter TASK_DATE_LABEL = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
     private ActivityCollaborationBinding binding;
     private CollaborationViewModel model;
     private long shownGroupId;
+    private Runnable pendingLocalRequest;
+    private final ActivityResultLauncher<String> localNetworkPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                Runnable request = pendingLocalRequest;
+                pendingLocalRequest = null;
+                if (granted && request != null) {
+                    request.run();
+                } else if (!granted) {
+                    notifyUser("Hãy cho phép Zolo truy cập mạng cục bộ để kết nối backend.");
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,7 +134,8 @@ public class CollaborationActivity extends AppCompatActivity {
             label(content, "Nhập mã đã gửi tới " + model.challenge.optString("maskedDestination"), 16);
             EditText code = field(content, "Mã OTP (6 số)", "", InputType.TYPE_CLASS_NUMBER);
             button(content, "Xác minh", () -> {
-                if (value(code).matches("[0-9]{6}")) model.verifyOtp(value(code));
+                String otp = value(code);
+                if (otp.matches("[0-9]{6}")) withLocalNetworkAccess(() -> model.verifyOtp(otp));
                 else code.setError("Nhập đủ 6 số");
             });
             return;
@@ -122,8 +149,35 @@ public class CollaborationActivity extends AppCompatActivity {
                 notifyUser("Nhập tài khoản và mật khẩu");
                 return;
             }
-            model.login(value(account), password.getText().toString());
+            String username = value(account);
+            String secret = password.getText().toString();
+            withLocalNetworkAccess(() -> model.login(username, secret));
         });
+    }
+
+    private void withLocalNetworkAccess(Runnable request) {
+        if (!usesLocalNetwork()
+                || checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) {
+            request.run();
+            return;
+        }
+        pendingLocalRequest = request;
+        localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+    }
+
+    private boolean usesLocalNetwork() {
+        if (Build.VERSION.SDK_INT < 37) return false;
+        String host = Uri.parse(getString(R.string.collaboration_api_url)).getHost();
+        if (host == null) return false;
+        if (host.toLowerCase(Locale.ROOT).endsWith(".local")) return true;
+        try {
+            InetAddress address = InetAddresses.parseNumericAddress(host);
+            byte[] bytes = address.getAddress();
+            return address.isSiteLocalAddress() || address.isLinkLocalAddress()
+                    || (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc);
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
     }
 
     private void renderGroups(LinearLayout content) {
@@ -288,13 +342,27 @@ public class CollaborationActivity extends AppCompatActivity {
         EditText title = field(form, "Tên công việc", text(task, "title"), InputType.TYPE_CLASS_TEXT);
         EditText description = field(form, "Mô tả (tùy chọn)", text(task, "description"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        EditText due = field(form, "Hạn (YYYY-MM-DD, tùy chọn)", text(task, "dueDate"), InputType.TYPE_CLASS_TEXT);
+        String savedDueDate = text(task, "dueDate");
+        LocalDate[] dueDate = {savedDueDate.isEmpty() ? null : LocalDate.parse(savedDueDate)};
+        MaterialButton chooseDueDate = button(form, dueDateLabel(dueDate[0]));
+        MaterialButton clearDueDate = button(form, "Bỏ hạn");
+        clearDueDate.setOnClickListener(view -> {
+            dueDate[0] = null;
+            chooseDueDate.setText(dueDateLabel(null));
+            view.setVisibility(View.GONE);
+        });
+        clearDueDate.setVisibility(dueDate[0] == null ? View.GONE : View.VISIBLE);
+        chooseDueDate.setOnClickListener(view -> showDueDatePicker(dueDate[0], date -> {
+            dueDate[0] = date;
+            chooseDueDate.setText(dueDateLabel(date));
+            clearDueDate.setVisibility(View.VISIBLE);
+        }));
         JSONArray members = model.group.optJSONArray("members");
         String[] labels = new String[members.length() + 1];
         labels[0] = "Chưa giao";
         for (int i = 0; i < members.length(); i++) labels[i + 1] = members.optJSONObject(i).optString("displayName");
         int[] selected = {task == null ? 0 : memberIndex(members, task.optLong("assigneeId")) + 1};
-        MaterialButton assignee = button(form, labels[selected[0]], () -> {});
+        MaterialButton assignee = button(form, labels[selected[0]]);
         assignee.setOnClickListener(view -> new MaterialAlertDialogBuilder(this).setTitle("Người phụ trách")
                 .setSingleChoiceItems(labels, selected[0], (dialog, index) -> {
                     selected[0] = index;
@@ -307,14 +375,14 @@ public class CollaborationActivity extends AppCompatActivity {
                 description.setError("Mô tả tối đa 4000 ký tự");
                 return false;
             }
-            String date = value(due);
-            if (!date.isEmpty() && !validDate(date)) {
-                due.setError("Nhập ngày hợp lệ theo dạng YYYY-MM-DD");
+            String date = dueDate[0] == null ? null : dueDate[0].toString();
+            if (date != null && !date.equals(savedDueDate) && dueDate[0].isBefore(LocalDate.now(TASK_TIME_ZONE))) {
+                notifyUser("Hạn công việc phải từ hôm nay trở đi");
                 return false;
             }
             Long assigneeId = selected[0] == 0 ? null : members.optJSONObject(selected[0] - 1).optLong("id");
             JSONObject data = json("title", value(title), "description", emptyToNull(value(description)),
-                    "dueDate", emptyToNull(date), "assigneeId", assigneeId);
+                    "dueDate", date, "assigneeId", assigneeId);
             if (task == null) model.mutateGroup("POST", "/tasks", data, false);
             else model.mutateGroup("PUT", "/tasks/" + task.optLong("id"), data, false);
             return true;
@@ -375,12 +443,17 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private MaterialButton button(LinearLayout parent, String text, Runnable action) {
-        MaterialButton button = new MaterialButton(this);
-        button.setText(text);
-        button.setAllCaps(false);
+        MaterialButton button = button(parent, text);
         button.setOnClickListener(view -> {
             if (!Boolean.TRUE.equals(model.busy.getValue())) action.run();
         });
+        return button;
+    }
+
+    private MaterialButton button(LinearLayout parent, String text) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setAllCaps(false);
         parent.addView(button);
         return button;
     }
@@ -401,13 +474,22 @@ public class CollaborationActivity extends AppCompatActivity {
         return false;
     }
 
-    private static boolean validDate(String value) {
-        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) return false;
-        try {
-            return LocalDate.parse(value).getYear() >= 1000;
-        } catch (DateTimeParseException error) {
-            return false;
-        }
+    private void showDueDatePicker(LocalDate current, Consumer<LocalDate> onSelect) {
+        LocalDate today = LocalDate.now(TASK_TIME_ZONE);
+        LocalDate initial = current == null || current.isBefore(today) ? today : current;
+        DatePickerDialog picker = new DatePickerDialog(this, (view, year, month, day) ->
+                onSelect.accept(LocalDate.of(year, month + 1, day)),
+                initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+        Calendar minimum = Calendar.getInstance();
+        minimum.clear();
+        minimum.set(today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth());
+        picker.getDatePicker().setMinDate(minimum.getTimeInMillis());
+        picker.setTitle("Chọn ngày đến hạn");
+        picker.show();
+    }
+
+    private static String dueDateLabel(LocalDate date) {
+        return date == null ? "Chọn ngày đến hạn" : "Hạn " + date.format(TASK_DATE_LABEL);
     }
 
     private static String value(EditText field) {
