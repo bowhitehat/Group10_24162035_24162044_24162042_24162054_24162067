@@ -33,6 +33,10 @@ public class HomeActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
 
         binding.bottomNavigation.setOnItemSelectedListener(item -> {
+            if (item.getItemId() == R.id.nav_collaboration) {
+                startActivity(new Intent(this, CollaborationActivity.class));
+                return false;
+            }
             showSection(item.getItemId());
             return true;
         });

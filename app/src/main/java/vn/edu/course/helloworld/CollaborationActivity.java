@@ -1,0 +1,444 @@
+package vn.edu.course.helloworld;
+
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.lifecycle.ViewModelProvider;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
+
+public class CollaborationActivity extends AppCompatActivity {
+    private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
+    private static final String[] TASK_LABELS = {"Cần làm", "Đang làm", "Hoàn thành", "Đã hủy"};
+    private ActivityCollaborationBinding binding;
+    private CollaborationViewModel model;
+    private long shownGroupId;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        binding = ActivityCollaborationBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        UiUtils.applyEdgeToEdge(this, binding.getRoot());
+        model = new ViewModelProvider(this).get(CollaborationViewModel.class);
+        model.connect(getString(R.string.collaboration_api_url), deviceId());
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (model.group != null) model.backToGroups();
+                else if (model.challenge != null) model.cancelOtp();
+                else finish();
+            }
+        });
+        binding.collaborationToolbar.setNavigationIcon(R.drawable.ic_arrow_back);
+        binding.collaborationToolbar.setNavigationContentDescription("Quay lại");
+        binding.collaborationToolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
+        binding.collaborationToolbar.getMenu().add("Làm mới").setOnMenuItemClickListener(item -> {
+            if (model.group != null) model.openGroup(model.group.optLong("id"));
+            else if (model.signedIn) model.loadGroups();
+            return true;
+        });
+        model.screen.observe(this, ignored -> render());
+        model.busy.observe(this, busy ->
+                binding.collaborationProgress.setVisibility(busy ? View.VISIBLE : View.GONE));
+        model.message.observe(this, message -> {
+            if (message == null) return;
+            notifyUser(message);
+            model.message.setValue(null);
+        });
+        model.friendsToAdd.observe(this, friends -> {
+            if (friends == null) return;
+            model.friendsToAdd.setValue(null);
+            showFriendPicker(friends);
+        });
+    }
+
+    private String deviceId() {
+        android.content.SharedPreferences settings = getSharedPreferences("zolo_collaboration", MODE_PRIVATE);
+        String id = settings.getString("device_id", null);
+        if (id != null) return id;
+        id = UUID.randomUUID().toString();
+        settings.edit().putString("device_id", id).apply();
+        return id;
+    }
+
+    private void render() {
+        LinearLayout content = binding.collaborationContent;
+        content.removeAllViews();
+        binding.collaborationToolbar.setTitle(model.group == null
+                ? getString(R.string.nav_collaboration) : model.group.optString("name"));
+        binding.collaborationToolbar.getMenu().getItem(0).setVisible(model.signedIn);
+        long currentGroupId = model.group == null ? 0 : model.group.optLong("id");
+        if (shownGroupId != currentGroupId) binding.collaborationScroll.scrollTo(0, 0);
+        shownGroupId = currentGroupId;
+        if (!model.signedIn) {
+            renderLogin(content);
+        } else if (model.group == null) {
+            renderGroups(content);
+        } else {
+            renderGroup(content, model.group);
+        }
+    }
+
+    private void renderLogin(LinearLayout content) {
+        heading(content, "Đăng nhập Cộng tác");
+        if (model.challenge != null) {
+            label(content, "Nhập mã đã gửi tới " + model.challenge.optString("maskedDestination"), 16);
+            EditText code = field(content, "Mã OTP (6 số)", "", InputType.TYPE_CLASS_NUMBER);
+            button(content, "Xác minh", () -> {
+                if (value(code).matches("[0-9]{6}")) model.verifyOtp(value(code));
+                else code.setError("Nhập đủ 6 số");
+            });
+            return;
+        }
+        label(content, "Dùng tài khoản Zolo trên máy chủ để làm việc cùng nhóm.", 16);
+        EditText account = field(content, "Email hoặc số điện thoại", "", InputType.TYPE_CLASS_TEXT);
+        EditText password = field(content, "Mật khẩu", "",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        button(content, "Đăng nhập", () -> {
+            if (value(account).isEmpty() || password.length() == 0) {
+                notifyUser("Nhập tài khoản và mật khẩu");
+                return;
+            }
+            model.login(value(account), password.getText().toString());
+        });
+    }
+
+    private void renderGroups(LinearLayout content) {
+        heading(content, "Nhóm của bạn");
+        button(content, "Tạo nhóm", () -> groupName(null));
+        if (model.groups.length() == 0) label(content, "Chưa có nhóm nào.", 16);
+        for (int i = 0; i < model.groups.length(); i++) {
+            JSONObject group = model.groups.optJSONObject(i);
+            button(content, group.optString("name"), () -> model.openGroup(group.optLong("id")));
+        }
+        button(content, "Đăng xuất Cộng tác", model::logout);
+    }
+
+    private void renderGroup(LinearLayout content, JSONObject group) {
+        JSONArray members = group.optJSONArray("members");
+        long userId = group.optLong("userId");
+        String myRole = group.optString("role");
+        heading(content, "Thành viên");
+        if (group.optBoolean("canManage")) {
+            button(content, "Đổi tên nhóm", () -> groupName(group));
+            button(content, "Thêm bạn vào nhóm", model::pickFriend);
+        }
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject member = members.optJSONObject(i);
+            String name = member.optString("displayName");
+            String role = member.optString("role");
+            long id = member.optLong("id");
+            label(content, name + " · " + roleLabel(role) + (id == userId ? " · Bạn" : ""), 16);
+            if (id != userId && !"OWNER".equals(role)
+                    && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)))) {
+                button(content, "Xóa " + name, () -> confirm("Xóa " + name + " khỏi nhóm?",
+                        () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
+            }
+        }
+        if (userId != group.optLong("ownerId")) {
+            button(content, "Rời nhóm", () -> confirm("Rời nhóm này?",
+                    () -> model.mutateGroup("DELETE", "/members/" + userId, null, true)));
+        }
+
+        heading(content, "Bình chọn");
+        button(content, "Tạo bình chọn", this::newPoll);
+        JSONArray polls = group.optJSONArray("polls");
+        if (polls.length() == 0) label(content, "Chưa có bình chọn.", 16);
+        for (int i = 0; i < polls.length(); i++) renderPoll(content, polls.optJSONObject(i));
+
+        heading(content, "Công việc");
+        button(content, "Tạo công việc", () -> editTask(null));
+        JSONArray tasks = group.optJSONArray("tasks");
+        if (tasks.length() == 0) label(content, "Chưa có công việc.", 16);
+        for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
+    }
+
+    private void renderPoll(LinearLayout content, JSONObject poll) {
+        boolean open = "OPEN".equals(poll.optString("status"));
+        String path = "/polls/" + poll.optLong("id");
+        label(content, poll.optString("question") + (open ? " · Đang mở" : " · Đã đóng"), 18);
+        JSONArray options = poll.optJSONArray("options");
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.optJSONObject(i);
+            String result = option.optString("label") + " · " + option.optInt("votes") + " phiếu";
+            if (option.optBoolean("selected")) result += " · Bạn đã chọn";
+            if (open) {
+                button(content, result, () -> model.mutateGroup("PUT", path + "/vote",
+                        json("optionId", option.optLong("id")), false));
+            } else {
+                label(content, result, 16);
+            }
+        }
+        if (poll.optBoolean("canClose")) {
+            button(content, "Đóng bình chọn", () -> confirm("Đóng bình chọn này?",
+                    () -> model.mutateGroup("POST", path + "/close", null, false)));
+        }
+    }
+
+    private void renderTask(LinearLayout content, JSONObject task) {
+        String path = "/tasks/" + task.optLong("id");
+        String state = task.optString("status");
+        label(content, task.optString("title") + " · " + TASK_LABELS[statusIndex(state)], 18);
+        String description = text(task, "description");
+        if (!description.isEmpty()) label(content, description, 16);
+        String assignee = text(task, "assigneeName");
+        String due = text(task, "dueDate");
+        label(content, (assignee.isEmpty() ? "Chưa giao" : "Phụ trách: " + assignee)
+                + (due.isEmpty() ? "" : " · Hạn " + due), 16);
+        if (task.optBoolean("canUpdateStatus")) {
+            button(content, "Cập nhật trạng thái", () -> {
+                String[] labels = task.optBoolean("canEdit") ? TASK_LABELS
+                        : new String[]{TASK_LABELS[0], TASK_LABELS[1], TASK_LABELS[2]};
+                new MaterialAlertDialogBuilder(this).setTitle("Trạng thái")
+                        .setSingleChoiceItems(labels, statusIndex(state), (dialog, index) -> {
+                            dialog.dismiss();
+                            model.mutateGroup("PATCH", path + "/status", json("status", TASK_STATES[index]), false);
+                        }).setNegativeButton("Hủy", null).show();
+            });
+        }
+        if (task.optBoolean("canEdit")) button(content, "Sửa công việc", () -> editTask(task));
+    }
+
+    private void groupName(JSONObject group) {
+        LinearLayout form = panel();
+        EditText name = field(form, "Tên nhóm", group == null ? "" : group.optString("name"),
+                InputType.TYPE_CLASS_TEXT);
+        form(group == null ? "Tạo nhóm" : "Đổi tên nhóm", form, () -> {
+            if (!validText(name, 120)) return false;
+            JSONObject data = json("name", value(name));
+            if (group == null) model.createGroup(data);
+            else model.mutateGroup("PATCH", "", data, false);
+            return true;
+        });
+    }
+
+    private void showFriendPicker(JSONArray friends) {
+        if (model.group == null) return;
+        JSONArray members = model.group.optJSONArray("members");
+        List<String> labels = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < friends.length(); i++) {
+            JSONObject friend = friends.optJSONObject(i);
+            long id = friend.optLong("id");
+            if (memberIndex(members, id) >= 0) continue;
+            labels.add(friend.optString("displayName"));
+            ids.add(id);
+        }
+        if (ids.isEmpty()) {
+            notifyUser("Danh bạ không có bạn nào khác để thêm");
+            return;
+        }
+        new MaterialAlertDialogBuilder(this).setTitle("Chọn bạn")
+                .setItems(labels.toArray(new String[0]), (dialog, index) ->
+                        model.mutateGroup("POST", "/members", json("userId", ids.get(index)), false))
+                .setNegativeButton("Hủy", null).show();
+    }
+
+    private void newPoll() {
+        LinearLayout form = panel();
+        EditText question = field(form, "Câu hỏi", "", InputType.TYPE_CLASS_TEXT);
+        EditText options = field(form, "Mỗi lựa chọn một dòng", "",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        options.setMinLines(3);
+        form("Tạo bình chọn", form, () -> {
+            if (!validText(question, 500)) return false;
+            JSONArray choices = new JSONArray();
+            for (String line : value(options).split("\\R")) {
+                String choice = line.trim();
+                if (choice.length() > 300) {
+                    options.setError("Mỗi lựa chọn tối đa 300 ký tự");
+                    return false;
+                }
+                if (!choice.isEmpty()) choices.put(choice);
+            }
+            if (choices.length() < 2 || choices.length() > 10) {
+                options.setError("Nhập từ 2 đến 10 lựa chọn");
+                return false;
+            }
+            model.mutateGroup("POST", "/polls", json("question", value(question), "options", choices), false);
+            return true;
+        });
+    }
+
+    private void editTask(JSONObject task) {
+        LinearLayout form = panel();
+        EditText title = field(form, "Tên công việc", text(task, "title"), InputType.TYPE_CLASS_TEXT);
+        EditText description = field(form, "Mô tả (tùy chọn)", text(task, "description"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        EditText due = field(form, "Hạn (YYYY-MM-DD, tùy chọn)", text(task, "dueDate"), InputType.TYPE_CLASS_TEXT);
+        JSONArray members = model.group.optJSONArray("members");
+        String[] labels = new String[members.length() + 1];
+        labels[0] = "Chưa giao";
+        for (int i = 0; i < members.length(); i++) labels[i + 1] = members.optJSONObject(i).optString("displayName");
+        int[] selected = {task == null ? 0 : memberIndex(members, task.optLong("assigneeId")) + 1};
+        MaterialButton assignee = button(form, labels[selected[0]], () -> {});
+        assignee.setOnClickListener(view -> new MaterialAlertDialogBuilder(this).setTitle("Người phụ trách")
+                .setSingleChoiceItems(labels, selected[0], (dialog, index) -> {
+                    selected[0] = index;
+                    assignee.setText(labels[index]);
+                    dialog.dismiss();
+                }).setNegativeButton("Hủy", null).show());
+        form(task == null ? "Tạo công việc" : "Sửa công việc", form, () -> {
+            if (!validText(title, 200)) return false;
+            if (description.length() > 4000) {
+                description.setError("Mô tả tối đa 4000 ký tự");
+                return false;
+            }
+            String date = value(due);
+            if (!date.isEmpty() && !validDate(date)) {
+                due.setError("Nhập ngày hợp lệ theo dạng YYYY-MM-DD");
+                return false;
+            }
+            Long assigneeId = selected[0] == 0 ? null : members.optJSONObject(selected[0] - 1).optLong("id");
+            JSONObject data = json("title", value(title), "description", emptyToNull(value(description)),
+                    "dueDate", emptyToNull(date), "assigneeId", assigneeId);
+            if (task == null) model.mutateGroup("POST", "/tasks", data, false);
+            else model.mutateGroup("PUT", "/tasks/" + task.optLong("id"), data, false);
+            return true;
+        });
+    }
+
+    private static int memberIndex(JSONArray members, long id) {
+        for (int i = 0; i < members.length(); i++) {
+            if (members.optJSONObject(i).optLong("id") == id) return i;
+        }
+        return -1;
+    }
+
+    private static int statusIndex(String state) {
+        for (int i = 0; i < TASK_STATES.length; i++) if (TASK_STATES[i].equals(state)) return i;
+        return 0;
+    }
+
+    private static String roleLabel(String role) {
+        if ("OWNER".equals(role)) return "Chủ nhóm";
+        if ("ADMIN".equals(role)) return "Quản trị viên";
+        return "Thành viên";
+    }
+
+    private void form(String title, LinearLayout content, FormSubmit submit) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle(title).setView(scroll)
+                .setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (!Boolean.TRUE.equals(model.busy.getValue()) && submit.submit()) dialog.dismiss();
+        });
+    }
+
+    private void confirm(String title, Runnable action) {
+        new MaterialAlertDialogBuilder(this).setTitle(title).setNegativeButton("Hủy", null)
+                .setPositiveButton("Xác nhận", (dialog, index) -> action.run()).show();
+    }
+
+    private LinearLayout panel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        panel.setPadding(padding, 0, padding, 0);
+        return panel;
+    }
+
+    private void heading(LinearLayout parent, String text) {
+        label(parent, text, 22);
+    }
+
+    private void label(LinearLayout parent, String text, int size) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setPadding(0, 12, 0, 8);
+        parent.addView(view);
+    }
+
+    private MaterialButton button(LinearLayout parent, String text, Runnable action) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setOnClickListener(view -> {
+            if (!Boolean.TRUE.equals(model.busy.getValue())) action.run();
+        });
+        parent.addView(button);
+        return button;
+    }
+
+    private EditText field(LinearLayout parent, String hint, String initial, int type) {
+        EditText field = new EditText(this);
+        field.setInputType(type);
+        field.setHint(hint);
+        field.setText(initial);
+        parent.addView(field);
+        return field;
+    }
+
+    private static boolean validText(EditText field, int maximum) {
+        int length = value(field).length();
+        if (length > 0 && length <= maximum) return true;
+        field.setError("Nhập từ 1 đến " + maximum + " ký tự");
+        return false;
+    }
+
+    private static boolean validDate(String value) {
+        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) return false;
+        try {
+            return LocalDate.parse(value).getYear() >= 1000;
+        } catch (DateTimeParseException error) {
+            return false;
+        }
+    }
+
+    private static String value(EditText field) {
+        return field.getText().toString().trim();
+    }
+
+    private static String text(JSONObject value, String field) {
+        return value == null || value.isNull(field) ? "" : value.optString(field);
+    }
+
+    private static String emptyToNull(String value) {
+        return value.isEmpty() ? null : value;
+    }
+
+    private static JSONObject json(Object... pairs) {
+        JSONObject result = new JSONObject();
+        try {
+            for (int i = 0; i < pairs.length; i += 2) {
+                result.put((String) pairs[i], pairs[i + 1] == null ? JSONObject.NULL : pairs[i + 1]);
+            }
+            return result;
+        } catch (JSONException error) {
+            throw new IllegalArgumentException(error);
+        }
+    }
+
+    private void notifyUser(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private interface FormSubmit {
+        boolean submit();
+    }
+}

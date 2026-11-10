@@ -1,4 +1,4 @@
-# Zolo TV1 API v1
+# Zolo API v1
 
 Base URL local:
 
@@ -114,3 +114,32 @@ Thất bại:
   }
 }
 ```
+
+## TV4 Cộng tác
+
+Các đường dẫn dưới đây bắt đầu từ `/api/v1/collaboration/groups`, dùng Bearer access token của TV1 và yêu cầu MySQL.
+Phản hồi theo định dạng `{ success, data }` của API chung.
+
+| Phương thức | Đường dẫn | Nội dung yêu cầu |
+| --- | --- | --- |
+| GET | `/` | Danh sách nhóm đang tham gia |
+| POST | `/` | `{ "name": "Nhóm Android" }` |
+| GET | `/:groupId` | Chi tiết nhóm, thành viên, bình chọn và công việc |
+| PATCH | `/:groupId` | `{ "name": "Tên mới" }` |
+| POST | `/:groupId/members` | `{ "userId": 2 }` |
+| DELETE | `/:groupId/members/:userId` | Xóa thành viên hoặc tự rời nhóm |
+| POST | `/:groupId/polls` | `{ "question": "Họp hôm nào?", "options": ["Thứ hai", "Thứ ba"] }` |
+| PUT | `/:groupId/polls/:pollId/vote` | `{ "optionId": 1 }` |
+| POST | `/:groupId/polls/:pollId/close` | Đóng bình chọn |
+| POST | `/:groupId/tasks` | `{ "title": "Làm slide", "description": null, "assigneeId": 2, "dueDate": "2026-11-20" }` |
+| PUT | `/:groupId/tasks/:taskId` | Cùng cấu trúc với tạo công việc |
+| PATCH | `/:groupId/tasks/:taskId/status` | `{ "status": "DONE" }` |
+
+Mỗi người chỉ có một phiếu cho mỗi bình chọn. Gửi phương án mới thay thế phiếu cũ. Người tạo hoặc quản trị nhóm có thể đóng bình chọn.
+Người tạo và quản trị nhóm có thể sửa công việc. Người được giao có thể đổi trạng thái giữa `TODO`, `IN_PROGRESS` và `DONE`.
+Người tạo và quản trị nhóm cũng có thể đặt trạng thái `CANCELED`. Gửi `null` nếu không có người phụ trách, mô tả hoặc hạn.
+
+`groupId` là ID không gian TV4. Khi tạo nhóm, API tạo kênh chung và một hội thoại `GROUP` dùng chung với TV2.
+Phản hồi nhóm có `conversationId` để TV2 nối chat và `channelId` để liên kết bình chọn.
+Các API quản lý nhóm TV4 cập nhật đồng thời thành viên của không gian và hội thoại.
+Android tải lại dữ liệu sau mỗi thay đổi và khi chọn **Làm mới**.
