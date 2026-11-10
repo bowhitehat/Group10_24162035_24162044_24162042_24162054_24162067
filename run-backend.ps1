@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$Migrate,
     [switch]$Seed,
@@ -10,8 +10,15 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendDirectory = Join-Path $projectRoot 'backend'
 
-if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
-    throw 'Không tìm thấy pnpm. Cài Node.js 20+ rồi chạy: npm install -g pnpm'
+$npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue
+if ($npmCommand) {
+    $npmPath = $npmCommand.Source
+} else {
+    $npmPath = Join-Path $env:ProgramFiles 'nodejs\npm.cmd'
+    if (-not (Test-Path -LiteralPath $npmPath -PathType Leaf)) {
+        throw 'Không tìm thấy npm. Hãy cài Node.js 20+ rồi mở lại PowerShell.'
+    }
+    $env:Path = "$(Split-Path -Parent $npmPath);$env:Path"
 }
 
 $env:NODE_ENV = 'development'
@@ -53,25 +60,31 @@ Push-Location $backendDirectory
 try {
     if (-not (Test-Path (Join-Path $backendDirectory 'node_modules'))) {
         Write-Host 'Đang cài dependency backend...'
-        pnpm install
+        $pnpmCommand = Get-Command pnpm.cmd -CommandType Application -ErrorAction SilentlyContinue
+        if ($pnpmCommand) {
+            & $pnpmCommand.Source install --frozen-lockfile
+        } else {
+            & $npmPath exec --yes --package=pnpm@10.34.0 -- pnpm install --frozen-lockfile
+        }
         if ($LASTEXITCODE -ne 0) { throw 'pnpm install thất bại.' }
     }
 
     if ($Migrate) {
         Write-Host 'Đang áp dụng schema chung database/zolo_mysql.sql...'
-        pnpm db:migrate
+        & $npmPath run db:migrate
         if ($LASTEXITCODE -ne 0) { throw 'Migration MySQL thất bại.' }
     }
 
     if ($Seed) {
         Write-Host 'Đang thêm dữ liệu demo dùng chung...'
-        pnpm db:seed
+        & $npmPath run db:seed
         if ($LASTEXITCODE -ne 0) { throw 'Seed MySQL thất bại.' }
     }
 
     Write-Host "Zolo backend: http://localhost:$Port"
     Write-Host "Android Emulator API: http://10.0.2.2:$Port/api/v1"
-    pnpm dev
+    & $npmPath run dev
+    if ($LASTEXITCODE -ne 0) { throw 'Khởi động backend thất bại.' }
 } finally {
     Pop-Location
 }

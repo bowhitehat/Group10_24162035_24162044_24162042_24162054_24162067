@@ -1,0 +1,303 @@
+import { assert } from '../utils/api-error.js';
+
+const groupFields = 's.id, s.name, s.owner_id AS ownerId, g.channel_id AS channelId, c.id AS conversationId, cm.role';
+const groupMembership = `
+  FROM collaboration_groups g
+  JOIN spaces s ON s.id = g.space_id AND s.deleted_at IS NULL
+  JOIN channels ch ON ch.id = g.channel_id AND ch.space_id = s.id
+  JOIN conversations c ON c.id = ch.conversation_id AND c.deleted_at IS NULL
+  JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.left_at IS NULL
+  JOIN space_members sm ON sm.space_id = s.id AND sm.user_id = cm.user_id AND sm.left_at IS NULL
+`;
+
+function canManage(group) {
+  return group.role === 'OWNER' || group.role === 'ADMIN';
+}
+
+export class CollaborationRepository {
+  constructor(pool) {
+    this.pool = pool;
+  }
+
+  async transaction(action) {
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      const result = await action(db);
+      await db.commit();
+      return result;
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+
+  async listGroups(userId) {
+    const [groups] = await this.pool.execute(
+      `SELECT ${groupFields} ${groupMembership} WHERE cm.user_id = ? ORDER BY s.name, s.id`, [userId],
+    );
+    return groups;
+  }
+
+  async createGroup(userId, name) {
+    return this.transaction(async (db) => {
+      const [{ insertId: spaceId }] = await db.execute(
+        "INSERT INTO spaces (owner_id, name, visibility) VALUES (?, ?, 'PRIVATE')", [userId, name],
+      );
+      const [{ insertId: conversationId }] = await db.execute(
+        "INSERT INTO conversations (type, title, created_by) VALUES ('GROUP', ?, ?)", [name, userId],
+      );
+      const [{ insertId: channelId }] = await db.execute(
+        "INSERT INTO channels (space_id, conversation_id, name, created_by) VALUES (?, ?, 'chung', ?)",
+        [spaceId, conversationId, userId],
+      );
+      await db.execute('INSERT INTO collaboration_groups (space_id, channel_id) VALUES (?, ?)', [spaceId, channelId]);
+      await db.execute('INSERT INTO space_members (space_id, user_id) VALUES (?, ?)', [spaceId, userId]);
+      await db.execute(
+        "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'OWNER')",
+        [conversationId, userId],
+      );
+      return { id: spaceId, name, conversationId, channelId };
+    });
+  }
+
+  async inGroup(id, userId, action, write = true) {
+    return this.transaction(async (db) => {
+      if (write) {
+        await db.execute('SELECT space_id FROM collaboration_groups WHERE space_id = ? FOR UPDATE', [id]);
+      }
+      const [[group]] = await db.execute(
+        `SELECT ${groupFields} ${groupMembership} WHERE g.space_id = ? AND cm.user_id = ?`, [id, userId],
+      );
+      assert(group, 404, 'GROUP_NOT_FOUND', 'Không tìm thấy nhóm cộng tác');
+      return action(db, group);
+    });
+  }
+
+  async getGroup(id, userId) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const [members] = await db.execute(
+        `SELECT u.id, u.display_name AS displayName, cm.role
+         FROM space_members sm
+         JOIN conversation_members cm ON cm.user_id = sm.user_id AND cm.conversation_id = ?
+         JOIN users u ON u.id = sm.user_id
+         WHERE sm.space_id = ? AND sm.left_at IS NULL AND cm.left_at IS NULL
+         ORDER BY FIELD(cm.role, 'OWNER', 'ADMIN', 'MEMBER'), u.display_name, u.id`,
+        [group.conversationId, id],
+      );
+      const [pollRows] = await db.execute(
+        `SELECT p.id, p.question, p.status, p.creator_id AS creatorId,
+                o.id AS optionId, o.label, COUNT(v.user_id) AS votes,
+                MAX(CASE WHEN v.user_id = ? THEN 1 ELSE 0 END) AS selected
+         FROM polls p JOIN poll_options o ON o.poll_id = p.id
+         LEFT JOIN poll_votes v ON v.option_id = o.id AND v.poll_id = p.id
+         WHERE p.channel_id = ?
+         GROUP BY p.id, p.question, p.status, p.creator_id, o.id, o.label, o.position
+         ORDER BY p.id DESC, o.position`, [userId, group.channelId],
+      );
+      const polls = new Map();
+      for (const row of pollRows) {
+        if (!polls.has(row.id)) {
+          polls.set(row.id, {
+            id: row.id, question: row.question, status: row.status,
+            canClose: row.status === 'OPEN' && (canManage(group) || row.creatorId === userId),
+            options: [],
+          });
+        }
+        polls.get(row.id).options.push({
+          id: row.optionId, label: row.label, votes: Number(row.votes), selected: Boolean(Number(row.selected)),
+        });
+      }
+      const [tasks] = await db.execute(
+        `SELECT t.id, t.title, t.description, t.status, t.creator_id AS creatorId,
+                DATE_FORMAT(t.due_at, '%Y-%m-%d') AS dueDate, a.user_id AS assigneeId,
+                u.display_name AS assigneeName
+         FROM tasks t LEFT JOIN task_assignees a ON a.task_id = t.id
+         LEFT JOIN users u ON u.id = a.user_id
+         WHERE t.space_id = ? AND t.channel_id IS NULL ORDER BY t.id DESC`, [id],
+      );
+      return {
+        ...group, userId, canManage: canManage(group), members, polls: [...polls.values()],
+        tasks: tasks.map((task) => {
+          const canEdit = canManage(group) || task.creatorId === userId;
+          return {
+            ...task, canEdit,
+            canUpdateStatus: canEdit || (task.assigneeId === userId && task.status !== 'CANCELED'),
+          };
+        }),
+      };
+    }, false);
+  }
+
+  async renameGroup(id, userId, name) {
+    return this.inGroup(id, userId, async (db, group) => {
+      assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Bạn không có quyền đổi tên nhóm');
+      await db.execute('UPDATE spaces SET name = ? WHERE id = ?', [name, id]);
+      await db.execute('UPDATE conversations SET title = ? WHERE id = ?', [name, group.conversationId]);
+      return { id, name };
+    });
+  }
+
+  async addMember(id, userId, memberId) {
+    return this.inGroup(id, userId, async (db, group) => {
+      assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Bạn không có quyền thêm thành viên');
+      const [[friend]] = await db.execute(
+        `SELECT u.id FROM v_friend_list f JOIN users u ON u.id = f.friend_user_id
+         WHERE f.owner_user_id = ? AND u.id = ? AND u.account_status = 'ACTIVE'
+           AND NOT EXISTS (SELECT 1 FROM blocked_users b
+             WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+                OR (b.blocker_id = u.id AND b.blocked_id = ?))`, [userId, memberId, userId, userId],
+      );
+      assert(friend, 422, 'FRIEND_REQUIRED', 'Chỉ có thể thêm bạn bè đang hoạt động');
+      await db.execute(
+        `INSERT INTO space_members (space_id, user_id) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE joined_at = IF(left_at IS NULL, joined_at, CURRENT_TIMESTAMP(3)), left_at = NULL`,
+        [id, memberId],
+      );
+      await db.execute(
+        `INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE role = IF(left_at IS NULL, role, 'MEMBER'),
+         joined_at = IF(left_at IS NULL, joined_at, CURRENT_TIMESTAMP(3)), left_at = NULL`,
+        [group.conversationId, memberId],
+      );
+      return { userId: memberId };
+    });
+  }
+
+  async removeMember(id, userId, memberId) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const [[member]] = await db.execute(
+        'SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+        [group.conversationId, memberId],
+      );
+      assert(member, 404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên');
+      const mayRemove = memberId !== group.ownerId && member.role !== 'OWNER'
+        && (memberId === userId || group.role === 'OWNER' || (group.role === 'ADMIN' && member.role === 'MEMBER'));
+      assert(mayRemove, 403, 'CANNOT_REMOVE_MEMBER', 'Bạn không có quyền xóa thành viên này');
+      await db.execute('UPDATE space_members SET left_at = CURRENT_TIMESTAMP(3) WHERE space_id = ? AND user_id = ?', [id, memberId]);
+      await db.execute(
+        'UPDATE conversation_members SET left_at = CURRENT_TIMESTAMP(3) WHERE conversation_id = ? AND user_id = ?',
+        [group.conversationId, memberId],
+      );
+      return { removed: true };
+    });
+  }
+
+  async createPoll(id, userId, { question, options }) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const [{ insertId }] = await db.execute(
+        'INSERT INTO polls (creator_id, conversation_id, channel_id, question) VALUES (?, ?, ?, ?)',
+        [userId, group.conversationId, group.channelId, question],
+      );
+      for (const [position, label] of options.entries()) {
+        await db.execute('INSERT INTO poll_options (poll_id, label, position) VALUES (?, ?, ?)', [insertId, label, position]);
+      }
+      return { id: insertId };
+    });
+  }
+
+  async vote(id, userId, pollId, optionId) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const poll = await this.findPoll(db, group, pollId);
+      assert(poll.status === 'OPEN' && !poll.expired, 409, 'POLL_CLOSED', 'Bình chọn đã đóng');
+      const [[option]] = await db.execute('SELECT id FROM poll_options WHERE poll_id = ? AND id = ?', [pollId, optionId]);
+      assert(option, 422, 'INVALID_POLL_OPTION', 'Lựa chọn không thuộc bình chọn');
+      await db.execute('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?', [pollId, userId]);
+      await db.execute('INSERT INTO poll_votes (poll_id, option_id, user_id) VALUES (?, ?, ?)', [pollId, optionId, userId]);
+      return { optionId };
+    });
+  }
+
+  async closePoll(id, userId, pollId) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const poll = await this.findPoll(db, group, pollId);
+      assert(canManage(group) || poll.creatorId === userId, 403, 'POLL_OWNER_REQUIRED', 'Bạn không có quyền đóng bình chọn');
+      assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
+      await db.execute("UPDATE polls SET status = 'CLOSED' WHERE id = ?", [pollId]);
+      return { status: 'CLOSED' };
+    });
+  }
+
+  async findPoll(db, group, pollId) {
+    const [[poll]] = await db.execute(
+      `SELECT creator_id AS creatorId, status, closes_at <= CURRENT_TIMESTAMP(3) AS expired
+       FROM polls WHERE id = ? AND channel_id = ? FOR UPDATE`, [pollId, group.channelId],
+    );
+    assert(poll, 404, 'POLL_NOT_FOUND', 'Không tìm thấy bình chọn');
+    return poll;
+  }
+
+  async createTask(id, userId, task) {
+    return this.inGroup(id, userId, async (db, group) => {
+      await this.validateAssignee(db, group, task.assigneeId);
+      const [{ insertId }] = await db.execute(
+        'INSERT INTO tasks (space_id, creator_id, title, description, due_at) VALUES (?, ?, ?, ?, ?)',
+        [id, userId, task.title, task.description, task.dueDate],
+      );
+      await this.assignTask(db, insertId, userId, task.assigneeId);
+      return { id: insertId };
+    });
+  }
+
+  async editTask(id, userId, taskId, task) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const current = await this.findTask(db, id, taskId);
+      assert(canManage(group) || current.creatorId === userId, 403, 'TASK_OWNER_REQUIRED', 'Bạn không có quyền sửa công việc');
+      await this.validateAssignee(db, group, task.assigneeId);
+      await db.execute('UPDATE tasks SET title = ?, description = ?, due_at = ? WHERE id = ?',
+        [task.title, task.description, task.dueDate, taskId]);
+      await db.execute('DELETE FROM task_assignees WHERE task_id = ? AND NOT (user_id <=> ?)',
+        [taskId, task.assigneeId]);
+      await this.assignTask(db, taskId, userId, task.assigneeId);
+      return { id: taskId };
+    });
+  }
+
+  async setTaskStatus(id, userId, taskId, status) {
+    return this.inGroup(id, userId, async (db, group) => {
+      const task = await this.findTask(db, id, taskId);
+      const [[assignment]] = await db.execute(
+        'SELECT user_id FROM task_assignees WHERE task_id = ? AND user_id = ?', [taskId, userId],
+      );
+      const canEdit = canManage(group) || task.creatorId === userId;
+      assert(canEdit || (assignment && task.status !== 'CANCELED' && status !== 'CANCELED'),
+        403, 'TASK_UPDATE_FORBIDDEN', 'Bạn không có quyền đổi trạng thái công việc này');
+      if (task.status !== status) {
+        await db.execute(
+          "UPDATE tasks SET status = ?, completed_at = IF(? = 'DONE', CURRENT_TIMESTAMP(3), NULL) WHERE id = ?",
+          [status, status, taskId],
+        );
+      }
+      return { status };
+    });
+  }
+
+  async findTask(db, id, taskId) {
+    const [[task]] = await db.execute(
+      'SELECT creator_id AS creatorId, status FROM tasks WHERE id = ? AND space_id = ? AND channel_id IS NULL FOR UPDATE',
+      [taskId, id],
+    );
+    assert(task, 404, 'TASK_NOT_FOUND', 'Không tìm thấy công việc');
+    return task;
+  }
+
+  async validateAssignee(db, group, assigneeId) {
+    if (assigneeId === null) return;
+    const [[member]] = await db.execute(
+      `SELECT 1 FROM space_members sm JOIN conversation_members cm ON cm.user_id = sm.user_id
+       WHERE sm.space_id = ? AND cm.conversation_id = ? AND sm.user_id = ?
+         AND sm.left_at IS NULL AND cm.left_at IS NULL`, [group.id, group.conversationId, assigneeId],
+    );
+    assert(member, 422, 'ASSIGNEE_NOT_IN_GROUP', 'Người được giao phải là thành viên nhóm');
+  }
+
+  async assignTask(db, taskId, userId, assigneeId) {
+    if (assigneeId === null) return;
+    await db.execute(
+      `INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE assigned_by = assigned_by`, [taskId, assigneeId, userId],
+    );
+  }
+}

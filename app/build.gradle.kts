@@ -9,6 +9,7 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        resValues = true
     }
     defaultConfig {
         applicationId = "vn.edu.course.helloworld"
@@ -16,6 +17,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        resValue("string", "collaboration_api_url",
+            providers.gradleProperty("zoloApiUrl").getOrElse("http://10.0.2.2:3000/api/v1"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

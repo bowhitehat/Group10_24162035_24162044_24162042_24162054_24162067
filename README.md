@@ -49,3 +49,27 @@ $env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
 ## Khai báo sử dụng AI
 
 AI được dùng để hỗ trợ thiết kế hệ thống giao diện, tạo mã khung Android Java/XML, rà lỗi build và đề xuất test. Thành viên phụ trách cần đọc, hiểu và giải thích được toàn bộ phần mã trước khi merge hoặc vấn đáp.
+
+## TV4 Cộng tác
+
+- Tạo và đổi tên nhóm, thêm bạn từ danh bạ, xóa thành viên hoặc rời nhóm.
+- Tạo bình chọn một lựa chọn, bỏ phiếu, đổi phương án, xem số phiếu và đóng bình chọn.
+- Tạo và sửa công việc, giao cho một thành viên, đặt hạn và cập nhật trạng thái.
+
+Khởi động backend với MySQL. Nếu đã chạy bản TV1, chạy lại migration để tạo bảng liên kết nhóm TV4.
+
+```powershell
+$env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+.\run-backend.ps1 -Migrate -Seed
+```
+
+Có thể dùng MySQL Workbench để xem schema `zolo` và các bảng sau khi migration. Backend kết nối trực tiếp đến MySQL Server.
+
+Trong Android Emulator, vào **Cộng tác** từ màn hình chính và đăng nhập tài khoản backend đã seed.
+Hai tài khoản demo `minh.nguyen@gmail.com` và `bao.tran@gmail.com` có mật khẩu `123456` và đã kết bạn.
+Minh có thể tạo nhóm rồi thêm Bảo Trân. Khi đăng nhập bằng tài khoản Bảo Trân, tải lại danh sách để thấy nhóm và thử bỏ phiếu hoặc cập nhật công việc được giao.
+
+Địa chỉ mặc định của bản debug là `http://10.0.2.2:3000/api/v1`. Có thể đổi địa chỉ khi build bằng
+`-PzoloApiUrl=https://may-chu-cua-ban/api/v1`. HTTP chỉ dùng cho bản debug.
+Tab Cộng tác đăng nhập vào backend riêng vì màn hình đăng nhập chính của TV1 vẫn là prototype cục bộ.
+Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).
