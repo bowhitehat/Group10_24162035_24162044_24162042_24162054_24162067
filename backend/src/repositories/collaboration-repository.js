@@ -14,6 +14,17 @@ function canManage(group) {
   return group.role === 'OWNER' || group.role === 'ADMIN';
 }
 
+const taskDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function validateTaskDueDate(dueDate, previousDate = null) {
+  if (dueDate === null || dueDate === previousDate) return;
+  const parts = Object.fromEntries(taskDateFormatter.formatToParts().map(({ type, value }) => [type, value]));
+  const today = `${parts.year}-${parts.month}-${parts.day}`;
+  assert(dueDate >= today, 422, 'TASK_DUE_DATE_IN_PAST', 'Hạn công việc phải từ hôm nay trở đi');
+}
+
 export class CollaborationRepository {
   constructor(pool) {
     this.pool = pool;
@@ -231,6 +242,7 @@ export class CollaborationRepository {
 
   async createTask(id, userId, task) {
     return this.inGroup(id, userId, async (db, group) => {
+      validateTaskDueDate(task.dueDate);
       await this.validateAssignee(db, group, task.assigneeId);
       const [{ insertId }] = await db.execute(
         'INSERT INTO tasks (space_id, creator_id, title, description, due_at) VALUES (?, ?, ?, ?, ?)',
@@ -245,6 +257,7 @@ export class CollaborationRepository {
     return this.inGroup(id, userId, async (db, group) => {
       const current = await this.findTask(db, id, taskId);
       assert(canManage(group) || current.creatorId === userId, 403, 'TASK_OWNER_REQUIRED', 'Bạn không có quyền sửa công việc');
+      validateTaskDueDate(task.dueDate, current.dueDate);
       await this.validateAssignee(db, group, task.assigneeId);
       await db.execute('UPDATE tasks SET title = ?, description = ?, due_at = ? WHERE id = ?',
         [task.title, task.description, task.dueDate, taskId]);
@@ -276,7 +289,8 @@ export class CollaborationRepository {
 
   async findTask(db, id, taskId) {
     const [[task]] = await db.execute(
-      'SELECT creator_id AS creatorId, status FROM tasks WHERE id = ? AND space_id = ? AND channel_id IS NULL FOR UPDATE',
+      `SELECT creator_id AS creatorId, status, DATE_FORMAT(due_at, '%Y-%m-%d') AS dueDate
+       FROM tasks WHERE id = ? AND space_id = ? AND channel_id IS NULL FOR UPDATE`,
       [taskId, id],
     );
     assert(task, 404, 'TASK_NOT_FOUND', 'Không tìm thấy công việc');
