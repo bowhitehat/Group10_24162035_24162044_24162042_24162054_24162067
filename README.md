@@ -1,6 +1,6 @@
-# Zolo - module TV1
+# Zolo
 
-Prototype Android cho phần việc TV1 của đồ án ứng dụng chat: xác thực, danh bạ, hồ sơ và quyền riêng tư.
+Ứng dụng Android cho đồ án chat. TV1 phụ trách xác thực, danh bạ, hồ sơ và quyền riêng tư. TV3 phụ trách UniSpace, kênh và vai trò. Xem [cách chạy và test TV3](backend/docs/TV3.md).
 
 ## Chức năng đã có
 
@@ -25,7 +25,7 @@ APK debug nằm tại `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Điểm nối backend
 
-Các màn hình và validation đã hoàn thiện dưới dạng prototype cục bộ. Khi tích hợp backend, thay mã OTP demo bằng API gửi/xác minh OTP qua SMS hoặc email, thay danh bạ mẫu bằng API `users/friends`, và lưu access/refresh token bằng kho bảo mật Android.
+Đăng nhập và danh bạ ở màn hình chính TV1 dùng dữ liệu prototype. UniSpace có bước đăng nhập bằng API TV1 và dùng access/refresh token trong bộ nhớ tiến trình Android.
 
 Schema MySQL 8 dùng chung cho TV1-TV5 nằm tại `database/zolo_mysql.sql`. Import bằng:
 

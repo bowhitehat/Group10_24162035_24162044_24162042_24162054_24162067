@@ -1,0 +1,68 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../middleware/validation.js';
+
+const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const spaceInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(500).default(''),
+});
+const channelInput = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(300).default(''),
+});
+const roleInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  permissions: z.object({
+    manageChannels: z.boolean().default(false),
+    manageMembers: z.boolean().default(false),
+  }),
+});
+
+export function createSpaceRouter({ spaceService, requireAuth }) {
+  const router = Router();
+  router.use(requireAuth);
+
+  const actor = (request) => request.auth.userId;
+  const spaceId = (request) => id.parse(request.params.spaceId);
+  const respond = (action, status = 200) => async (request, response) => {
+    const data = await action(request);
+    response.status(status).json({ success: true, data });
+  };
+
+  router.get('/', respond((request) => spaceService.list(actor(request))));
+  router.post('/', validateBody(spaceInput),
+    respond((request) => spaceService.create(actor(request), request.body), 201));
+  router.get('/:spaceId', respond((request) => spaceService.detail(spaceId(request), actor(request))));
+  router.patch('/:spaceId', validateBody(spaceInput),
+    respond((request) => spaceService.update(spaceId(request), actor(request), request.body)));
+  router.delete('/:spaceId', respond((request) => spaceService.archive(spaceId(request), actor(request))));
+
+  router.post('/:spaceId/channels', validateBody(channelInput),
+    respond((request) => spaceService.createChannel(spaceId(request), actor(request), request.body), 201));
+  router.patch('/:spaceId/channels/:channelId', validateBody(channelInput),
+    respond((request) => spaceService.updateChannel(
+      spaceId(request), actor(request), id.parse(request.params.channelId), request.body,
+    )));
+  router.delete('/:spaceId/channels/:channelId',
+    respond((request) => spaceService.archiveChannel(
+      spaceId(request), actor(request), id.parse(request.params.channelId),
+    )));
+  router.post('/:spaceId/roles', validateBody(roleInput),
+    respond((request) => spaceService.createRole(spaceId(request), actor(request), request.body), 201));
+  router.post('/:spaceId/members', validateBody(z.object({
+    username: z.string().trim().toLowerCase().min(3).max(40).regex(/^[a-z0-9_.]+$/),
+  })), respond((request) => spaceService.addMember(spaceId(request), actor(request), request.body.username), 201));
+  router.patch('/:spaceId/members/:memberId', validateBody(z.object({ roleId: z.number().int().positive() })),
+    respond((request) => spaceService.changeRole(
+      spaceId(request), actor(request), id.parse(request.params.memberId), request.body.roleId,
+    )));
+  router.delete('/:spaceId/members/me',
+    respond((request) => spaceService.removeMember(spaceId(request), actor(request), actor(request))));
+  router.delete('/:spaceId/members/:memberId',
+    respond((request) => spaceService.removeMember(
+      spaceId(request), actor(request), id.parse(request.params.memberId),
+    )));
+
+  return router;
+}

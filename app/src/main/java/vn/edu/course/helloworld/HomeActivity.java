@@ -42,6 +42,8 @@ public class HomeActivity extends AppCompatActivity {
         });
         binding.bottomNavigation.setSelectedItemId(R.id.nav_contacts);
 
+        binding.openUniSpaceButton.setOnClickListener(view ->
+                startActivity(new Intent(this, UniSpaceActivity.class)));
         binding.headerQrButton.setOnClickListener(view -> openAddFriend(false));
         binding.quickQrButton.setOnClickListener(view -> openAddFriend(false));
         binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
@@ -175,6 +177,13 @@ public class HomeActivity extends AppCompatActivity {
                 .setMessage("Bạn vẫn có thể đăng nhập lại bằng số điện thoại hoặc email.")
                 .setNegativeButton("Ở lại", null)
                 .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                    UniSpaceApi.IO.execute(() -> {
+                        try {
+                            UniSpaceApi.INSTANCE.logout();
+                        } catch (java.io.IOException | org.json.JSONException ignored) {
+                            // The app session is cleared even when the backend is unavailable.
+                        }
+                    });
                     getSharedPreferences("zolo_session", MODE_PRIVATE).edit().clear().apply();
                     Intent intent = new Intent(this, MainActivity.class);
                     intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);

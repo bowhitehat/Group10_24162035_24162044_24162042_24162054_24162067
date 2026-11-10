@@ -6,6 +6,7 @@ import { createAuthRouter } from './routes/auth-routes.js';
 import { createUserRouter } from './routes/user-routes.js';
 import { createFriendRouter } from './routes/friend-routes.js';
 import { createCollaborationRouter } from './routes/collaboration-routes.js';
+import { createSpaceRouter } from './routes/space-routes.js';
 import { requireAuth as createRequireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 
@@ -22,7 +23,7 @@ function corsOptions(origins) {
 
 export function createApp(container) {
   const app = express();
-  const { config, repository, authService, userService, friendService } = container;
+  const { config, repository, authService, userService, friendService, spaceService } = container;
   const requireAuth = createRequireAuth({ config, repository });
 
   app.disable('x-powered-by');
@@ -59,6 +60,7 @@ export function createApp(container) {
   app.use('/api/v1/collaboration/groups', createCollaborationRouter({
     collaboration: container.collaboration, requireAuth,
   }));
+  app.use('/api/v1/spaces', createSpaceRouter({ spaceService, requireAuth }));
   app.use('/api/v1', createUserRouter({ userService, requireAuth }));
   app.use('/api/v1/friends', createFriendRouter({ friendService, requireAuth }));
 

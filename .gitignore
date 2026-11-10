@@ -13,3 +13,6 @@ backend/coverage/
 tmp/
 .idea/
 *.iml
+
+.local-runtime/
+.local-pnpm-store/

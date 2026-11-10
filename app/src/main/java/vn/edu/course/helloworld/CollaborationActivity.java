@@ -3,9 +3,6 @@ package vn.edu.course.helloworld;
 import android.Manifest;
 import android.app.DatePickerDialog;
 import android.content.pm.PackageManager;
-import android.net.InetAddresses;
-import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -29,7 +26,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.net.InetAddress;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -69,7 +65,7 @@ public class CollaborationActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
-        model.connect(getString(R.string.collaboration_api_url), deviceId());
+        model.connect(getString(R.string.zolo_api_url), deviceId());
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -156,28 +152,13 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void withLocalNetworkAccess(Runnable request) {
-        if (!usesLocalNetwork()
+        if (!UiUtils.requiresLocalNetworkPermission(getString(R.string.zolo_api_url))
                 || checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) {
             request.run();
             return;
         }
         pendingLocalRequest = request;
         localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
-    }
-
-    private boolean usesLocalNetwork() {
-        if (Build.VERSION.SDK_INT < 37) return false;
-        String host = Uri.parse(getString(R.string.collaboration_api_url)).getHost();
-        if (host == null) return false;
-        if (host.toLowerCase(Locale.ROOT).endsWith(".local")) return true;
-        try {
-            InetAddress address = InetAddresses.parseNumericAddress(host);
-            byte[] bytes = address.getAddress();
-            return address.isSiteLocalAddress() || address.isLinkLocalAddress()
-                    || (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc);
-        } catch (IllegalArgumentException error) {
-            return false;
-        }
     }
 
     private void renderGroups(LinearLayout content) {

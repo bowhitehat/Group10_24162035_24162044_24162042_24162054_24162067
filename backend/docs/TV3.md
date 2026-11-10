@@ -1,0 +1,71 @@
+# Test UniSpace (TV3)
+
+## Chạy local không cần MySQL
+
+Từ thư mục gốc của project, chạy trong PowerShell:
+
+```powershell
+.\run-backend.ps1 -Memory -Seed
+```
+
+Script dùng Node.js 20+ trên PATH hoặc Node portable trong thư mục local của project. Cần pnpm hoặc npm trên PATH nếu backend chưa có dependency. Backend lắng nghe cổng 3000 và giữ dữ liệu trong RAM đến khi dừng server. Kiểm tra bằng `Invoke-RestMethod http://127.0.0.1:3000/health`.
+
+Mở thư mục gốc bằng Android Studio và chạy cấu hình **app** trên Android Emulator. Có thể build từ PowerShell:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Bản debug trên emulator mặc định gọi `http://10.0.2.2:3000/api/v1`. Tham số Gradle `-PzoloApiUrl=https://may-chu-cua-ban/api/v1` cấu hình địa chỉ backend dùng chung cho UniSpace và Cộng tác.
+
+1. Ở màn hình TV1, nhập email demo `minh.nguyen@gmail.com`, mật khẩu `123456` và OTP prototype `482615`.
+2. Vào **Tin nhắn → Mở UniSpace**. Đăng nhập bằng email và mật khẩu trên. Trên Android 17, chọn **Cho phép** khi bản debug hỏi quyền truy cập mạng nội bộ. Nhập mã OTP backend được hiển thị trên màn hình UniSpace khi chạy local.
+3. Tạo UniSpace. Kiểm tra kênh **# chung** và vai trò **Owner**. Mở kênh để xem hoặc sao chép ID hội thoại.
+4. Tạo kênh **android** và thêm thành viên theo username `bao.tran`. Quay lại danh sách UniSpace, chọn **Đổi tài khoản UniSpace**, rồi đăng nhập `bao.tran@gmail.com` (mật khẩu `123456`). Với quyền **Member**, Bảo Trân thấy kênh nhưng không có nút tạo kênh hoặc thêm thành viên.
+5. Đổi về tài khoản Minh, chạm vào Bảo Trân và gán **Admin** hoặc tạo vai trò tùy chỉnh chỉ có quyền **Quản lý kênh** rồi gán thử. Đăng nhập Bảo Trân để kiểm tra quyền tạo, đổi tên và lưu trữ kênh. Vai trò chỉ có quyền quản lý kênh sẽ không thấy nút thêm thành viên.
+6. Với Bảo Trân, chọn **Rời UniSpace**. Kiểm tra nhóm biến mất khỏi danh sách. Minh có thể thêm lại Bảo Trân với vai trò Member.
+
+Có thể dùng `ha.linh@gmail.com` / `123456` làm tài khoản thứ ba.
+
+## Chạy với MySQL 8
+
+Dùng schema chung `database/zolo_mysql.sql` của nhóm. Đặt biến `ZOLO_DB_PASSWORD` bằng mật khẩu MySQL trên máy rồi chạy:
+
+```powershell
+.\run-backend.ps1 -Migrate -Seed
+```
+
+Các lần sau chạy `.\run-backend.ps1`. MySQL lưu lại UniSpace khi khởi động lại backend. UniSpace quản lý nhóm của TV3, còn nhóm Cộng tác của TV4 tiếp tục được quản lý trong tab Cộng tác.
+
+## API cho các module
+
+Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access token từ TV1 qua `Authorization: Bearer <token>`. Giá trị trả về nằm trong `data`.
+
+| Method | Đường dẫn | Dữ liệu gửi lên |
+| --- | --- | --- |
+| GET | `/` | Danh sách UniSpace đã tham gia |
+| POST | `/` | `name`, `description` |
+| GET | `/:spaceId` | Chi tiết, `access`, `roles`, `members`, `channels` |
+| PATCH | `/:spaceId` | Tên và mô tả mới |
+| DELETE | `/:spaceId` | Lưu trữ UniSpace |
+| POST | `/:spaceId/channels` | `name`, `description` |
+| PATCH | `/:spaceId/channels/:channelId` | Tên và mô tả mới |
+| DELETE | `/:spaceId/channels/:channelId` | Lưu trữ kênh |
+| POST | `/:spaceId/roles` | `name`, `permissions.manageChannels`, `permissions.manageMembers` |
+| POST | `/:spaceId/members` | `username` |
+| PATCH | `/:spaceId/members/:userId` | `roleId` |
+| DELETE | `/:spaceId/members/:userId` | Xóa thành viên |
+| DELETE | `/:spaceId/members/me` | Rời UniSpace |
+
+Mỗi kênh chữ mới tạo một `GROUP` trong `conversations`. TV2 dùng trường `channels[].conversationId` từ chi tiết UniSpace. Khi truy cập hội thoại, TV2 cần kiểm tra `conversations.deleted_at IS NULL` và dòng của người dùng trong `conversation_members` có `left_at IS NULL`. TV3 cập nhật các dòng đó khi thêm, xóa hoặc đổi vai trò thành viên, hoặc khi lưu trữ kênh. Giao diện hiện hiển thị và sao chép ID hội thoại để kiểm tra tích hợp.
+
+Kênh mới hiển thị cho toàn bộ thành viên trong UniSpace. Owner quản lý cài đặt, vai trò và có thể xóa thành viên khác. Admin quản lý kênh và có thể thêm hoặc xóa Member. Với vai trò tùy chỉnh, Owner chọn hai quyền độc lập. Owner không thể tự rời nhóm. Tên kênh đã lưu trữ được giữ để bảo toàn liên kết với dữ liệu của các module dùng chung.
+
+## Kiểm thử backend
+
+```powershell
+cd backend
+pnpm test
+```
+
+Bộ test TV3 kiểm tra xác thực, phân quyền, chặn thao tác nhầm UniSpace và đồng bộ quyền truy cập hội thoại.

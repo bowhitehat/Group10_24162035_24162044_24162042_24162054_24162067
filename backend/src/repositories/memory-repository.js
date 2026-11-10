@@ -305,6 +305,13 @@ export class MemoryRepository {
     return { ...request };
   }
 
+  async hasPendingFriendRequest(left, right) {
+    return [...this.friendRequests.values()].some((request) =>
+      request.status === 'PENDING'
+      && ((request.requesterId === left && request.addresseeId === right)
+        || (request.requesterId === right && request.addresseeId === left)));
+  }
+
   async listIncomingFriendRequests(userId) {
     return [...this.friendRequests.values()]
       .filter((request) => request.addresseeId === Number(userId) && request.status === 'PENDING')
