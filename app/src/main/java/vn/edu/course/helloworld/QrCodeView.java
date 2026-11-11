@@ -35,16 +35,21 @@ public class QrCodeView extends View {
     }
 
     private void createMatrix() {
+        setContent("https://zolo.app");
+    }
+
+    public void setContent(String content) {
         try {
             matrix = new QRCodeWriter().encode(
-                    "zolo://user/894201?name=Minh%20Nguyen",
+                    content,
                     BarcodeFormat.QR_CODE,
-                    33,
-                    33
+                    41,
+                    41
             );
         } catch (WriterException ignored) {
             matrix = null;
         }
+        invalidate();
     }
 
     @Override
