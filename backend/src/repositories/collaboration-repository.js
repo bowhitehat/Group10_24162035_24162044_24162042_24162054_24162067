@@ -9,6 +9,8 @@ const groupMembership = `
   JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.left_at IS NULL
   JOIN space_members sm ON sm.space_id = s.id AND sm.user_id = cm.user_id AND sm.left_at IS NULL
 `;
+const pollStatus = `CASE WHEN p.status = 'OPEN' AND p.closes_at <= CURRENT_TIMESTAMP(3)
+  THEN 'CLOSED' ELSE p.status END`;
 
 function canManage(group) {
   return group.role === 'OWNER' || group.role === 'ADMIN';
@@ -99,13 +101,13 @@ export class CollaborationRepository {
         [group.conversationId, id],
       );
       const [pollRows] = await db.execute(
-        `SELECT p.id, p.question, p.status, p.creator_id AS creatorId,
+        `SELECT p.id, p.question, ${pollStatus} AS status, p.creator_id AS creatorId,
                 o.id AS optionId, o.label, COUNT(v.user_id) AS votes,
                 MAX(CASE WHEN v.user_id = ? THEN 1 ELSE 0 END) AS selected
          FROM polls p JOIN poll_options o ON o.poll_id = p.id
          LEFT JOIN poll_votes v ON v.option_id = o.id AND v.poll_id = p.id
          WHERE p.channel_id = ?
-         GROUP BY p.id, p.question, p.status, p.creator_id, o.id, o.label, o.position
+         GROUP BY p.id, p.question, p.status, p.closes_at, p.creator_id, o.id, o.label, o.position
          ORDER BY p.id DESC, o.position`, [userId, group.channelId],
       );
       const polls = new Map();
@@ -212,11 +214,16 @@ export class CollaborationRepository {
   async vote(id, userId, pollId, optionId) {
     return this.inGroup(id, userId, async (db, group) => {
       const poll = await this.findPoll(db, group, pollId);
-      assert(poll.status === 'OPEN' && !poll.expired, 409, 'POLL_CLOSED', 'Bình chọn đã đóng');
+      assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
+      assert(poll.status === 'OPEN', 409, 'POLL_CLOSED', 'Bình chọn đã đóng');
       const [[option]] = await db.execute('SELECT id FROM poll_options WHERE poll_id = ? AND id = ?', [pollId, optionId]);
       assert(option, 422, 'INVALID_POLL_OPTION', 'Lựa chọn không thuộc bình chọn');
-      await db.execute('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?', [pollId, userId]);
-      await db.execute('INSERT INTO poll_votes (poll_id, option_id, user_id) VALUES (?, ?, ?)', [pollId, optionId, userId]);
+      await db.execute('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_id <> ?',
+        [pollId, userId, optionId]);
+      await db.execute(
+        `INSERT INTO poll_votes (poll_id, option_id, user_id) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE created_at = created_at`, [pollId, optionId, userId],
+      );
       return { optionId };
     });
   }
@@ -233,8 +240,8 @@ export class CollaborationRepository {
 
   async findPoll(db, group, pollId) {
     const [[poll]] = await db.execute(
-      `SELECT creator_id AS creatorId, status, closes_at <= CURRENT_TIMESTAMP(3) AS expired
-       FROM polls WHERE id = ? AND channel_id = ? FOR UPDATE`, [pollId, group.channelId],
+      `SELECT p.creator_id AS creatorId, ${pollStatus} AS status
+       FROM polls p WHERE p.id = ? AND p.channel_id = ? FOR UPDATE`, [pollId, group.channelId],
     );
     assert(poll, 404, 'POLL_NOT_FOUND', 'Không tìm thấy bình chọn');
     return poll;

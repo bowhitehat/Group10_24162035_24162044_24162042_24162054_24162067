@@ -136,6 +136,7 @@ Phản hồi theo định dạng `{ success, data }` của API chung.
 | PATCH | `/:groupId/tasks/:taskId/status` | `{ "status": "DONE" }` |
 
 Mỗi người chỉ có một phiếu cho mỗi bình chọn. Gửi phương án mới thay thế phiếu cũ. Người tạo hoặc quản trị nhóm có thể đóng bình chọn.
+Gửi lại phương án đang chọn giữ nguyên phiếu hiện có. Bình chọn quá hạn được trả về với trạng thái `CLOSED` và API từ chối phiếu mới bằng `409 POLL_CLOSED`.
 Người tạo và quản trị nhóm có thể sửa công việc. Người được giao có thể đổi trạng thái giữa `TODO`, `IN_PROGRESS` và `DONE`.
 Người tạo và quản trị nhóm cũng có thể đặt trạng thái `CANCELED`. Gửi `null` nếu không có người phụ trách, mô tả hoặc hạn.
 
@@ -143,3 +144,7 @@ Người tạo và quản trị nhóm cũng có thể đặt trạng thái `CANC
 Phản hồi nhóm có `conversationId` để TV2 nối chat và `channelId` để liên kết bình chọn.
 Các API quản lý nhóm TV4 cập nhật đồng thời thành viên của không gian và hội thoại.
 Android tải lại dữ liệu sau mỗi thay đổi và khi chọn **Làm mới**.
+
+Lỗi dữ liệu gửi lên trả về `422 VALIDATION_ERROR` kèm trường `error.details`. Hạn công việc mới phải từ hôm nay trở đi theo giờ Việt Nam. Công việc đã quá hạn có thể giữ nguyên ngày cũ khi sửa các trường khác.
+
+Chạy kiểm thử backend từ thư mục `backend` bằng `pnpm test`. Để chạy thêm các ca Poll/Task với MySQL, đặt biến `ZOLO_TEST_MYSQL_URL` trỏ tới máy chủ MySQL kiểm thử, ví dụ `mysql://user:password@127.0.0.1:3307`, rồi chạy lại lệnh. Tài khoản kiểm thử cần quyền tạo và xóa schema tạm `zolo_tv4_test_*`.

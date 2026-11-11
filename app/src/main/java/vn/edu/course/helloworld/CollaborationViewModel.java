@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public final class CollaborationViewModel extends ViewModel {
     private static final String GROUPS = "/collaboration/groups";
@@ -128,6 +129,21 @@ public final class CollaborationViewModel extends ViewModel {
         }, true);
     }
 
+    void submitGroupForm(String method, String suffix, JSONObject body, Runnable onSaved, Consumer<String> onError) {
+        if (group == null) {
+            onError.accept("Hãy mở lại nhóm rồi thử lưu.");
+            return;
+        }
+        long id = group.optLong("id");
+        run(() -> {
+            api.authenticated(method, GROUPS + "/" + id + suffix, body);
+            return () -> {
+                onSaved.run();
+                openGroup(id);
+            };
+        }, true, onError);
+    }
+
     private Runnable groupScreen(long id) throws Exception {
         JSONObject result = (JSONObject) api.authenticated("GET", GROUPS + "/" + id, null);
         return () -> group = result;
@@ -145,6 +161,10 @@ public final class CollaborationViewModel extends ViewModel {
     }
 
     private void run(Work work, boolean authenticated) {
+        run(work, authenticated, null);
+    }
+
+    private void run(Work work, boolean authenticated, Consumer<String> onFormError) {
         if (Boolean.TRUE.equals(busy.getValue())) return;
         busy.setValue(true);
         executor.execute(() -> {
@@ -160,14 +180,21 @@ public final class CollaborationViewModel extends ViewModel {
                         resetSession();
                         redraw();
                     }
-                    message.setValue(error.getMessage());
+                    String text = onFormError != null && error.validationMessage != null
+                            ? error.validationMessage : error.getMessage();
+                    reportFailure(onFormError, text);
                 });
             } catch (java.io.IOException error) {
-                publish(() -> message.setValue("Không kết nối được backend Zolo. Hãy kiểm tra máy chủ."));
+                publish(() -> reportFailure(onFormError, "Không kết nối được backend Zolo. Hãy kiểm tra máy chủ."));
             } catch (Exception error) {
-                publish(() -> message.setValue("Không đọc được dữ liệu từ backend Zolo."));
+                publish(() -> reportFailure(onFormError, "Không đọc được dữ liệu từ backend Zolo."));
             }
         });
+    }
+
+    private void reportFailure(Consumer<String> onFormError, String text) {
+        if (onFormError == null) message.setValue(text);
+        else onFormError.accept(text);
     }
 
     private void publish(Runnable update) {

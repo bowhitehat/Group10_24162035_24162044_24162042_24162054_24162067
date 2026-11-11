@@ -9,6 +9,10 @@ export function errorHandler(error, _request, response, _next) {
   let normalized = error;
   if (error instanceof ZodError) {
     normalized = new ApiError(422, 'VALIDATION_ERROR', 'Dữ liệu chưa hợp lệ', error.issues);
+  } else if (error?.type === 'entity.parse.failed') {
+    normalized = new ApiError(400, 'INVALID_JSON', 'Nội dung yêu cầu không phải JSON hợp lệ');
+  } else if (error?.type === 'entity.too.large') {
+    normalized = new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Nội dung yêu cầu vượt quá giới hạn');
   } else if (error?.code === 'ER_DUP_ENTRY') {
     normalized = new ApiError(409, 'DUPLICATE_DATA', 'Email, số điện thoại hoặc tên người dùng đã tồn tại');
   }
