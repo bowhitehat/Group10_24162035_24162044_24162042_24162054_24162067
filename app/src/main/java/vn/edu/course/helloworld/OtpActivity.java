@@ -1,7 +1,6 @@
 package vn.edu.course.helloworld;
 
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,6 +16,8 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.io.IOException;
+
 import vn.edu.course.helloworld.databinding.ActivityOtpBinding;
 
 public class OtpActivity extends AppCompatActivity {
@@ -24,13 +25,16 @@ public class OtpActivity extends AppCompatActivity {
     public static final String EXTRA_TARGET = "target";
     public static final String EXTRA_FLOW = "flow";
     public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_CHALLENGE_TOKEN = "challenge_token";
+    public static final String EXTRA_DEV_OTP = "dev_otp";
     public static final String FLOW_LOGIN = "login";
     public static final String FLOW_REGISTER = "register";
     public static final String FLOW_RESET = "reset";
-    private static final String DEMO_OTP = "482615";
+    private static final String LOCAL_DEMO_OTP = "482615";
 
     private ActivityOtpBinding binding;
     private EditText[] digits;
+    private String demoOtp = LOCAL_DEMO_OTP;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int secondsRemaining = 30;
 
@@ -55,6 +59,10 @@ public class OtpActivity extends AppCompatActivity {
         binding = ActivityOtpBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
+
+        String backendOtp = getIntent().getStringExtra(EXTRA_DEV_OTP);
+        if (backendOtp != null && backendOtp.matches("\\d{6}")) demoOtp = backendOtp;
+        binding.useDemoCodeButton.setText("Dùng mã demo " + demoOtp);
 
         digits = new EditText[]{binding.otp1, binding.otp2, binding.otp3,
                 binding.otp4, binding.otp5, binding.otp6};
@@ -100,55 +108,95 @@ public class OtpActivity extends AppCompatActivity {
 
     private void fillDemoCode() {
         for (int i = 0; i < digits.length; i++) {
-            digits[i].setText(String.valueOf(DEMO_OTP.charAt(i)));
+            digits[i].setText(String.valueOf(demoOtp.charAt(i)));
         }
         digits[digits.length - 1].requestFocus();
     }
 
     private String enteredCode() {
         StringBuilder value = new StringBuilder();
-        for (EditText digit : digits) {
-            value.append(UiUtils.text(digit.getText()));
-        }
+        for (EditText digit : digits) value.append(UiUtils.text(digit.getText()));
         return value.toString();
     }
 
     private void verifyCode() {
-        if (!DEMO_OTP.equals(enteredCode())) {
-            binding.otpError.setVisibility(View.VISIBLE);
+        String code = enteredCode();
+        if (!code.matches("\\d{6}")) {
+            showOtpError("Mã OTP phải gồm đủ 6 chữ số.");
             return;
         }
 
         String flow = getIntent().getStringExtra(EXTRA_FLOW);
+        String challenge = getIntent().getStringExtra(EXTRA_CHALLENGE_TOKEN);
+        if (FLOW_LOGIN.equals(flow) && challenge != null) {
+            verifyBackendLogin(challenge, code);
+            return;
+        }
+        if (!LOCAL_DEMO_OTP.equals(code)) {
+            showOtpError("Mã OTP chưa đúng. Vui lòng thử lại.");
+            return;
+        }
+
         if (FLOW_RESET.equals(flow)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Xác minh thành công")
                     .setMessage("Tài khoản đã được xác minh. Bản demo đã sẵn sàng để nối API đặt lại mật khẩu.")
-                    .setPositiveButton("Về đăng nhập", (dialog, which) -> {
-                        Intent intent = new Intent(this, MainActivity.class);
-                        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(intent);
-                        finishAffinity();
-                    })
+                    .setPositiveButton("Về đăng nhập", (dialog, which) -> openLogin())
                     .show();
             return;
         }
+        saveLocalRegistrationProfile();
+        openHome();
+    }
 
+    private void verifyBackendLogin(String challenge, String code) {
+        binding.verifyButton.setEnabled(false);
+        binding.verifyButton.setText("Đang xác minh với backend…");
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.SessionData session = ZoloApi.get(this).verifyLogin(challenge, code);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    saveProfile(session.user);
+                    openHome();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    restoreVerifyButton();
+                    showOtpError(error.getMessage());
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    restoreVerifyButton();
+                    showOtpError(getString(R.string.backend_unavailable));
+                });
+            }
+        });
+    }
+
+    private void saveProfile(@Nullable ZoloApi.UserDto user) {
+        if (user == null) return;
+        getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
+                .putString("name", user.displayName)
+                .putString("username", user.username)
+                .apply();
+    }
+
+    private void saveLocalRegistrationProfile() {
         String name = getIntent().getStringExtra(EXTRA_NAME);
         if (name != null && !name.trim().isEmpty()) {
             getSharedPreferences("zolo_profile", MODE_PRIVATE)
                     .edit().putString("name", name.trim()).apply();
         }
-        getSharedPreferences("zolo_session", MODE_PRIVATE)
-                .edit().putBoolean("otp_verified", true).apply();
-        Intent intent = new Intent(this, HomeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(intent);
-        finishAffinity();
     }
 
     private void resendCode() {
-        if (secondsRemaining > 0) {
+        if (secondsRemaining > 0) return;
+        if (getIntent().hasExtra(EXTRA_CHALLENGE_TOKEN)) {
+            Toast.makeText(this, "Hãy quay lại đăng nhập để yêu cầu mã OTP mới.",
+                    Toast.LENGTH_LONG).show();
             return;
         }
         secondsRemaining = 30;
@@ -157,19 +205,44 @@ public class OtpActivity extends AppCompatActivity {
         Toast.makeText(this, "Đã gửi lại mã OTP demo", Toast.LENGTH_SHORT).show();
     }
 
+    private void showOtpError(String message) {
+        binding.otpError.setText(message);
+        binding.otpError.setVisibility(View.VISIBLE);
+    }
+
+    private void restoreVerifyButton() {
+        binding.verifyButton.setEnabled(true);
+        binding.verifyButton.setText("Xác minh & tiếp tục");
+    }
+
+    private boolean isUsable() {
+        return binding != null && !isFinishing() && !isDestroyed();
+    }
+
     private String maskTarget(@Nullable String target) {
-        if (target == null || target.isEmpty()) {
-            return "tài khoản của bạn";
-        }
+        if (target == null || target.isEmpty()) return "tài khoản của bạn";
+        if (target.contains("***")) return target;
         int at = target.indexOf('@');
-        if (at > 1) {
-            return target.substring(0, Math.min(2, at)) + "***" + target.substring(at);
-        }
+        if (at > 1) return target.substring(0, Math.min(2, at)) + "***" + target.substring(at);
         String digitsOnly = target.replaceAll("[^0-9]", "");
         if (digitsOnly.length() >= 6) {
             return "*** *** " + digitsOnly.substring(digitsOnly.length() - 4);
         }
         return target;
+    }
+
+    private void openLogin() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        finishAffinity();
+    }
+
+    private void openHome() {
+        Intent intent = new Intent(this, HomeActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        finishAffinity();
     }
 
     @Override

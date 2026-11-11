@@ -1,21 +1,45 @@
 package vn.edu.course.helloworld;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.inputmethod.EditorInfo;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+
+import java.io.IOException;
 
 import vn.edu.course.helloworld.databinding.ActivityMainBinding;
 
 public class MainActivity extends AppCompatActivity {
 
     private ActivityMainBinding binding;
+    private ZoloApi api;
+    private Runnable pendingNetworkAction;
+    private final ActivityResultLauncher<String> localNetworkPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                Runnable action = pendingNetworkAction;
+                pendingNetworkAction = null;
+                if (granted && action != null) action.run();
+                else if (!granted) Toast.makeText(this,
+                        "Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.",
+                        Toast.LENGTH_LONG).show();
+            });
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        api = ZoloApi.get(this);
+        if (api.hasSession()) {
+            openHome();
+            return;
+        }
+
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
@@ -50,14 +74,81 @@ public class MainActivity extends AppCompatActivity {
             binding.passwordInputLayout.setError("Mật khẩu cần ít nhất 6 ký tự");
             valid = false;
         }
-        if (!valid) {
-            return;
-        }
+        if (!valid) return;
 
-        Intent intent = new Intent(this, OtpActivity.class);
-        intent.putExtra(OtpActivity.EXTRA_TARGET, account);
-        intent.putExtra(OtpActivity.EXTRA_FLOW, OtpActivity.FLOW_LOGIN);
-        startActivity(intent);
+        runWithLocalNetworkPermission(() -> performLogin(account, password));
     }
 
+    private void performLogin(String account, String password) {
+        binding.loginButton.setEnabled(false);
+        binding.loginButton.setText("Đang kết nối backend…");
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.LoginData result = api.login(account, password);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    restoreLoginButton();
+                    if (result.requiresOtp) {
+                        Intent intent = new Intent(this, OtpActivity.class);
+                        intent.putExtra(OtpActivity.EXTRA_TARGET,
+                                result.maskedDestination == null ? account : result.maskedDestination);
+                        intent.putExtra(OtpActivity.EXTRA_FLOW, OtpActivity.FLOW_LOGIN);
+                        intent.putExtra(OtpActivity.EXTRA_CHALLENGE_TOKEN, result.challengeToken);
+                        intent.putExtra(OtpActivity.EXTRA_DEV_OTP, result.devOtp);
+                        startActivity(intent);
+                    } else {
+                        saveProfile(result.user);
+                        openHome();
+                    }
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    restoreLoginButton();
+                    binding.passwordInputLayout.setError(error.getMessage());
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    restoreLoginButton();
+                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void saveProfile(@Nullable ZoloApi.UserDto user) {
+        if (user == null) return;
+        getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
+                .putString("name", user.displayName)
+                .putString("username", user.username)
+                .apply();
+    }
+
+    private void runWithLocalNetworkPermission(Runnable action) {
+        if (UiUtils.requiresLocalNetworkPermission(getString(R.string.zolo_api_url))
+                && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingNetworkAction = action;
+            localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+            return;
+        }
+        action.run();
+    }
+
+    private void restoreLoginButton() {
+        binding.loginButton.setEnabled(true);
+        binding.loginButton.setText("Đăng nhập an toàn");
+    }
+
+    private boolean isUsable() {
+        return binding != null && !isFinishing() && !isDestroyed();
+    }
+
+    private void openHome() {
+        Intent intent = new Intent(this, HomeActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        finish();
+    }
 }

@@ -10,7 +10,8 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendDirectory = Join-Path $projectRoot 'backend'
 
-$nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+$nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
 $nodeExecutable = if ($nodeCommand) {
     $nodeCommand.Source
 } elseif (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'nodejs\node.exe') -PathType Leaf) {
@@ -67,17 +68,25 @@ try {
     if (-not (Test-Path (Join-Path $backendDirectory 'node_modules'))) {
         $env:Path = "$(Split-Path -Parent $nodeExecutable);$env:Path"
         Write-Host 'Đang cài dependency backend...'
-        $pnpmCommand = Get-Command pnpm.cmd -CommandType Application -ErrorAction SilentlyContinue
+        $pnpmCommand = Get-Command pnpm.cmd -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1
         if ($pnpmCommand) {
             & $pnpmCommand.Source install --frozen-lockfile
         } else {
-            $npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue
+            $npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue |
+                Select-Object -First 1
             if (-not $npmCommand) {
                 throw 'Cần pnpm hoặc npm để cài dependency backend.'
             }
             & $npmCommand.Source exec --yes --package=pnpm@10.34.0 -- pnpm install --frozen-lockfile
         }
         if ($LASTEXITCODE -ne 0) { throw 'pnpm install thất bại.' }
+    }
+
+    if (-not $Memory) {
+        Write-Host 'Đang kiểm tra kết nối MySQL...'
+        & $nodeExecutable scripts/wait-for-mysql.js
+        if ($LASTEXITCODE -ne 0) { throw 'Không thể kết nối MySQL.' }
     }
 
     if ($Migrate) {

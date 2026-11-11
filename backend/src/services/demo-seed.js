@@ -24,7 +24,8 @@ export async function seedDemo(repository) {
     });
     await repository.acceptFriendRequest(request.id, tran.id);
   }
-  if (!(await repository.hasPendingFriendRequest(linh.id, minh.id))) {
+  if (!(await repository.areFriends(linh.id, minh.id))
+      && !(await repository.hasPendingFriendRequest(linh.id, minh.id))) {
     await repository.createFriendRequest({
       requesterId: linh.id, addresseeId: minh.id, source: 'QR', message: 'Chào Minh!',
     });

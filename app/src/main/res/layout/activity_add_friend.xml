@@ -100,6 +100,7 @@
                         android:padding="24dp">
 
                         <TextView
+                            android:id="@+id/profileQrName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="QR của Minh"
@@ -108,6 +109,7 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/profileQrHandle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
@@ -242,6 +244,7 @@
                         android:padding="16dp">
 
                         <TextView
+                            android:id="@+id/phoneResultAvatar"
                             android:layout_width="58dp"
                             android:layout_height="58dp"
                             android:background="@drawable/bg_avatar_blue"
@@ -257,8 +260,8 @@
                             android:layout_marginStart="14dp"
                             android:layout_weight="1"
                             android:orientation="vertical">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bảo Trân" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@bao.tran • 3 bạn chung" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+                            <TextView android:id="@+id/phoneResultName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bảo Trân" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+                            <TextView android:id="@+id/phoneResultHandle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@bao.tran" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.button.MaterialButton
