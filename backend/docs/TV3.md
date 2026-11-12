@@ -37,6 +37,8 @@ Dùng schema chung `database/zolo_mysql.sql` của nhóm. Đặt biến `ZOLO_DB
 
 Các lần sau chạy `.\run-backend.ps1`. MySQL lưu lại UniSpace khi khởi động lại backend. UniSpace quản lý nhóm của TV3, còn nhóm Cộng tác của TV4 tiếp tục được quản lý trong tab Cộng tác.
 
+Đề xuất dùng chung ID nhóm và quyền thành viên nằm trong [tài liệu phối hợp TV3 và TV4](TV3-TV4.md).
+
 ## API cho các module
 
 Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access token từ TV1 qua `Authorization: Bearer <token>`. Giá trị trả về nằm trong `data`.
