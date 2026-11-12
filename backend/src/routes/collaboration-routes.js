@@ -39,6 +39,8 @@ export function createCollaborationRouter({ collaboration, requireAuth }) {
   };
 
   route('get', '/', null, (user) => collaboration.listGroups(user));
+  route('get', '/capabilities', null, () => collaboration.capabilities());
+  route('post', '/:groupId/enable', null, (user, p) => collaboration.enable(p.groupId, user));
   route('post', '/', groupName, (user, _, body) => collaboration.createGroup(user, body.name), 201);
   route('get', '/:groupId', null, (user, p) => collaboration.getGroup(p.groupId, user));
   route('patch', '/:groupId', groupName, (user, p, body) =>

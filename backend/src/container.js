@@ -33,6 +33,8 @@ export function createContainer(config, overrides = {}) {
     friendService: new FriendService(repository, notificationService),
     notificationService,
     spaceService: new SpaceService(spaceRepository),
-    collaboration: repository.pool ? new CollaborationRepository(repository.pool) : null,
+    collaboration: repository.pool ? new CollaborationRepository(repository.pool, {
+      unispaceEnabled: config.collaboration.unispaceEnabled,
+    }) : null,
   };
 }

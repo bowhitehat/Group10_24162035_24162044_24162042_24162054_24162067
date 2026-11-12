@@ -12,6 +12,11 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 final class CollaborationApi {
+    @FunctionalInterface
+    interface AuthenticatedTransport {
+        Object send(String method, String path, JSONObject body) throws IOException, JSONException;
+    }
+
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private final OkHttpClient http = new OkHttpClient.Builder().followRedirects(false).build();
     private final String baseUrl;

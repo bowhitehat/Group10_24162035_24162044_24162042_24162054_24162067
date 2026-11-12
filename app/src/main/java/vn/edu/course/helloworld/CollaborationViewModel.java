@@ -7,8 +7,10 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -21,8 +23,12 @@ public final class CollaborationViewModel extends ViewModel {
     final MutableLiveData<String> message = new MutableLiveData<>();
     final MutableLiveData<JSONArray> friendsToAdd = new MutableLiveData<>();
     private CollaborationApi api;
+    private CollaborationApi.AuthenticatedTransport transport;
     private volatile boolean cleared;
+    private long requestedSpaceId;
     boolean signedIn;
+    boolean unispaceEnabled;
+    String groupsError;
     JSONObject challenge;
     JSONArray groups = new JSONArray();
     JSONObject group;
@@ -31,6 +37,7 @@ public final class CollaborationViewModel extends ViewModel {
         if (api != null) return;
         try {
             api = new CollaborationApi(url, deviceUid);
+            transport = api::authenticated;
         } catch (Exception error) {
             throw new IllegalStateException("Không thể thiết lập kết nối Cộng tác", error);
         }
@@ -83,27 +90,76 @@ public final class CollaborationViewModel extends ViewModel {
     private void resetSession() {
         signedIn = false;
         challenge = null;
+        unispaceEnabled = false;
+        groupsError = null;
         groups = new JSONArray();
         group = null;
     }
 
     void loadGroups() {
+        if (Boolean.TRUE.equals(busy.getValue())) return;
+        groupsError = null;
         run(() -> {
-            JSONArray result = (JSONArray) api.authenticated("GET", GROUPS, null);
-            return () -> {
-                groups = result;
-                group = null;
-            };
+            try {
+                boolean integrated = hasUniSpaceIntegration();
+                JSONArray result = (JSONArray) transport.send("GET", GROUPS, null);
+                return () -> {
+                    unispaceEnabled = integrated;
+                    groups = result;
+                    group = null;
+                    openRequestedSpace();
+                };
+            } catch (CollaborationApi.ApiException error) {
+                if (error.status == 401) throw error;
+                return () -> groupsError = error.getMessage();
+            } catch (IOException | JSONException error) {
+                return () -> groupsError = "Không tải được danh sách nhóm. Hãy kiểm tra kết nối.";
+            }
         }, true);
+    }
+
+    private boolean hasUniSpaceIntegration() throws IOException, JSONException {
+        try {
+            JSONObject capabilities = (JSONObject) transport.send("GET", GROUPS + "/capabilities", null);
+            return capabilities.optBoolean("unispaceEnabled");
+        } catch (CollaborationApi.ApiException error) {
+            if (error.status == 404 || error.status == 422) return false;
+            throw error;
+        }
+    }
+
+    void requestSpace(long spaceId) {
+        if (spaceId > 0) requestedSpaceId = spaceId;
+    }
+
+    private void openRequestedSpace() {
+        if (requestedSpaceId == 0) return;
+        long id = requestedSpaceId;
+        requestedSpaceId = 0;
+        for (int i = 0; i < groups.length(); i++) {
+            JSONObject item = groups.optJSONObject(i);
+            if (item.optLong("id") == id) {
+                if (item.optBoolean("enabled", true)) openGroup(id);
+                return;
+            }
+        }
+        message.setValue("UniSpace không khả dụng cho tài khoản Cộng tác này.");
     }
 
     void openGroup(long id) {
         run(() -> groupScreen(id), true);
     }
 
+    void enableGroup(long id) {
+        run(() -> {
+            transport.send("POST", GROUPS + "/" + id + "/enable", null);
+            return groupScreen(id);
+        }, true);
+    }
+
     void createGroup(JSONObject body) {
         run(() -> {
-            JSONObject created = (JSONObject) api.authenticated("POST", GROUPS, body);
+            JSONObject created = (JSONObject) transport.send("POST", GROUPS, body);
             return groupScreen(created.getLong("id"));
         }, true);
     }
@@ -111,9 +167,9 @@ public final class CollaborationViewModel extends ViewModel {
     void mutateGroup(String method, String suffix, JSONObject body, boolean leaving) {
         long id = group.optLong("id");
         run(() -> {
-            api.authenticated(method, GROUPS + "/" + id + suffix, body);
+            transport.send(method, GROUPS + "/" + id + suffix, body);
             if (!leaving) return groupScreen(id);
-            JSONArray result = (JSONArray) api.authenticated("GET", GROUPS, null);
+            JSONArray result = (JSONArray) transport.send("GET", GROUPS, null);
             return () -> {
                 groups = result;
                 group = null;
@@ -123,13 +179,13 @@ public final class CollaborationViewModel extends ViewModel {
 
     void pickFriend() {
         run(() -> {
-            JSONArray friends = (JSONArray) api.authenticated("GET", "/friends", null);
+            JSONArray friends = (JSONArray) transport.send("GET", "/friends", null);
             return () -> friendsToAdd.setValue(friends);
         }, true);
     }
 
     private Runnable groupScreen(long id) throws Exception {
-        JSONObject result = (JSONObject) api.authenticated("GET", GROUPS + "/" + id, null);
+        JSONObject result = (JSONObject) transport.send("GET", GROUPS + "/" + id, null);
         return () -> group = result;
     }
 
