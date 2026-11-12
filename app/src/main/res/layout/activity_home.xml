@@ -311,6 +311,27 @@
                     android:textColorHint="@color/zolo_text_secondary"
                     android:textSize="14sp" />
 
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:scrollbars="none">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/friendLabelFilters"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip android:id="@+id/filterAll" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="Tất cả" />
+                        <com.google.android.material.chip.Chip android:id="@+id/filterFavorite" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="★ Yêu thích" />
+                        <com.google.android.material.chip.Chip android:id="@+id/filterFamily" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gia đình" />
+                        <com.google.android.material.chip.Chip android:id="@+id/filterSchool" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bạn học" />
+                        <com.google.android.material.chip.Chip android:id="@+id/filterWork" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Công việc" />
+                    </com.google.android.material.chip.ChipGroup>
+                </HorizontalScrollView>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -434,6 +455,81 @@
                             app:backgroundTint="@color/zolo_primary" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Lời mời đã gửi"
+                        android:textColor="@color/zolo_text"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/outgoingRequestCountText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="0 đang chờ"
+                        android:textColor="@color/zolo_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/outgoingRequestList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never" />
+
+                <TextView
+                    android:id="@+id/outgoingRequestsEmptyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center"
+                    android:padding="18dp"
+                    android:text="Chưa có lời mời đang chờ"
+                    android:textColor="@color/zolo_text_secondary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="25dp"
+                    android:text="Gợi ý kết bạn"
+                    android:textColor="@color/zolo_text"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/suggestionList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never" />
+
+                <TextView
+                    android:id="@+id/suggestionsEmptyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center"
+                    android:padding="18dp"
+                    android:text="Chưa có gợi ý phù hợp"
+                    android:textColor="@color/zolo_text_secondary"
+                    android:textSize="13sp" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -646,24 +742,54 @@
                     app:cardCornerRadius="28dp"
                     app:cardElevation="0dp">
 
-                    <LinearLayout
+                    <FrameLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_brand_gradient"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical"
-                        android:padding="24dp">
+                        android:background="@drawable/bg_brand_gradient">
 
-                        <TextView
-                            android:id="@+id/profileAvatar"
+                        <vn.edu.course.helloworld.NetworkImageView
+                            android:id="@+id/profileCoverImage"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="Ảnh bìa"
+                            android:scaleType="centerCrop" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="#520D0C2A" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:padding="24dp">
+
+                        <FrameLayout
                             android:layout_width="86dp"
-                            android:layout_height="86dp"
-                            android:background="@drawable/bg_avatar_pink"
-                            android:gravity="center"
-                            android:text="MN"
-                            android:textColor="@color/zolo_primary_dark"
-                            android:textSize="25sp"
-                            android:textStyle="bold" />
+                            android:layout_height="86dp">
+
+                            <TextView
+                                android:id="@+id/profileAvatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_avatar_pink"
+                                android:gravity="center"
+                                android:text="MN"
+                                android:textColor="@color/zolo_primary_dark"
+                                android:textSize="25sp"
+                                android:textStyle="bold" />
+
+                            <vn.edu.course.helloworld.NetworkImageView
+                                android:id="@+id/profileAvatarImage"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_circle_soft"
+                                android:clipToOutline="true"
+                                android:contentDescription="Ảnh đại diện"
+                                android:scaleType="centerCrop" />
+                        </FrameLayout>
 
                         <TextView
                             android:id="@+id/profileName"
@@ -684,6 +810,28 @@
                             android:textColor="#E9E8FF"
                             android:textSize="13sp" />
 
+                        <TextView
+                            android:id="@+id/profileStatusText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="7dp"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="7dp"
+                            android:text="Đặt trạng thái của bạn"
+                            android:textColor="@color/white"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/profileBioText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="9dp"
+                            android:gravity="center"
+                            android:maxLines="2"
+                            android:textColor="#E9E8FF"
+                            android:textSize="12sp" />
+
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/editProfileButton"
                             android:layout_width="wrap_content"
@@ -696,7 +844,8 @@
                             app:cornerRadius="16dp"
                             app:icon="@drawable/ic_edit"
                             app:iconTint="@color/zolo_primary" />
-                    </LinearLayout>
+                        </LinearLayout>
+                    </FrameLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <LinearLayout
@@ -740,6 +889,25 @@
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
                     android:paddingVertical="4dp">
+
+                    <LinearLayout
+                        android:id="@+id/customStatusRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="70dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp">
+                        <TextView android:layout_width="42dp" android:layout_height="42dp" android:background="@drawable/bg_circle_soft" android:gravity="center" android:text="💬" android:textSize="17sp" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="13dp" android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Trạng thái cá nhân" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Nội dung, hiện diện và thời gian tự xóa" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+                        </LinearLayout>
+                        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chevron_right" />
+                    </LinearLayout>
+
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="71dp" android:background="@color/zolo_outline" />
 
                     <LinearLayout
                         android:id="@+id/securityRow"

@@ -4,18 +4,35 @@ export async function seedDemo(repository) {
   const passwordHash = await bcrypt.hash('123456', 12);
 
   async function ensureUser(input) {
-    const existing = await repository.findUserByAccount(input.email);
-    return existing ?? repository.createUser({ ...input, passwordHash, phoneE164: null });
+    const byEmail = await repository.findUserByAccount(input.email);
+    const byPhone = await repository.findUserByAccount(input.phoneE164);
+    if (byEmail && byPhone && Number(byEmail.id) !== Number(byPhone.id)) {
+      throw new Error(`Seed conflict: ${input.email} and ${input.phoneE164} belong to different users`);
+    }
+    const existing = byEmail ?? byPhone;
+    if (!existing) return repository.createUser({ ...input, passwordHash });
+    // Chỉ bổ sung dữ liệu còn thiếu để chạy seed nhiều lần không ghi đè
+    // số điện thoại mà người dùng đã tự đổi sau đó.
+    if (!existing.phoneE164) {
+      return repository.updateUser(existing.id, {
+        phoneE164: input.phoneE164,
+        phoneVerifiedAt: new Date(),
+      });
+    }
+    return existing;
   }
 
   const minh = await ensureUser({
-    username: 'minh.nguyen', email: 'minh.nguyen@gmail.com', displayName: 'Minh Nguyễn',
+    username: 'minh.nguyen', email: 'minh.nguyen@gmail.com',
+    phoneE164: '+84912345678', displayName: 'Minh Nguyễn',
   });
   const tran = await ensureUser({
-    username: 'bao.tran', email: 'bao.tran@gmail.com', displayName: 'Bảo Trân',
+    username: 'bao.tran', email: 'bao.tran@gmail.com',
+    phoneE164: '+84987654321', displayName: 'Bảo Trân',
   });
   const linh = await ensureUser({
-    username: 'ha.linh', email: 'ha.linh@gmail.com', displayName: 'Hà Linh',
+    username: 'ha.linh', email: 'ha.linh@gmail.com',
+    phoneE164: '+84911222333', displayName: 'Hà Linh',
   });
 
   if (!(await repository.areFriends(minh.id, tran.id))) {

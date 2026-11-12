@@ -9,16 +9,31 @@ function defaultPrivacy(userId) {
     userId,
     discoverableByPhone: true,
     discoverableByEmail: false,
+    discoverableByUsername: true,
+    discoverableByQr: true,
     showOnlineStatus: true,
     showReadReceipts: true,
     profilePhotoAudience: 'EVERYONE',
     friendRequestAudience: 'EVERYONE',
+    birthDateAudience: 'FRIENDS',
+    bioAudience: 'EVERYONE',
+    statusAudience: 'EVERYONE',
+    mutualFriendsAudience: 'EVERYONE',
     twoFactorEnabled: true,
   };
 }
 
 function pairKey(left, right) {
   return [Number(left), Number(right)].sort((a, b) => a - b).join(':');
+}
+
+function normalizeSearch(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
 }
 
 export class MemoryRepository {
@@ -30,8 +45,15 @@ export class MemoryRepository {
     this.sessions = new Map();
     this.friendRequests = new Map();
     this.friendships = new Map();
+    this.friendPreferences = new Map();
     this.blocks = new Map();
-    this.counters = { user: 1, otp: 1, device: 1, session: 1, request: 1, friendship: 1 };
+    this.reports = new Map();
+    this.profileLinks = new Map();
+    this.notifications = new Map();
+    this.counters = {
+      user: 1, otp: 1, device: 1, session: 1, request: 1, friendship: 1, report: 1,
+      profileLink: 1, notification: 1,
+    };
   }
 
   async ping() {
@@ -62,6 +84,7 @@ export class MemoryRepository {
       passwordHash: input.passwordHash,
       displayName: input.displayName,
       avatarUrl: null,
+      coverUrl: null,
       bio: null,
       dateOfBirth: null,
       gender: 'UNSPECIFIED',
@@ -69,6 +92,10 @@ export class MemoryRepository {
       emailVerifiedAt: input.email ? createdAt : null,
       phoneVerifiedAt: input.phoneE164 ? createdAt : null,
       lastSeenAt: createdAt,
+      customStatusText: null,
+      customStatusEmoji: null,
+      presenceStatus: 'ONLINE',
+      statusExpiresAt: null,
       createdAt,
       updatedAt: createdAt,
     };
@@ -254,17 +281,47 @@ export class MemoryRepository {
     return true;
   }
 
-  async searchUsers(currentUserId, query, exactEmail = null, exactPhone = null, limit = 20) {
-    const value = query.toLowerCase();
+  async updateDevicePushToken(userId, deviceId, fcmToken) {
+    const device = this.devices.get(Number(deviceId));
+    if (!device || device.userId !== Number(userId) || device.revokedAt) return false;
+    device.fcmToken = fcmToken;
+    device.lastActiveAt = nowIso();
+    return true;
+  }
+
+  async listDevicePushTokens(userId) {
+    return [...this.devices.values()]
+      .filter((device) => device.userId === Number(userId)
+        && !device.revokedAt && device.fcmToken)
+      .map((device) => device.fcmToken);
+  }
+
+  async searchUsers(
+    currentUserId,
+    query,
+    exactEmail = null,
+    exactPhone = null,
+    limit = 20,
+    source = 'USERNAME',
+  ) {
+    const value = normalizeSearch(query);
     const results = [];
     for (const user of this.users.values()) {
       if (user.id === Number(currentUserId) || user.accountStatus !== 'ACTIVE') continue;
+      if (await this.areBlocked(currentUserId, user.id)) continue;
       const privacy = await this.getPrivacy(user.id);
-      const matchesText = user.username.toLowerCase().includes(value)
-        || user.displayName.toLowerCase().includes(value);
-      const matchesEmail = exactEmail && user.email === exactEmail && privacy.discoverableByEmail;
-      const matchesPhone = exactPhone && user.phoneE164 === exactPhone && privacy.discoverableByPhone;
-      if (matchesText || matchesEmail || matchesPhone) results.push({ ...user });
+      const matchesText = source === 'USERNAME' && privacy.discoverableByUsername
+        && (normalizeSearch(user.username).includes(value)
+          || normalizeSearch(user.displayName).includes(value));
+      const matchesQr = source === 'QR' && privacy.discoverableByQr
+        && normalizeSearch(user.username) === value;
+      const matchesEmail = source === 'EMAIL' && exactEmail && user.email === exactEmail
+        && privacy.discoverableByEmail;
+      const matchesPhone = source === 'PHONE' && exactPhone && user.phoneE164 === exactPhone
+        && privacy.discoverableByPhone;
+      if (matchesText || matchesQr || matchesEmail || matchesPhone) {
+        results.push({ ...user, ...privacy });
+      }
       if (results.length >= limit) break;
     }
     return results;
@@ -313,10 +370,29 @@ export class MemoryRepository {
   }
 
   async listIncomingFriendRequests(userId) {
-    return [...this.friendRequests.values()]
+    const requests = [...this.friendRequests.values()]
       .filter((request) => request.addresseeId === Number(userId) && request.status === 'PENDING')
-      .sort((a, b) => b.id - a.id)
-      .map((request) => ({ ...request, requester: { ...this.users.get(request.requesterId) } }));
+      .sort((a, b) => b.id - a.id);
+    return Promise.all(requests.map(async (request) => ({
+      ...request,
+      requester: {
+        ...this.users.get(request.requesterId),
+        showOnlineStatus: (await this.getPrivacy(request.requesterId)).showOnlineStatus,
+      },
+    })));
+  }
+
+  async listOutgoingFriendRequests(userId) {
+    const requests = [...this.friendRequests.values()]
+      .filter((request) => request.requesterId === Number(userId) && request.status === 'PENDING')
+      .sort((a, b) => b.id - a.id);
+    return Promise.all(requests.map(async (request) => ({
+      ...request,
+      addressee: {
+        ...this.users.get(request.addresseeId),
+        showOnlineStatus: (await this.getPrivacy(request.addresseeId)).showOnlineStatus,
+      },
+    })));
   }
 
   async acceptFriendRequest(requestId, currentUserId) {
@@ -365,13 +441,85 @@ export class MemoryRepository {
       let friendId = null;
       if (friendship.userLowId === Number(userId)) friendId = friendship.userHighId;
       if (friendship.userHighId === Number(userId)) friendId = friendship.userLowId;
-      if (friendId) result.push({ ...this.users.get(friendId), friendshipCreatedAt: friendship.createdAt });
+      if (friendId) {
+        const preferences = this.friendPreferences.get(`${userId}:${friendId}`) ?? {};
+        result.push({
+          ...this.users.get(friendId),
+          showOnlineStatus: (await this.getPrivacy(friendId)).showOnlineStatus,
+          friendshipCreatedAt: friendship.createdAt,
+          alias: preferences.alias ?? null,
+          label: preferences.label ?? null,
+          favorite: Boolean(preferences.favorite),
+        });
+      }
     }
-    return result.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return result.sort((a, b) => {
+      if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+      return (a.alias || a.displayName).localeCompare(b.alias || b.displayName);
+    });
+  }
+
+  async listMutualFriends(leftId, rightId) {
+    const leftFriends = new Set();
+    const rightFriends = new Set();
+    for (const friendship of this.friendships.values()) {
+      if (friendship.userLowId === Number(leftId)) leftFriends.add(friendship.userHighId);
+      if (friendship.userHighId === Number(leftId)) leftFriends.add(friendship.userLowId);
+      if (friendship.userLowId === Number(rightId)) rightFriends.add(friendship.userHighId);
+      if (friendship.userHighId === Number(rightId)) rightFriends.add(friendship.userLowId);
+    }
+    const result = [];
+    for (const friendId of leftFriends) {
+      if (!rightFriends.has(friendId)) continue;
+      const user = this.users.get(friendId);
+      if (user?.accountStatus === 'ACTIVE') result.push({ ...user });
+    }
+    return result;
+  }
+
+  async listSuggestedFriends(userId, limit = 10) {
+    const suggestions = [];
+    for (const candidate of this.users.values()) {
+      if (candidate.id === Number(userId) || candidate.accountStatus !== 'ACTIVE') continue;
+      if (await this.areFriends(userId, candidate.id) || await this.areBlocked(userId, candidate.id)) continue;
+      if (await this.hasPendingFriendRequest(userId, candidate.id)) continue;
+      const privacy = await this.getPrivacy(candidate.id);
+      if (!privacy.discoverableByUsername || privacy.friendRequestAudience === 'NOBODY') continue;
+      const mutualFriends = await this.listMutualFriends(userId, candidate.id);
+      if (privacy.friendRequestAudience === 'FRIENDS_OF_FRIENDS'
+          && mutualFriends.length === 0) continue;
+      suggestions.push({
+        ...candidate,
+        mutualCount: mutualFriends.length,
+        sharedSpaceCount: 0,
+        score: mutualFriends.length * 10,
+      });
+    }
+    return suggestions
+      .sort((left, right) => right.score - left.score || left.displayName.localeCompare(right.displayName))
+      .slice(0, limit);
+  }
+
+  async updateFriendPreferences(ownerId, friendId, changes) {
+    const key = `${ownerId}:${friendId}`;
+    const next = {
+      alias: null,
+      label: null,
+      favorite: false,
+      ...(this.friendPreferences.get(key) ?? {}),
+      ...changes,
+    };
+    this.friendPreferences.set(key, next);
+    return { ...next };
   }
 
   async removeFriend(userId, friendId) {
-    return this.friendships.delete(pairKey(userId, friendId));
+    const removed = this.friendships.delete(pairKey(userId, friendId));
+    if (removed) {
+      this.friendPreferences.delete(`${userId}:${friendId}`);
+      this.friendPreferences.delete(`${friendId}:${userId}`);
+    }
+    return removed;
   }
 
   async blockUser(blockerId, blockedId, reason = null) {
@@ -379,6 +527,8 @@ export class MemoryRepository {
       blockerId: Number(blockerId), blockedId: Number(blockedId), reason, createdAt: nowIso(),
     });
     this.friendships.delete(pairKey(blockerId, blockedId));
+    this.friendPreferences.delete(`${blockerId}:${blockedId}`);
+    this.friendPreferences.delete(`${blockedId}:${blockerId}`);
     for (const request of this.friendRequests.values()) {
       if (pairKey(request.requesterId, request.addresseeId) === pairKey(blockerId, blockedId)
           && request.status === 'PENDING') {
@@ -397,5 +547,96 @@ export class MemoryRepository {
     return [...this.blocks.values()]
       .filter((block) => block.blockerId === Number(blockerId))
       .map((block) => ({ ...block, user: { ...this.users.get(block.blockedId) } }));
+  }
+
+  async createUserReport(input) {
+    const report = {
+      id: this.counters.report++,
+      reporterId: Number(input.reporterId),
+      reportedId: Number(input.reportedId),
+      category: input.category,
+      details: input.details ?? null,
+      status: 'PENDING',
+      createdAt: nowIso(),
+      reviewedAt: null,
+    };
+    this.reports.set(report.id, report);
+    return { ...report };
+  }
+
+  async findActiveProfileLink(userId) {
+    return [...this.profileLinks.values()]
+      .filter((link) => link.userId === Number(userId) && !link.revokedAt
+        && (!link.expiresAt || new Date(link.expiresAt).getTime() > Date.now()))
+      .sort((left, right) => right.id - left.id)
+      .map((link) => ({ ...link }))[0] ?? null;
+  }
+
+  async createProfileLink(input) {
+    const link = {
+      id: this.counters.profileLink++,
+      userId: Number(input.userId),
+      token: input.token,
+      createdAt: nowIso(),
+      expiresAt: input.expiresAt ?? null,
+      revokedAt: null,
+    };
+    this.profileLinks.set(link.id, link);
+    return { ...link };
+  }
+
+  async revokeProfileLinks(userId) {
+    let count = 0;
+    for (const link of this.profileLinks.values()) {
+      if (link.userId === Number(userId) && !link.revokedAt) {
+        link.revokedAt = nowIso();
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async findProfileLinkByToken(token) {
+    for (const link of this.profileLinks.values()) {
+      if (link.token === token && !link.revokedAt
+          && (!link.expiresAt || new Date(link.expiresAt).getTime() > Date.now())) {
+        return { ...link };
+      }
+    }
+    return null;
+  }
+
+  async createNotification(input) {
+    const notification = {
+      id: this.counters.notification++,
+      userId: Number(input.userId),
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      data: input.data ?? {},
+      readAt: null,
+      createdAt: nowIso(),
+    };
+    this.notifications.set(notification.id, notification);
+    return { ...notification };
+  }
+
+  async listNotifications(userId, limit = 50) {
+    return [...this.notifications.values()]
+      .filter((item) => item.userId === Number(userId))
+      .sort((left, right) => right.id - left.id)
+      .slice(0, limit)
+      .map((item) => ({ ...item }));
+  }
+
+  async markNotificationsRead(userId) {
+    let count = 0;
+    for (const item of this.notifications.values()) {
+      if (item.userId === Number(userId) && !item.readAt) {
+        item.readAt = nowIso();
+        count += 1;
+      }
+    }
+    return count;
   }
 }

@@ -25,18 +25,18 @@ public class OtpActivity extends AppCompatActivity {
     public static final String EXTRA_TARGET = "target";
     public static final String EXTRA_FLOW = "flow";
     public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_USERNAME = "username";
+    public static final String EXTRA_PASSWORD = "password";
     public static final String EXTRA_CHALLENGE_TOKEN = "challenge_token";
     public static final String EXTRA_DEV_OTP = "dev_otp";
     public static final String FLOW_LOGIN = "login";
     public static final String FLOW_REGISTER = "register";
     public static final String FLOW_RESET = "reset";
-    private static final String LOCAL_DEMO_OTP = "482615";
-
     private ActivityOtpBinding binding;
     private EditText[] digits;
-    private String demoOtp = LOCAL_DEMO_OTP;
+    private String demoOtp;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private int secondsRemaining = 30;
+    private int secondsRemaining = 60;
 
     private final Runnable countdown = new Runnable() {
         @Override
@@ -62,7 +62,16 @@ public class OtpActivity extends AppCompatActivity {
 
         String backendOtp = getIntent().getStringExtra(EXTRA_DEV_OTP);
         if (backendOtp != null && backendOtp.matches("\\d{6}")) demoOtp = backendOtp;
-        binding.useDemoCodeButton.setText("Dùng mã demo " + demoOtp);
+        updateDemoCodeButton();
+
+        String flow = getIntent().getStringExtra(EXTRA_FLOW);
+        if (FLOW_RESET.equals(flow)) {
+            binding.otpTitle.setText("Xác minh và đặt mật khẩu");
+            binding.resetPasswordFields.setVisibility(View.VISIBLE);
+            binding.verifyButton.setText("Đặt mật khẩu mới");
+        } else if (FLOW_REGISTER.equals(flow)) {
+            binding.otpTitle.setText("Xác minh đăng ký");
+        }
 
         digits = new EditText[]{binding.otp1, binding.otp2, binding.otp3,
                 binding.otp4, binding.otp5, binding.otp6};
@@ -107,6 +116,7 @@ public class OtpActivity extends AppCompatActivity {
     }
 
     private void fillDemoCode() {
+        if (demoOtp == null || !demoOtp.matches("\\d{6}")) return;
         for (int i = 0; i < digits.length; i++) {
             digits[i].setText(String.valueOf(demoOtp.charAt(i)));
         }
@@ -132,26 +142,82 @@ public class OtpActivity extends AppCompatActivity {
             verifyBackendLogin(challenge, code);
             return;
         }
-        if (!LOCAL_DEMO_OTP.equals(code)) {
-            showOtpError("Mã OTP chưa đúng. Vui lòng thử lại.");
+        String account = getIntent().getStringExtra(EXTRA_TARGET);
+        if (FLOW_REGISTER.equals(flow) && account != null) {
+            verifyBackendRegistration(account, code);
             return;
         }
+        if (FLOW_RESET.equals(flow) && account != null) {
+            verifyBackendPasswordReset(account, code);
+            return;
+        }
+        showOtpError("Phiên xác minh không hợp lệ. Vui lòng thực hiện lại.");
+    }
 
-        if (FLOW_RESET.equals(flow)) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("Xác minh thành công")
-                    .setMessage("Tài khoản đã được xác minh. Bản demo đã sẵn sàng để nối API đặt lại mật khẩu.")
-                    .setPositiveButton("Về đăng nhập", (dialog, which) -> openLogin())
-                    .show();
+    private void verifyBackendRegistration(String account, String code) {
+        String username = getIntent().getStringExtra(EXTRA_USERNAME);
+        String name = getIntent().getStringExtra(EXTRA_NAME);
+        String password = getIntent().getStringExtra(EXTRA_PASSWORD);
+        if (username == null || name == null || password == null) {
+            showOtpError("Thiếu thông tin đăng ký. Vui lòng quay lại và thử lại.");
             return;
         }
-        saveLocalRegistrationProfile();
-        openHome();
+        setVerifyBusy("Đang tạo tài khoản…");
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi api = ZoloApi.get(this);
+                ZoloApi.VerificationResult verified = api.verifyRegistrationOtp(account, code);
+                ZoloApi.SessionData session = api.register(
+                        verified.verificationToken, username, name, password);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    saveProfile(session.user);
+                    openHome();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> showBackendOtpError(error.getMessage()));
+            } catch (IOException error) {
+                runOnUiThread(() -> showBackendOtpError(getString(R.string.backend_unavailable)));
+            }
+        });
+    }
+
+    private void verifyBackendPasswordReset(String account, String code) {
+        String password = UiUtils.text(binding.newPasswordInput.getText());
+        String confirmation = UiUtils.text(binding.confirmNewPasswordInput.getText());
+        binding.newPasswordLayout.setError(null);
+        binding.confirmNewPasswordLayout.setError(null);
+        if (password.length() < 6) {
+            binding.newPasswordLayout.setError("Mật khẩu cần ít nhất 6 ký tự");
+            return;
+        }
+        if (!password.equals(confirmation)) {
+            binding.confirmNewPasswordLayout.setError("Mật khẩu nhập lại chưa khớp");
+            return;
+        }
+        setVerifyBusy("Đang đổi mật khẩu…");
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.get(this).resetPassword(account, code, password);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle("Đổi mật khẩu thành công")
+                            .setMessage("Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.")
+                            .setCancelable(false)
+                            .setPositiveButton("Về đăng nhập", (dialog, which) -> openLogin())
+                            .show();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> showBackendOtpError(error.getMessage()));
+            } catch (IOException error) {
+                runOnUiThread(() -> showBackendOtpError(getString(R.string.backend_unavailable)));
+            }
+        });
     }
 
     private void verifyBackendLogin(String challenge, String code) {
-        binding.verifyButton.setEnabled(false);
-        binding.verifyButton.setText("Đang xác minh với backend…");
+        setVerifyBusy("Đang xác minh với backend…");
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.SessionData session = ZoloApi.get(this).verifyLogin(challenge, code);
@@ -161,17 +227,9 @@ public class OtpActivity extends AppCompatActivity {
                     openHome();
                 });
             } catch (ZoloApi.ApiException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    restoreVerifyButton();
-                    showOtpError(error.getMessage());
-                });
+                runOnUiThread(() -> showBackendOtpError(error.getMessage()));
             } catch (IOException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    restoreVerifyButton();
-                    showOtpError(getString(R.string.backend_unavailable));
-                });
+                runOnUiThread(() -> showBackendOtpError(getString(R.string.backend_unavailable)));
             }
         });
     }
@@ -184,25 +242,72 @@ public class OtpActivity extends AppCompatActivity {
                 .apply();
     }
 
-    private void saveLocalRegistrationProfile() {
-        String name = getIntent().getStringExtra(EXTRA_NAME);
-        if (name != null && !name.trim().isEmpty()) {
-            getSharedPreferences("zolo_profile", MODE_PRIVATE)
-                    .edit().putString("name", name.trim()).apply();
+    private void resendCode() {
+        if (secondsRemaining > 0) return;
+        String flow = getIntent().getStringExtra(EXTRA_FLOW);
+        if (FLOW_LOGIN.equals(flow) && getIntent().hasExtra(EXTRA_CHALLENGE_TOKEN)) {
+            resendBackendLoginCode(getIntent().getStringExtra(EXTRA_CHALLENGE_TOKEN));
+            return;
+        }
+        String account = getIntent().getStringExtra(EXTRA_TARGET);
+        if ((FLOW_REGISTER.equals(flow) || FLOW_RESET.equals(flow)) && account != null) {
+            resendBackendAccountCode(flow, account);
         }
     }
 
-    private void resendCode() {
-        if (secondsRemaining > 0) return;
-        if (getIntent().hasExtra(EXTRA_CHALLENGE_TOKEN)) {
-            Toast.makeText(this, "Hãy quay lại đăng nhập để yêu cầu mã OTP mới.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        secondsRemaining = 30;
-        handler.removeCallbacks(countdown);
-        handler.post(countdown);
-        Toast.makeText(this, "Đã gửi lại mã OTP demo", Toast.LENGTH_SHORT).show();
+    private void resendBackendLoginCode(String challenge) {
+        binding.resendButton.setEnabled(false);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.OtpResult result = ZoloApi.get(this).resendLoginOtp(challenge);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    demoOtp = result.devOtp != null && result.devOtp.matches("\\d{6}")
+                            ? result.devOtp : null;
+                    updateDemoCodeButton();
+                    secondsRemaining = 60;
+                    handler.removeCallbacks(countdown);
+                    handler.post(countdown);
+                    binding.resendButton.setEnabled(true);
+                    Toast.makeText(this, "Đã gửi lại mã OTP", Toast.LENGTH_SHORT).show();
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    binding.resendButton.setEnabled(true);
+                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void resendBackendAccountCode(String flow, String account) {
+        binding.resendButton.setEnabled(false);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi api = ZoloApi.get(this);
+                ZoloApi.OtpResult result = FLOW_REGISTER.equals(flow)
+                        ? api.requestRegistrationOtp(account)
+                        : api.requestPasswordReset(account);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    demoOtp = result.devOtp != null && result.devOtp.matches("\\d{6}")
+                            ? result.devOtp : null;
+                    updateDemoCodeButton();
+                    secondsRemaining = 60;
+                    handler.removeCallbacks(countdown);
+                    handler.post(countdown);
+                    binding.resendButton.setEnabled(true);
+                    Toast.makeText(this, "Đã gửi lại mã OTP", Toast.LENGTH_SHORT).show();
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    binding.resendButton.setEnabled(true);
+                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     private void showOtpError(String message) {
@@ -212,7 +317,29 @@ public class OtpActivity extends AppCompatActivity {
 
     private void restoreVerifyButton() {
         binding.verifyButton.setEnabled(true);
-        binding.verifyButton.setText("Xác minh & tiếp tục");
+        binding.verifyButton.setText(FLOW_RESET.equals(
+                getIntent().getStringExtra(EXTRA_FLOW))
+                ? "Đặt mật khẩu mới" : "Xác minh & tiếp tục");
+    }
+
+    private void setVerifyBusy(String label) {
+        binding.verifyButton.setEnabled(false);
+        binding.verifyButton.setText(label);
+    }
+
+    private void showBackendOtpError(String message) {
+        if (!isUsable()) return;
+        restoreVerifyButton();
+        showOtpError(message);
+    }
+
+    private void updateDemoCodeButton() {
+        if (demoOtp == null || !demoOtp.matches("\\d{6}")) {
+            binding.useDemoCodeButton.setVisibility(View.GONE);
+            return;
+        }
+        binding.useDemoCodeButton.setText("Dùng mã demo " + demoOtp);
+        binding.useDemoCodeButton.setVisibility(View.VISIBLE);
     }
 
     private boolean isUsable() {

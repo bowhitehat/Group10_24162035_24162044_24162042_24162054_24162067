@@ -28,6 +28,18 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
+        <vn.edu.course.helloworld.NetworkImageView
+            android:id="@+id/friendAvatarImage"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_avatar_blue"
+            android:clipToOutline="true"
+            android:contentDescription="Ảnh đại diện bạn bè"
+            android:scaleType="centerCrop"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <TextView
             android:id="@+id/friendName"
             android:layout_width="0dp"
@@ -38,7 +50,7 @@
             android:textSize="16sp"
             android:textStyle="bold"
             app:layout_constraintBottom_toTopOf="@id/friendStatus"
-            app:layout_constraintEnd_toStartOf="@id/messageFriendButton"
+            app:layout_constraintEnd_toStartOf="@id/manageFriendButton"
             app:layout_constraintStart_toEndOf="@id/friendAvatar"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_chainStyle="packed" />
@@ -53,15 +65,30 @@
             android:textColor="@color/zolo_text_secondary"
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/messageFriendButton"
+            app:layout_constraintEnd_toStartOf="@id/manageFriendButton"
             app:layout_constraintStart_toEndOf="@id/friendAvatar"
             app:layout_constraintTop_toBottomOf="@id/friendName" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/manageFriendButton"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:contentDescription="Quản lý bạn bè"
+            android:text="⋮"
+            android:textColor="@color/zolo_text_secondary"
+            android:textSize="20sp"
+            app:backgroundTint="@color/zolo_background"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/messageFriendButton"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/messageFriendButton"
             style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="4dp"
             android:contentDescription="@string/content_message_friend"
             android:text="💬"
             android:textSize="17sp"

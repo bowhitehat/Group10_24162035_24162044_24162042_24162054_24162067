@@ -9,6 +9,8 @@ import { CollaborationRepository } from './repositories/collaboration-repository
 import { SpaceService } from './services/space-service.js';
 import { MemorySpaceRepository } from './repositories/memory-space-repository.js';
 import { MySqlSpaceRepository } from './repositories/mysql-space-repository.js';
+import { FcmProvider } from './providers/fcm-provider.js';
+import { NotificationService } from './services/notification-service.js';
 
 export function createContainer(config, overrides = {}) {
   const repository = overrides.repository ?? (
@@ -20,13 +22,16 @@ export function createContainer(config, overrides = {}) {
     ? new MemorySpaceRepository(repository)
     : new MySqlSpaceRepository(repository.pool));
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
+  const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
+  const notificationService = new NotificationService(repository, fcmProvider);
   return {
     config,
     repository,
     otpProvider,
-    authService: new AuthService({ repository, otpProvider, config }),
+    authService: new AuthService({ repository, otpProvider, config, notificationService }),
     userService: new UserService(repository),
-    friendService: new FriendService(repository),
+    friendService: new FriendService(repository, notificationService),
+    notificationService,
     spaceService: new SpaceService(spaceRepository),
     collaboration: repository.pool ? new CollaborationRepository(repository.pool) : null,
   };

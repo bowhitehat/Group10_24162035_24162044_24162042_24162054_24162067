@@ -101,7 +101,7 @@ describe('TV4 Poll/Task API validation', () => {
     const malformed = await api.post(group + '/polls').set('Authorization', header)
       .type('json').send('{"question":').expect(400);
     expect(malformed.body.error.code).toBe('INVALID_JSON');
-    const oversized = await send('post', group + '/tasks', { ...task, description: 'x'.repeat(257 * 1024) }).expect(413);
+    const oversized = await send('post', group + '/tasks', { ...task, description: 'x'.repeat(513 * 1024) }).expect(413);
     expect(oversized.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 });

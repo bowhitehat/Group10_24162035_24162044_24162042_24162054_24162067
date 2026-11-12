@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 
 import java.io.IOException;
@@ -22,7 +23,9 @@ import retrofit2.Response;
 import retrofit2.Retrofit;
 import retrofit2.converter.gson.GsonConverterFactory;
 import retrofit2.http.Body;
+import retrofit2.http.DELETE;
 import retrofit2.http.GET;
+import retrofit2.http.PATCH;
 import retrofit2.http.POST;
 import retrofit2.http.Path;
 import retrofit2.http.Query;
@@ -65,7 +68,8 @@ final class ZoloApi {
         service = new Retrofit.Builder()
                 .baseUrl(baseUrl)
                 .client(client)
-                .addConverterFactory(GsonConverterFactory.create())
+                .addConverterFactory(GsonConverterFactory.create(
+                        new GsonBuilder().serializeNulls().create()))
                 .build()
                 .create(Service.class);
     }
@@ -74,10 +78,40 @@ final class ZoloApi {
         return credentials != null;
     }
 
+    OtpResult requestRegistrationOtp(String account) throws IOException {
+        return execute(service.requestRegistrationOtp(new RegistrationOtpRequest(
+                account, channelFor(account))));
+    }
+
+    VerificationResult verifyRegistrationOtp(String account, String code) throws IOException {
+        return execute(service.verifyRegistrationOtp(new RegistrationOtpVerification(
+                account, channelFor(account), code)));
+    }
+
+    SessionData register(String verificationToken, String username,
+                         String displayName, String password) throws IOException {
+        SessionData result = execute(service.register(new RegistrationRequest(
+                verificationToken, username, displayName, password, device())));
+        saveSession(result);
+        return result;
+    }
+
+    OtpResult requestPasswordReset(String account) throws IOException {
+        return execute(service.requestPasswordReset(new PasswordResetRequest(account)));
+    }
+
+    void resetPassword(String account, String code, String newPassword) throws IOException {
+        execute(service.resetPassword(new PasswordResetConfirm(account, code, newPassword)));
+    }
+
     LoginData login(String account, String password) throws IOException {
         LoginData result = execute(service.login(new LoginRequest(account, password, device())));
         if (!result.requiresOtp && result.accessToken != null) saveSession(result);
         return result;
+    }
+
+    private static String channelFor(String account) {
+        return account != null && account.contains("@") ? "EMAIL" : "SMS";
     }
 
     SessionData verifyLogin(String challengeToken, String code) throws IOException {
@@ -87,9 +121,47 @@ final class ZoloApi {
         return result;
     }
 
+    OtpResult resendLoginOtp(String challengeToken) throws IOException {
+        return execute(service.resendLoginOtp(new ResendLoginOtpRequest(challengeToken)));
+    }
+
     List<UserDto> friends() throws IOException {
         List<UserDto> data = executeAuthenticated(service::friends);
         return data == null ? Collections.emptyList() : data;
+    }
+
+    UserDto me() throws IOException {
+        return executeAuthenticated(service::me);
+    }
+
+    UserDto profile(long userId) throws IOException {
+        return executeAuthenticated(() -> service.profile(userId));
+    }
+
+    UserDto updateProfile(ProfileUpdate update) throws IOException {
+        return executeAuthenticated(() -> service.updateProfile(update));
+    }
+
+    UserDto updateStatus(StatusUpdate update) throws IOException {
+        return executeAuthenticated(() -> service.updateStatus(update));
+    }
+
+    UserDto uploadProfileImage(String kind, String dataUrl) throws IOException {
+        return executeAuthenticated(() -> service.uploadProfileImage(
+                new ProfileImageUpload(kind, dataUrl)));
+    }
+
+    PrivacyDto privacy() throws IOException {
+        return executeAuthenticated(service::privacy);
+    }
+
+    PrivacyDto updatePrivacy(PrivacyUpdate update) throws IOException {
+        return executeAuthenticated(() -> service.updatePrivacy(update));
+    }
+
+    PrivacyDto updateTwoFactor(boolean enabled) throws IOException {
+        return executeAuthenticated(() -> service.updateTwoFactor(
+                new TwoFactorUpdate(enabled)));
     }
 
     List<FriendRequestDto> incomingRequests() throws IOException {
@@ -97,15 +169,104 @@ final class ZoloApi {
         return data == null ? Collections.emptyList() : data;
     }
 
-    List<UserDto> searchUsers(String query) throws IOException {
-        List<UserDto> data = executeAuthenticated(() -> service.searchUsers(query, 20));
+    List<FriendRequestDto> outgoingRequests() throws IOException {
+        List<FriendRequestDto> data = executeAuthenticated(service::outgoingRequests);
         return data == null ? Collections.emptyList() : data;
     }
 
-    void sendFriendRequest(long targetUserId, String source) throws IOException {
+    List<UserDto> searchUsers(String query) throws IOException {
+        return searchUsers(query, "USERNAME");
+    }
+
+    List<UserDto> searchUsers(String query, String source) throws IOException {
+        List<UserDto> data = executeAuthenticated(() -> service.searchUsers(query, 20, source));
+        return data == null ? Collections.emptyList() : data;
+    }
+
+    List<BlockedUserDto> blockedUsers() throws IOException {
+        List<BlockedUserDto> data = executeAuthenticated(service::blockedUsers);
+        return data == null ? Collections.emptyList() : data;
+    }
+
+    void blockUser(long userId, @Nullable String reason) throws IOException {
+        executeAuthenticated(() -> service.blockUser(userId, new BlockUserRequest(reason)));
+    }
+
+    void unblockUser(long userId) throws IOException {
+        executeAuthenticated(() -> service.unblockUser(userId));
+    }
+
+    MutualFriendsDto mutualFriends(long userId) throws IOException {
+        return executeAuthenticated(() -> service.mutualFriends(userId));
+    }
+
+    List<UserDto> friendSuggestions() throws IOException {
+        List<UserDto> data = executeAuthenticated(() -> service.friendSuggestions(10));
+        return data == null ? Collections.emptyList() : data;
+    }
+
+    List<DeviceDto> devices() throws IOException {
+        List<DeviceDto> data = executeAuthenticated(service::devices);
+        return data == null ? Collections.emptyList() : data;
+    }
+
+    void revokeDevice(long deviceId) throws IOException {
+        executeAuthenticated(() -> service.revokeDevice(deviceId));
+    }
+
+    void revokeOtherDevices() throws IOException {
+        executeAuthenticated(service::revokeOtherDevices);
+    }
+
+    void updatePushToken(String token) throws IOException {
+        executeAuthenticated(() -> service.updatePushToken(new PushTokenUpdate(token)));
+    }
+
+    void changePassword(String currentPassword, String newPassword) throws IOException {
+        executeAuthenticated(() -> service.changePassword(
+                new ChangePasswordRequest(currentPassword, newPassword)));
+    }
+
+    OtpResult requestPhoneChange(String phone, String currentPassword) throws IOException {
+        return executeAuthenticated(() -> service.requestPhoneChange(
+                new PhoneChangeRequest(phone, currentPassword)));
+    }
+
+    void confirmPhoneChange(String phone, String currentPassword, String code) throws IOException {
+        executeAuthenticated(() -> service.confirmPhoneChange(
+                new PhoneChangeConfirm(phone, currentPassword, code)));
+    }
+
+    ProfileLinkDto profileLink() throws IOException {
+        return executeAuthenticated(service::profileLink);
+    }
+
+    ProfileLinkDto rotateProfileLink() throws IOException {
+        return executeAuthenticated(service::rotateProfileLink);
+    }
+
+    UserDto resolveProfileLink(String token) throws IOException {
+        return executeAuthenticated(() -> service.resolveProfileLink(token));
+    }
+
+    List<NotificationDto> notifications() throws IOException {
+        List<NotificationDto> data = executeAuthenticated(() -> service.notifications(50));
+        return data == null ? Collections.emptyList() : data;
+    }
+
+    void markNotificationsRead() throws IOException {
+        executeAuthenticated(service::markNotificationsRead);
+    }
+
+    void reportUser(long userId, String category, @Nullable String details) throws IOException {
+        executeAuthenticated(() -> service.reportUser(new ReportUserRequest(
+                userId, category, details)));
+    }
+
+    void sendFriendRequest(long targetUserId, String source, @Nullable String message)
+            throws IOException {
         executeAuthenticated(() -> service.sendFriendRequest(
-                new SendFriendRequest(targetUserId, source,
-                        "Xin chào, mình muốn kết bạn với bạn trên Zolo!")));
+                new SendFriendRequest(targetUserId, source, message)));
     }
 
     void acceptFriendRequest(long requestId) throws IOException {
@@ -114,6 +275,16 @@ final class ZoloApi {
 
     void declineFriendRequest(long requestId) throws IOException {
         executeAuthenticated(() -> service.declineRequest(requestId));
+    }
+
+    void cancelFriendRequest(long requestId) throws IOException {
+        executeAuthenticated(() -> service.cancelRequest(requestId));
+    }
+
+    FriendPreferenceDto updateFriendPreferences(long friendId,
+                                                 FriendPreferencesUpdate update)
+            throws IOException {
+        return executeAuthenticated(() -> service.updateFriendPreferences(friendId, update));
     }
 
     void logout() throws IOException {
@@ -133,7 +304,8 @@ final class ZoloApi {
     }
 
     private Device device() {
-        return new Device(deviceUid, "Zolo Android", "ANDROID", "1.0");
+        String name = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL;
+        return new Device(deviceUid, name.trim(), "ANDROID", "1.0");
     }
 
     private synchronized boolean refreshSession() throws IOException {
@@ -212,12 +384,30 @@ final class ZoloApi {
         }
     }
 
+    static boolean isOnline(UserDto user) {
+        return user != null && !"INVISIBLE".equals(user.presenceStatus)
+                && isOnline(user.lastSeenAt);
+    }
+
     interface Service {
+        @POST("auth/register/request-otp")
+        Call<Envelope<OtpResult>> requestRegistrationOtp(@Body RegistrationOtpRequest request);
+
+        @POST("auth/register/verify-otp")
+        Call<Envelope<VerificationResult>> verifyRegistrationOtp(
+                @Body RegistrationOtpVerification request);
+
+        @POST("auth/register")
+        Call<Envelope<SessionData>> register(@Body RegistrationRequest request);
+
         @POST("auth/login")
         Call<Envelope<LoginData>> login(@Body LoginRequest request);
 
         @POST("auth/login/verify-otp")
         Call<Envelope<SessionData>> verifyLogin(@Body VerifyLoginRequest request);
+
+        @POST("auth/login/resend-otp")
+        Call<Envelope<OtpResult>> resendLoginOtp(@Body ResendLoginOtpRequest request);
 
         @POST("auth/refresh")
         Call<Envelope<SessionData>> refresh(@Body RefreshRequest request);
@@ -225,15 +415,104 @@ final class ZoloApi {
         @POST("auth/logout")
         Call<Envelope<JsonElement>> logout(@Body LogoutRequest request);
 
+        @POST("auth/forgot-password/request")
+        Call<Envelope<OtpResult>> requestPasswordReset(@Body PasswordResetRequest request);
+
+        @POST("auth/forgot-password/reset")
+        Call<Envelope<JsonElement>> resetPassword(@Body PasswordResetConfirm request);
+
+        @GET("me")
+        Call<Envelope<UserDto>> me();
+
+        @GET("users/{id}")
+        Call<Envelope<UserDto>> profile(@Path("id") long userId);
+
+        @PATCH("me")
+        Call<Envelope<UserDto>> updateProfile(@Body ProfileUpdate update);
+
+        @PATCH("me")
+        Call<Envelope<UserDto>> updateStatus(@Body StatusUpdate update);
+
+        @POST("me/profile-image")
+        Call<Envelope<UserDto>> uploadProfileImage(@Body ProfileImageUpload upload);
+
+        @GET("me/privacy")
+        Call<Envelope<PrivacyDto>> privacy();
+
+        @PATCH("me/privacy")
+        Call<Envelope<PrivacyDto>> updatePrivacy(@Body PrivacyUpdate update);
+
+        @PATCH("me/privacy")
+        Call<Envelope<PrivacyDto>> updateTwoFactor(@Body TwoFactorUpdate update);
+
         @GET("friends")
         Call<Envelope<List<UserDto>>> friends();
 
         @GET("friends/requests/incoming")
         Call<Envelope<List<FriendRequestDto>>> incomingRequests();
 
+        @GET("friends/requests/outgoing")
+        Call<Envelope<List<FriendRequestDto>>> outgoingRequests();
+
         @GET("users/search")
         Call<Envelope<List<UserDto>>> searchUsers(@Query("q") String query,
-                                                  @Query("limit") int limit);
+                                                  @Query("limit") int limit,
+                                                  @Query("source") String source);
+
+        @GET("friends/blocks")
+        Call<Envelope<List<BlockedUserDto>>> blockedUsers();
+
+        @POST("friends/blocks/{id}")
+        Call<Envelope<JsonElement>> blockUser(@Path("id") long userId,
+                                              @Body BlockUserRequest request);
+
+        @DELETE("friends/blocks/{id}")
+        Call<Envelope<JsonElement>> unblockUser(@Path("id") long userId);
+
+        @GET("friends/mutual/{id}")
+        Call<Envelope<MutualFriendsDto>> mutualFriends(@Path("id") long userId);
+
+        @GET("friends/suggestions/list")
+        Call<Envelope<List<UserDto>>> friendSuggestions(@Query("limit") int limit);
+
+        @GET("me/devices")
+        Call<Envelope<List<DeviceDto>>> devices();
+
+        @DELETE("me/devices/{id}")
+        Call<Envelope<JsonElement>> revokeDevice(@Path("id") long deviceId);
+
+        @DELETE("me/devices")
+        Call<Envelope<JsonElement>> revokeOtherDevices();
+
+        @PATCH("me/devices/push-token")
+        Call<Envelope<JsonElement>> updatePushToken(@Body PushTokenUpdate update);
+
+        @POST("auth/change-password")
+        Call<Envelope<JsonElement>> changePassword(@Body ChangePasswordRequest request);
+
+        @POST("auth/change-phone/request-otp")
+        Call<Envelope<OtpResult>> requestPhoneChange(@Body PhoneChangeRequest request);
+
+        @POST("auth/change-phone/confirm")
+        Call<Envelope<JsonElement>> confirmPhoneChange(@Body PhoneChangeConfirm request);
+
+        @GET("me/profile-link")
+        Call<Envelope<ProfileLinkDto>> profileLink();
+
+        @POST("me/profile-link/rotate")
+        Call<Envelope<ProfileLinkDto>> rotateProfileLink();
+
+        @GET("profile-links/{token}")
+        Call<Envelope<UserDto>> resolveProfileLink(@Path("token") String token);
+
+        @GET("notifications")
+        Call<Envelope<List<NotificationDto>>> notifications(@Query("limit") int limit);
+
+        @POST("notifications/read-all")
+        Call<Envelope<JsonElement>> markNotificationsRead();
+
+        @POST("reports")
+        Call<Envelope<JsonElement>> reportUser(@Body ReportUserRequest request);
 
         @POST("friends/requests")
         Call<Envelope<JsonElement>> sendFriendRequest(@Body SendFriendRequest request);
@@ -243,6 +522,13 @@ final class ZoloApi {
 
         @POST("friends/requests/{id}/decline")
         Call<Envelope<JsonElement>> declineRequest(@Path("id") long requestId);
+
+        @DELETE("friends/requests/{id}")
+        Call<Envelope<JsonElement>> cancelRequest(@Path("id") long requestId);
+
+        @PATCH("friends/{id}/preferences")
+        Call<Envelope<FriendPreferenceDto>> updateFriendPreferences(
+                @Path("id") long friendId, @Body FriendPreferencesUpdate update);
     }
 
     static final class Envelope<T> {
@@ -293,6 +579,61 @@ final class ZoloApi {
         }
     }
 
+    static class RegistrationOtpRequest {
+        final String destination;
+        final String channel;
+
+        RegistrationOtpRequest(String destination, String channel) {
+            this.destination = destination;
+            this.channel = channel;
+        }
+    }
+
+    static final class RegistrationOtpVerification extends RegistrationOtpRequest {
+        final String code;
+
+        RegistrationOtpVerification(String destination, String channel, String code) {
+            super(destination, channel);
+            this.code = code;
+        }
+    }
+
+    static final class RegistrationRequest {
+        final String verificationToken;
+        final String username;
+        final String displayName;
+        final String password;
+        final Device device;
+
+        RegistrationRequest(String verificationToken, String username,
+                            String displayName, String password, Device device) {
+            this.verificationToken = verificationToken;
+            this.username = username;
+            this.displayName = displayName;
+            this.password = password;
+            this.device = device;
+        }
+    }
+
+    static class PasswordResetRequest {
+        final String account;
+
+        PasswordResetRequest(String account) {
+            this.account = account;
+        }
+    }
+
+    static final class PasswordResetConfirm extends PasswordResetRequest {
+        final String code;
+        final String newPassword;
+
+        PasswordResetConfirm(String account, String code, String newPassword) {
+            super(account);
+            this.code = code;
+            this.newPassword = newPassword;
+        }
+    }
+
     static final class VerifyLoginRequest {
         final String challengeToken;
         final String code;
@@ -302,6 +643,14 @@ final class ZoloApi {
             this.challengeToken = challengeToken;
             this.code = code;
             this.device = device;
+        }
+    }
+
+    static final class ResendLoginOtpRequest {
+        final String challengeToken;
+
+        ResendLoginOtpRequest(String challengeToken) {
+            this.challengeToken = challengeToken;
         }
     }
 
@@ -333,6 +682,169 @@ final class ZoloApi {
         }
     }
 
+    static final class ProfileUpdate {
+        final String username;
+        final String displayName;
+        final String avatarUrl;
+        final String coverUrl;
+        final String bio;
+        final String dateOfBirth;
+
+        ProfileUpdate(String username, String displayName, @Nullable String avatarUrl,
+                      @Nullable String coverUrl, @Nullable String bio,
+                      @Nullable String dateOfBirth) {
+            this.username = username;
+            this.displayName = displayName;
+            this.avatarUrl = avatarUrl;
+            this.coverUrl = coverUrl;
+            this.bio = bio;
+            this.dateOfBirth = dateOfBirth;
+        }
+    }
+
+    static final class StatusUpdate {
+        final String customStatusText;
+        final String customStatusEmoji;
+        final String presenceStatus;
+        final String statusExpiresAt;
+
+        StatusUpdate(@Nullable String text, @Nullable String emoji, String presence,
+                     @Nullable String expiresAt) {
+            this.customStatusText = text;
+            this.customStatusEmoji = emoji;
+            this.presenceStatus = presence;
+            this.statusExpiresAt = expiresAt;
+        }
+    }
+
+    static final class ProfileImageUpload {
+        final String kind;
+        final String dataUrl;
+
+        ProfileImageUpload(String kind, String dataUrl) {
+            this.kind = kind;
+            this.dataUrl = dataUrl;
+        }
+    }
+
+    static final class PrivacyUpdate {
+        final boolean discoverableByPhone;
+        final boolean discoverableByEmail;
+        final boolean discoverableByUsername;
+        final boolean discoverableByQr;
+        final boolean showOnlineStatus;
+        final boolean showReadReceipts;
+        final String birthDateAudience;
+        final String bioAudience;
+        final String statusAudience;
+        final String mutualFriendsAudience;
+
+        PrivacyUpdate(boolean phone, boolean email, boolean username, boolean qr,
+                      boolean online, boolean receipts, String birthDateAudience,
+                      String bioAudience, String statusAudience,
+                      String mutualFriendsAudience) {
+            discoverableByPhone = phone;
+            discoverableByEmail = email;
+            discoverableByUsername = username;
+            discoverableByQr = qr;
+            showOnlineStatus = online;
+            showReadReceipts = receipts;
+            this.birthDateAudience = birthDateAudience;
+            this.bioAudience = bioAudience;
+            this.statusAudience = statusAudience;
+            this.mutualFriendsAudience = mutualFriendsAudience;
+        }
+    }
+
+    static final class TwoFactorUpdate {
+        final boolean twoFactorEnabled;
+
+        TwoFactorUpdate(boolean enabled) {
+            twoFactorEnabled = enabled;
+        }
+    }
+
+    static final class BlockUserRequest {
+        final String reason;
+
+        BlockUserRequest(@Nullable String reason) {
+            this.reason = reason;
+        }
+    }
+
+    static final class ReportUserRequest {
+        final long reportedUserId;
+        final String category;
+        final String details;
+
+        ReportUserRequest(long reportedUserId, String category, @Nullable String details) {
+            this.reportedUserId = reportedUserId;
+            this.category = category;
+            this.details = details;
+        }
+    }
+
+    static final class PushTokenUpdate {
+        final String fcmToken;
+
+        PushTokenUpdate(String fcmToken) {
+            this.fcmToken = fcmToken;
+        }
+    }
+
+    static final class ChangePasswordRequest {
+        final String currentPassword;
+        final String newPassword;
+
+        ChangePasswordRequest(String currentPassword, String newPassword) {
+            this.currentPassword = currentPassword;
+            this.newPassword = newPassword;
+        }
+    }
+
+    static class PhoneChangeRequest {
+        final String phone;
+        final String currentPassword;
+
+        PhoneChangeRequest(String phone, String currentPassword) {
+            this.phone = phone;
+            this.currentPassword = currentPassword;
+        }
+    }
+
+    static final class PhoneChangeConfirm extends PhoneChangeRequest {
+        final String code;
+
+        PhoneChangeConfirm(String phone, String currentPassword, String code) {
+            super(phone, currentPassword);
+            this.code = code;
+        }
+    }
+
+    static final class OtpResult {
+        boolean accepted;
+        int expiresInSeconds;
+        String devOtp;
+    }
+
+    static final class VerificationResult {
+        String verificationToken;
+        int expiresInSeconds;
+    }
+
+    static final class FriendPreferencesUpdate {
+        final String alias;
+        final String label;
+        final boolean favorite;
+
+        FriendPreferencesUpdate(@Nullable String alias, @Nullable String label,
+                                boolean favorite) {
+            this.alias = alias;
+            this.label = label;
+            this.favorite = favorite;
+        }
+    }
+
     static class SessionData {
         String accessToken;
         String refreshToken;
@@ -349,11 +861,89 @@ final class ZoloApi {
     static final class UserDto {
         long id;
         String username;
+        String email;
+        String phone;
         String displayName;
         String avatarUrl;
+        String coverUrl;
         String bio;
+        String dateOfBirth;
+        String gender;
         String lastSeenAt;
+        String customStatusText;
+        String customStatusEmoji;
+        String presenceStatus;
+        String statusExpiresAt;
         String friendsSince;
+        String alias;
+        String label;
+        boolean favorite;
+        boolean isSelf;
+        boolean isFriend;
+        int mutualCount;
+        int sharedSpaceCount;
+        String reason;
+    }
+
+    static final class PrivacyDto {
+        boolean discoverableByPhone;
+        boolean discoverableByEmail;
+        boolean discoverableByUsername;
+        boolean discoverableByQr;
+        boolean showOnlineStatus;
+        boolean showReadReceipts;
+        String profilePhotoAudience;
+        String friendRequestAudience;
+        String birthDateAudience;
+        String bioAudience;
+        String statusAudience;
+        String mutualFriendsAudience;
+        boolean twoFactorEnabled;
+    }
+
+    static final class BlockedUserDto {
+        String reason;
+        String blockedAt;
+        UserDto user;
+    }
+
+    static final class MutualFriendsDto {
+        boolean visible;
+        int count;
+        List<UserDto> friends;
+    }
+
+    static final class DeviceDto {
+        long id;
+        String deviceName;
+        String platform;
+        String appVersion;
+        String lastActiveAt;
+        String createdAt;
+        boolean isCurrent;
+    }
+
+    static final class ProfileLinkDto {
+        long id;
+        String token;
+        String url;
+        String createdAt;
+        String expiresAt;
+    }
+
+    static final class NotificationDto {
+        long id;
+        String type;
+        String title;
+        String body;
+        String readAt;
+        String createdAt;
+    }
+
+    static final class FriendPreferenceDto {
+        String alias;
+        String label;
+        boolean favorite;
     }
 
     static final class FriendRequestDto {
@@ -362,6 +952,7 @@ final class ZoloApi {
         String message;
         String createdAt;
         UserDto requester;
+        UserDto addressee;
     }
 
     private static final class DeviceIds {

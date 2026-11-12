@@ -93,6 +93,15 @@ export function createAuthRouter({ authService, requireAuth }) {
   );
 
   router.post(
+    '/login/resend-otp',
+    validateBody(z.object({ challengeToken: z.string().min(20) })),
+    async (request, response) => {
+      const result = await authService.resendLoginOtp(request.body.challengeToken, context(request));
+      response.status(202).json({ success: true, data: result });
+    },
+  );
+
+  router.post(
     '/refresh',
     validateBody(z.object({ refreshToken: z.string().min(32) })),
     async (request, response) => {
@@ -129,6 +138,38 @@ export function createAuthRouter({ authService, requireAuth }) {
     validateBody(z.object({ currentPassword: z.string().min(1).max(72), newPassword: password })),
     async (request, response) => {
       const result = await authService.changePassword(
+        request.auth.userId,
+        request.auth.sessionId,
+        request.body,
+      );
+      response.json({ success: true, data: result });
+    },
+  );
+
+  router.post(
+    '/change-phone/request-otp',
+    requireAuth,
+    validateBody(z.object({ phone: z.string().min(8).max(30), currentPassword: z.string().min(1).max(72) })),
+    async (request, response) => {
+      const result = await authService.requestPhoneChange(
+        request.auth.userId,
+        request.body,
+        context(request),
+      );
+      response.status(202).json({ success: true, data: result });
+    },
+  );
+
+  router.post(
+    '/change-phone/confirm',
+    requireAuth,
+    validateBody(z.object({
+      phone: z.string().min(8).max(30),
+      currentPassword: z.string().min(1).max(72),
+      code: otpCode,
+    })),
+    async (request, response) => {
+      const result = await authService.confirmPhoneChange(
         request.auth.userId,
         request.auth.sessionId,
         request.body,
