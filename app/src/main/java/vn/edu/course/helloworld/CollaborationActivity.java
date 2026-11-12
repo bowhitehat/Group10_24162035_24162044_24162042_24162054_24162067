@@ -31,10 +31,13 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
 
@@ -212,9 +215,11 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void renderPoll(LinearLayout content, JSONObject poll) {
-        boolean open = "OPEN".equals(poll.optString("status"));
+        String status = poll.optString("status");
+        boolean open = "OPEN".equals(status);
         String path = "/polls/" + poll.optLong("id");
-        label(content, poll.optString("question") + (open ? " · Đang mở" : " · Đã đóng"), 18);
+        String statusLabel = open ? "Đang mở" : ("CANCELED".equals(status) ? "Đã hủy" : "Đã đóng");
+        label(content, poll.optString("question") + " · " + statusLabel, 18);
         JSONArray options = poll.optJSONArray("options");
         for (int i = 0; i < options.length(); i++) {
             JSONObject option = options.optJSONObject(i);
@@ -298,23 +303,28 @@ public class CollaborationActivity extends AppCompatActivity {
         EditText options = field(form, "Mỗi lựa chọn một dòng", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         options.setMinLines(3);
-        form("Tạo bình chọn", form, () -> {
-            if (!validText(question, 500)) return false;
+        pollTaskForm("Tạo bình chọn", form, "POST", "/polls", () -> {
+            if (!validText(question, 500)) return null;
             JSONArray choices = new JSONArray();
+            Set<String> uniqueChoices = new HashSet<>();
             for (String line : value(options).split("\\R")) {
                 String choice = line.trim();
+                if (choice.isEmpty()) continue;
                 if (choice.length() > 300) {
                     options.setError("Mỗi lựa chọn tối đa 300 ký tự");
-                    return false;
+                    return null;
                 }
-                if (!choice.isEmpty()) choices.put(choice);
+                if (!uniqueChoices.add(choice.toLowerCase(Locale.ROOT))) {
+                    options.setError("Các lựa chọn không được trùng nhau");
+                    return null;
+                }
+                choices.put(choice);
             }
             if (choices.length() < 2 || choices.length() > 10) {
                 options.setError("Nhập từ 2 đến 10 lựa chọn");
-                return false;
+                return null;
             }
-            model.mutateGroup("POST", "/polls", json("question", value(question), "options", choices), false);
-            return true;
+            return json("question", value(question), "options", choices);
         });
     }
 
@@ -350,23 +360,23 @@ public class CollaborationActivity extends AppCompatActivity {
                     assignee.setText(labels[index]);
                     dialog.dismiss();
                 }).setNegativeButton("Hủy", null).show());
-        form(task == null ? "Tạo công việc" : "Sửa công việc", form, () -> {
-            if (!validText(title, 200)) return false;
-            if (description.length() > 4000) {
+        String method = task == null ? "POST" : "PUT";
+        String path = task == null ? "/tasks" : "/tasks/" + task.optLong("id");
+        pollTaskForm(task == null ? "Tạo công việc" : "Sửa công việc", form, method, path, () -> {
+            if (!validText(title, 200)) return null;
+            String descriptionText = value(description);
+            if (descriptionText.length() > 4000) {
                 description.setError("Mô tả tối đa 4000 ký tự");
-                return false;
+                return null;
             }
             String date = dueDate[0] == null ? null : dueDate[0].toString();
             if (date != null && !date.equals(savedDueDate) && dueDate[0].isBefore(LocalDate.now(TASK_TIME_ZONE))) {
                 notifyUser("Hạn công việc phải từ hôm nay trở đi");
-                return false;
+                return null;
             }
             Long assigneeId = selected[0] == 0 ? null : members.optJSONObject(selected[0] - 1).optLong("id");
-            JSONObject data = json("title", value(title), "description", emptyToNull(value(description)),
+            return json("title", value(title), "description", emptyToNull(descriptionText),
                     "dueDate", date, "assigneeId", assigneeId);
-            if (task == null) model.mutateGroup("POST", "/tasks", data, false);
-            else model.mutateGroup("PUT", "/tasks/" + task.optLong("id"), data, false);
-            return true;
         });
     }
 
@@ -389,13 +399,43 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void form(String title, LinearLayout content, FormSubmit submit) {
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle(title).setView(scroll)
-                .setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).show();
+        AlertDialog dialog = openForm(title, content);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!Boolean.TRUE.equals(model.busy.getValue()) && submit.submit()) dialog.dismiss();
         });
+    }
+
+    private void pollTaskForm(String title, LinearLayout content, String method, String path,
+                              Supplier<JSONObject> payload) {
+        AlertDialog dialog = openForm(title, content);
+        View save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        View cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        save.setOnClickListener(view -> {
+            if (Boolean.TRUE.equals(model.busy.getValue())) return;
+            JSONObject body = payload.get();
+            if (body == null) return;
+            save.setEnabled(false);
+            cancel.setEnabled(false);
+            dialog.setCancelable(false);
+            model.submitGroupForm(method, path, body, dialog::dismiss, error -> {
+                if (isDestroyed()) return;
+                if (model.signedIn) {
+                    save.setEnabled(true);
+                    cancel.setEnabled(true);
+                    dialog.setCancelable(true);
+                } else {
+                    dialog.dismiss();
+                }
+                notifyUser(error);
+            });
+        });
+    }
+
+    private AlertDialog openForm(String title, LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        return new MaterialAlertDialogBuilder(this).setTitle(title).setView(scroll)
+                .setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).show();
     }
 
     private void confirm(String title, Runnable action) {
