@@ -28,10 +28,13 @@ Content-Type: application/json
 | POST | `/auth/register` | Tạo tài khoản và phiên đăng nhập |
 | POST | `/auth/login` | Kiểm tra email/SĐT và mật khẩu |
 | POST | `/auth/login/verify-otp` | Hoàn tất đăng nhập hai lớp |
+| POST | `/auth/login/resend-otp` | Gửi lại OTP đăng nhập, giới hạn 60 giây |
 | POST | `/auth/refresh` | Xoay refresh token và cấp access token mới |
 | POST | `/auth/forgot-password/request` | Gửi OTP đặt lại mật khẩu |
 | POST | `/auth/forgot-password/reset` | Đặt mật khẩu mới bằng OTP |
 | POST | `/auth/change-password` | Đổi mật khẩu khi đang đăng nhập |
+| POST | `/auth/change-phone/request-otp` | Xác minh mật khẩu và gửi OTP tới số mới |
+| POST | `/auth/change-phone/confirm` | Xác nhận OTP và đổi số điện thoại |
 | POST | `/auth/logout` | Thu hồi refresh token |
 
 Thiết bị trong request đăng ký/đăng nhập:
@@ -60,12 +63,31 @@ Ví dụ yêu cầu OTP đăng ký:
 | Method | Endpoint | Chức năng |
 |---|---|---|
 | GET | `/me` | Hồ sơ và thiết lập của tôi |
-| PATCH | `/me` | Sửa tên, username, avatar, bio, ngày sinh, giới tính |
+| PATCH | `/me` | Sửa tên, username, avatar/ảnh bìa, bio, ngày sinh và trạng thái cá nhân |
+| POST | `/me/profile-image` | Tải ảnh đại diện hoặc ảnh bìa đã nén lên backend |
 | GET | `/me/privacy` | Lấy quyền riêng tư và trạng thái 2FA |
-| PATCH | `/me/privacy` | Cập nhật quyền riêng tư hoặc bật/tắt 2FA |
+| PATCH | `/me/privacy` | Cập nhật cách được tìm thấy, quyền xem hồ sơ hoặc bật/tắt 2FA |
 | GET | `/me/devices` | Danh sách thiết bị đăng nhập |
 | DELETE | `/me/devices/:deviceId` | Thu hồi thiết bị và các phiên của thiết bị |
+| DELETE | `/me/devices` | Đăng xuất tất cả thiết bị khác |
+| PATCH | `/me/devices/push-token` | Đăng ký/cập nhật FCM token của thiết bị hiện tại |
+| GET | `/me/profile-link` | Lấy hoặc tạo QR/link hồ sơ có thể thu hồi |
+| POST | `/me/profile-link/rotate` | Thu hồi link cũ và tạo link mới |
+| GET | `/profile-links/:token` | Mở hồ sơ từ link còn hiệu lực |
+| GET | `/users/:userId` | Xem hồ sơ người dùng khác theo quyền riêng tư |
 | GET | `/users/search?q=...` | Tìm theo tên, username, email hoặc SĐT |
+| POST | `/reports` | Báo cáo spam, giả mạo, quấy rối hoặc lý do khác |
+
+Ví dụ đặt trạng thái tự hết hạn:
+
+```json
+{
+  "customStatusText": "Đang học",
+  "customStatusEmoji": "📚",
+  "presenceStatus": "DO_NOT_DISTURB",
+  "statusExpiresAt": "2026-11-11T18:00:00.000Z"
+}
+```
 
 ## Friends
 
@@ -73,14 +95,27 @@ Ví dụ yêu cầu OTP đăng ký:
 |---|---|---|
 | GET | `/friends` | Danh sách bạn bè |
 | GET | `/friends/requests/incoming` | Lời mời đến |
+| GET | `/friends/requests/outgoing` | Lời mời đã gửi |
 | POST | `/friends/requests` | Gửi lời mời từ QR/SĐT/email/username |
 | POST | `/friends/requests/:id/accept` | Chấp nhận lời mời |
 | POST | `/friends/requests/:id/decline` | Từ chối lời mời |
 | DELETE | `/friends/requests/:id` | Hủy lời mời đã gửi |
+| PATCH | `/friends/:friendId/preferences` | Đặt tên gợi nhớ, nhãn và yêu thích riêng |
+| GET | `/friends/mutual/:userId` | Danh sách và số lượng bạn chung nếu được phép |
+| GET | `/friends/suggestions/list` | Gợi ý theo bạn chung và UniSpace chung |
 | DELETE | `/friends/:friendId` | Hủy kết bạn |
 | GET | `/friends/blocks` | Danh sách đã chặn |
 | POST | `/friends/blocks/:userId` | Chặn và xóa quan hệ/lời mời hiện có |
 | DELETE | `/friends/blocks/:userId` | Bỏ chặn |
+
+## Notifications
+
+| Method | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/notifications` | Inbox thông báo mới nhất |
+| POST | `/notifications/read-all` | Đánh dấu toàn bộ đã đọc |
+
+Backend luôn lưu thông báo vào MySQL. Nếu cấu hình `FCM_WEBHOOK_URL`, backend đồng thời gửi payload tới webhook/Cloud Function để phát Firebase Cloud Messaging đến các `fcm_token` đang hoạt động.
 
 Gửi lời mời:
 
@@ -89,6 +124,43 @@ Gửi lời mời:
   "targetUserId": 2,
   "source": "QR",
   "message": "Kết bạn nhé!"
+}
+```
+
+Ví dụ quyền riêng tư hồ sơ và khám phá:
+
+```json
+{
+  "discoverableByPhone": true,
+  "discoverableByUsername": true,
+  "discoverableByQr": false,
+  "birthDateAudience": "FRIENDS",
+  "bioAudience": "EVERYONE",
+  "statusAudience": "FRIENDS",
+  "mutualFriendsAudience": "EVERYONE"
+}
+```
+
+Tìm từ QR cần truyền `source=QR`, ví dụ
+`GET /users/search?q=minh.nguyen&source=QR`. Backend kiểm tra đúng cài đặt QR trước khi trả hồ sơ.
+
+Báo cáo tài khoản:
+
+```json
+{
+  "reportedUserId": 3,
+  "category": "HARASSMENT",
+  "details": "Liên tục gửi nội dung quấy rối"
+}
+```
+
+Tùy chỉnh một người bạn:
+
+```json
+{
+  "alias": "Linh lớp Android",
+  "label": "Bạn học",
+  "favorite": true
 }
 ```
 

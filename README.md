@@ -6,12 +6,24 @@
 
 - Đăng nhập bằng số điện thoại hoặc email và mật khẩu.
 - Đăng ký, quên mật khẩu và luồng xác minh OTP 6 số.
-- Mã OTP demo: `482615`.
-- Danh bạ, tìm kiếm, lời mời kết bạn, chấp nhận/từ chối và chia sẻ lời mời.
-- Tìm bạn theo số điện thoại.
+- Khi chạy backend local với `OTP_DEV_ECHO=true`, giao diện hiển thị đúng mã `devOtp` do backend vừa tạo; production không hiện mã demo.
+- Danh bạ API/MySQL, tìm kiếm không phân biệt dấu tiếng Việt và lọc theo nhãn.
+- Lời mời kết bạn có lời nhắn; xem lời mời đã nhận/đã gửi, chấp nhận, từ chối hoặc thu hồi.
+- Tìm bạn theo số điện thoại, email hoặc username; chặn gửi trùng và tự kết bạn.
 - Sinh mã QR hồ sơ chuẩn và quét QR thật bằng camera.
-- Xem/chỉnh sửa hồ sơ; dữ liệu demo được lưu bằng `SharedPreferences`.
-- Cấu hình quyền riêng tư, trạng thái online, biên nhận đã xem.
+- Xem hồ sơ mình/người khác; sửa ảnh đại diện, ảnh bìa, tên, username, bio và ngày sinh.
+- Trạng thái cá nhân có emoji, chế độ online/bận/không làm phiền/ẩn và thời gian tự hết hạn.
+- Đặt tên gợi nhớ riêng, đánh dấu yêu thích và gắn nhãn Gia đình/Bạn học/Công việc.
+- Chặn/bỏ chặn tài khoản; chặn sẽ xóa quan hệ và lời mời đang chờ giữa hai người.
+- Bật/tắt tìm qua SĐT, email, username hoặc QR; đặt quyền xem Bio, ngày sinh và trạng thái.
+- Hiển thị danh sách bạn chung theo quyền riêng tư và gửi báo cáo spam/giả mạo/quấy rối lên server.
+- Cấu hình trạng thái online và biên nhận đã xem bằng API.
+- Xem thiết bị đang đăng nhập, lần hoạt động gần nhất và đăng xuất từ xa từng thiết bị hoặc tất cả thiết bị khác.
+- QR/link hồ sơ có token thu hồi được; mã cũ ngừng hoạt động ngay khi tạo mã mới.
+- Gợi ý bạn bè dựa trên bạn chung và nhóm UniSpace chung.
+- Inbox thông báo lưu MySQL; hỗ trợ FCM cho lời mời, chấp nhận kết bạn và cảnh báo đăng nhập.
+- Đổi mật khẩu, đổi số điện thoại qua OTP, giới hạn gửi lại OTP 60 giây.
+- Chọn một liên hệ cụ thể trong danh bạ; nếu chưa dùng Zolo có thể gửi lời mời cài ứng dụng.
 - Quản lý mật khẩu, OTP hai lớp và các thiết bị đăng nhập.
 - Điểm nối giao diện để TV2 tích hợp Chat UI/realtime.
 
@@ -25,7 +37,7 @@ APK debug nằm tại `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Điểm nối backend
 
-Đăng nhập và danh bạ ở màn hình chính TV1 dùng dữ liệu prototype. UniSpace có bước đăng nhập bằng API TV1 và dùng access/refresh token trong bộ nhớ tiến trình Android.
+Đăng nhập, hồ sơ, quyền riêng tư, danh bạ và lời mời kết bạn của TV1 đều gọi REST API và lưu trong MySQL. Android không kết nối trực tiếp tới MySQL.
 
 Schema MySQL 8 dùng chung cho TV1-TV5 nằm tại `database/zolo_mysql.sql`. Import bằng:
 
@@ -45,6 +57,18 @@ $env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
 .\run-backend.ps1 -Migrate -Seed  # lần chạy đầu
 .\run-backend.ps1                 # các lần sau
 ```
+
+Sau khi pull phiên bản có chức năng mới, chạy lại `-Migrate` một lần để tạo các bảng bổ sung. Lệnh migration dùng `CREATE TABLE IF NOT EXISTS`, không xóa dữ liệu hiện có. Không commit mật khẩu MySQL hoặc thư mục `backend/uploads/`.
+
+## Firebase Cloud Messaging
+
+Thông báo vẫn được lưu và xem trong app khi chưa cấu hình Firebase. Để bật push thật:
+
+1. Tạo Android app có package `vn.edu.course.helloworld` trong Firebase Console.
+2. Đặt `google-services.json` vào thư mục `app/`. Gradle chỉ áp dụng Google Services khi file tồn tại nên thành viên chưa có file vẫn build được.
+3. Cấu hình một Cloud Function/webhook gửi FCM rồi đặt `FCM_WEBHOOK_URL` và `FCM_WEBHOOK_TOKEN` cho backend. Payload nhận được gồm `tokens` và `notification`.
+
+Android tự lấy FCM token, gắn token với thiết bị đăng nhập và nhận push qua `ZoloFirebaseMessagingService`. Cách tích hợp SDK/Google Services này theo tài liệu Firebase chính thức: [thiết lập Android](https://firebase.google.com/docs/android/setup) và [FCM Android](https://firebase.google.com/docs/cloud-messaging/android/get-started).
 
 ## Khai báo sử dụng AI
 
@@ -66,10 +90,10 @@ $env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
 Có thể dùng MySQL Workbench để xem schema `zolo` và các bảng sau khi migration. Backend kết nối trực tiếp đến MySQL Server.
 
 Trong Android Emulator, vào **Cộng tác** từ màn hình chính và đăng nhập tài khoản backend đã seed.
-Hai tài khoản demo `minh.nguyen@gmail.com` và `bao.tran@gmail.com` có mật khẩu `123456` và đã kết bạn.
+Hai tài khoản demo `minh.nguyen@gmail.com` / `0912345678` và `bao.tran@gmail.com` / `0987654321` có mật khẩu `123456` và đã kết bạn.
 Minh có thể tạo nhóm rồi thêm Bảo Trân. Khi đăng nhập bằng tài khoản Bảo Trân, tải lại danh sách để thấy nhóm và thử bỏ phiếu hoặc cập nhật công việc được giao.
 
 Địa chỉ mặc định của bản debug là `http://10.0.2.2:3000/api/v1`. Có thể đổi địa chỉ khi build bằng
 `-PzoloApiUrl=https://may-chu-cua-ban/api/v1`. HTTP chỉ dùng cho bản debug.
-Tab Cộng tác đăng nhập vào backend riêng vì màn hình đăng nhập chính của TV1 vẫn là prototype cục bộ.
+TV1 và các module Cộng tác/UniSpace dùng chung backend và token đăng nhập.
 Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).

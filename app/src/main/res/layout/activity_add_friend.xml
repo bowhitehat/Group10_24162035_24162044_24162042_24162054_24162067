@@ -61,6 +61,15 @@
             android:layout_weight="1"
             android:text="Số điện thoại"
             app:icon="@drawable/ic_add_person" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/usernameTabButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="Username"
+            app:icon="@drawable/ic_add_person" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <FrameLayout
@@ -165,6 +174,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="Chia sẻ liên kết hồ sơ" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/rotateQrButton"
+                    style="@style/Widget.Zolo.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Thu hồi mã cũ và tạo QR mới"
+                    android:textColor="@color/zolo_coral" />
             </LinearLayout>
         </ScrollView>
 
@@ -224,6 +242,15 @@
                     android:layout_marginTop="16dp"
                     android:text="Tìm tài khoản" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/pickContactButton"
+                    style="@style/Widget.Zolo.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Chọn một người từ danh bạ"
+                    app:icon="@drawable/ic_contacts" />
+
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/phoneResultCard"
                     android:layout_width="match_parent"
@@ -243,16 +270,30 @@
                         android:orientation="horizontal"
                         android:padding="16dp">
 
-                        <TextView
-                            android:id="@+id/phoneResultAvatar"
+                        <FrameLayout
                             android:layout_width="58dp"
-                            android:layout_height="58dp"
-                            android:background="@drawable/bg_avatar_blue"
-                            android:gravity="center"
-                            android:text="BT"
-                            android:textColor="@color/zolo_primary"
-                            android:textSize="18sp"
-                            android:textStyle="bold" />
+                            android:layout_height="58dp">
+
+                            <TextView
+                                android:id="@+id/phoneResultAvatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_avatar_blue"
+                                android:gravity="center"
+                                android:text="BT"
+                                android:textColor="@color/zolo_primary"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+
+                            <vn.edu.course.helloworld.NetworkImageView
+                                android:id="@+id/phoneResultAvatarImage"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_avatar_blue"
+                                android:clipToOutline="true"
+                                android:contentDescription="Ảnh đại diện kết quả tìm kiếm"
+                                android:scaleType="centerCrop" />
+                        </FrameLayout>
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -282,6 +323,75 @@
                     android:background="@drawable/bg_card"
                     android:padding="17dp"
                     android:text="💡  Bạn cũng có thể đồng bộ danh bạ để xem những người đã sử dụng Zolo."
+                    android:textColor="@color/zolo_text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <ScrollView
+            android:id="@+id/usernameContent"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="22dp"
+                android:paddingTop="30dp"
+                android:paddingBottom="28dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Tìm bằng username"
+                    android:textColor="@color/zolo_text"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:text="Nhập @username duy nhất của người bạn muốn kết nối."
+                    android:textColor="@color/zolo_text_secondary"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/usernameSearchLayout"
+                    style="@style/Widget.Zolo.TextInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:hint="Username"
+                    app:prefixText="@  ">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/usernameSearchInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textNoSuggestions"
+                        android:maxLength="40"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/searchUsernameButton"
+                    style="@style/Widget.Zolo.Button.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Tìm và kết bạn" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:background="@drawable/bg_card"
+                    android:padding="17dp"
+                    android:text="Username có thể được tắt trong Quyền riêng tư. Khi đó tài khoản sẽ không xuất hiện trong tìm kiếm."
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>

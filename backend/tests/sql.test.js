@@ -12,6 +12,12 @@ describe('MySQL migration parser', () => {
     const statements = splitSqlStatements(source);
     expect(statements.some((statement) => statement.startsWith('CREATE DATABASE'))).toBe(true);
     expect(statements.some((statement) => statement.startsWith('CREATE TABLE'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`user_profile_details`'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`friend_preferences`'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`user_privacy_extensions`'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`user_reports`'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`profile_share_links`'))).toBe(true);
+    expect(statements.some((statement) => statement.includes('`notifications`'))).toBe(true);
     const procedure = statements.find((statement) => statement.startsWith('CREATE PROCEDURE'));
     expect(procedure).toContain('START TRANSACTION;');
     expect(procedure).toContain('COMMIT;');

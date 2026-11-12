@@ -1,22 +1,41 @@
 package vn.edu.course.helloworld;
 
 import android.app.DatePickerDialog;
-import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Calendar;
 import java.util.Locale;
 
 import vn.edu.course.helloworld.databinding.ActivityEditProfileBinding;
 
 public class EditProfileActivity extends AppCompatActivity {
+    private static final DateTimeFormatter DISPLAY_DATE =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
 
     private ActivityEditProfileBinding binding;
-    private SharedPreferences profile;
+    private ZoloApi api;
+    private boolean busy;
+    private String pendingImageKind = "AVATAR";
+    private final ActivityResultLauncher<String> imagePicker = registerForActivityResult(
+            new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) uploadSelectedImage(uri, pendingImageKind);
+            });
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -24,52 +43,250 @@ public class EditProfileActivity extends AppCompatActivity {
         binding = ActivityEditProfileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
-
-        profile = getSharedPreferences("zolo_profile", MODE_PRIVATE);
-        String name = profile.getString("name", "Minh Nguyễn");
-        binding.editNameInput.setText(name);
-        binding.editUsernameInput.setText(profile.getString("username", "minh.nguyen"));
-        binding.editBioInput.setText(profile.getString("bio", "Học, code và kết nối mỗi ngày ✨"));
-        binding.editBirthdayInput.setText(profile.getString("birthday", "15/08/2004"));
-        binding.editAvatar.setText(ProfileFormatter.initials(name));
+        api = ZoloApi.get(this);
 
         binding.backButton.setOnClickListener(view -> finish());
         binding.saveProfileButton.setOnClickListener(view -> saveProfile());
         binding.editBirthdayInput.setOnClickListener(view -> pickBirthday());
-        binding.changeAvatarButton.setOnClickListener(view ->
-                Toast.makeText(this, "Bản demo: đã mở bộ chọn ảnh đại diện", Toast.LENGTH_SHORT).show());
+        binding.changeAvatarButton.setOnClickListener(view -> pickImage("AVATAR"));
+        binding.editAvatar.setOnClickListener(view -> pickImage("AVATAR"));
+        binding.editAvatarImage.setOnClickListener(view -> pickImage("AVATAR"));
+        binding.editCoverPreview.setOnClickListener(view -> pickImage("COVER"));
+        binding.editCoverImage.setOnClickListener(view -> pickImage("COVER"));
+        loadProfile();
+    }
+
+    private void loadProfile() {
+        setBusy(true);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.UserDto me = api.me();
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    setBusy(false);
+                    bindProfile(me);
+                });
+            } catch (IOException error) {
+                showError(error);
+            }
+        });
+    }
+
+    private void bindProfile(ZoloApi.UserDto me) {
+        binding.editNameInput.setText(me.displayName);
+        binding.editUsernameInput.setText(me.username);
+        binding.editBioInput.setText(me.bio);
+        binding.editAvatarUrlInput.setText(me.avatarUrl);
+        binding.editCoverUrlInput.setText(me.coverUrl);
+        binding.editAvatar.setText(ProfileFormatter.initials(me.displayName));
+        binding.editAvatarImage.setImageUrl(me.avatarUrl);
+        binding.editCoverImage.setImageUrl(me.coverUrl);
+        binding.editCoverPreview.setText("Chạm để chọn ảnh bìa");
+        if (me.dateOfBirth != null) {
+            try {
+                binding.editBirthdayInput.setText(
+                        LocalDate.parse(me.dateOfBirth.substring(0, 10)).format(DISPLAY_DATE));
+            } catch (Exception ignored) {
+                binding.editBirthdayInput.setText(me.dateOfBirth);
+            }
+        }
+        binding.verifiedPhoneText.setText(me.phone == null
+                ? "☎  Chưa liên kết số điện thoại" : "☎  " + me.phone + "   ✓ Đã xác minh");
+        binding.verifiedEmailText.setText(me.email == null
+                ? "✉  Chưa liên kết email" : "✉  " + me.email + "   ✓ Đã xác minh");
     }
 
     private void saveProfile() {
+        if (busy) return;
         String name = UiUtils.text(binding.editNameInput.getText());
         String username = UiUtils.text(binding.editUsernameInput.getText())
-                .replace("@", "").replace(" ", "");
+                .replace("@", "").replace(" ", "").toLowerCase(Locale.ROOT);
+        String avatarUrl = nullable(UiUtils.text(binding.editAvatarUrlInput.getText()));
+        String coverUrl = nullable(UiUtils.text(binding.editCoverUrlInput.getText()));
         if (name.length() < 2) {
             binding.editNameInput.setError("Tên hiển thị quá ngắn");
             return;
         }
-        if (username.length() < 3) {
-            binding.editUsernameInput.setError("Tên người dùng cần ít nhất 3 ký tự");
+        if (!username.matches("[a-zA-Z0-9._]{3,40}")) {
+            binding.editUsernameInput.setError("Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới");
             return;
         }
-        profile.edit()
-                .putString("name", name)
-                .putString("username", username)
-                .putString("bio", UiUtils.text(binding.editBioInput.getText()))
-                .putString("birthday", UiUtils.text(binding.editBirthdayInput.getText()))
-                .apply();
-        Toast.makeText(this, "Đã cập nhật hồ sơ", Toast.LENGTH_SHORT).show();
-        finish();
+        String date = dateForApi(UiUtils.text(binding.editBirthdayInput.getText()));
+        if (date == null && !UiUtils.text(binding.editBirthdayInput.getText()).isEmpty()) {
+            binding.editBirthdayInput.setError("Ngày sinh chưa hợp lệ");
+            return;
+        }
+
+        setBusy(true);
+        ZoloApi.ProfileUpdate update = new ZoloApi.ProfileUpdate(
+                username, name, avatarUrl, coverUrl,
+                nullable(UiUtils.text(binding.editBioInput.getText())), date);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.UserDto saved = api.updateProfile(update);
+                getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
+                        .putString("name", saved.displayName)
+                        .putString("username", saved.username)
+                        .putString("bio", saved.bio)
+                        .apply();
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    Toast.makeText(this, "Đã cập nhật hồ sơ trên database",
+                            Toast.LENGTH_SHORT).show();
+                    finish();
+                });
+            } catch (IOException error) {
+                showError(error);
+            }
+        });
     }
 
     private void pickBirthday() {
         Calendar calendar = Calendar.getInstance();
+        String current = UiUtils.text(binding.editBirthdayInput.getText());
+        try {
+            LocalDate date = LocalDate.parse(current, DISPLAY_DATE);
+            calendar.set(date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
+        } catch (DateTimeParseException ignored) { }
         DatePickerDialog dialog = new DatePickerDialog(this,
                 (view, year, month, day) -> binding.editBirthdayInput.setText(
-                        String.format(Locale.getDefault(), "%02d/%02d/%04d", day, month + 1, year)),
-                2004, 7, 15);
+                        String.format(Locale.ROOT, "%02d/%02d/%04d", day, month + 1, year)),
+                calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH),
+                calendar.get(Calendar.DAY_OF_MONTH));
         dialog.getDatePicker().setMaxDate(System.currentTimeMillis());
         dialog.show();
     }
 
+    private void pickImage(String kind) {
+        if (busy) return;
+        pendingImageKind = kind;
+        imagePicker.launch("image/*");
+    }
+
+    private void uploadSelectedImage(Uri uri, String kind) {
+        setBusy(true);
+        ZoloApi.IO.execute(() -> {
+            try {
+                String dataUrl = compressImage(uri, "COVER".equals(kind) ? 1280 : 512);
+                ZoloApi.UserDto saved = api.uploadProfileImage(kind, dataUrl);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    setBusy(false);
+                    if ("AVATAR".equals(kind)) {
+                        binding.editAvatarUrlInput.setText(saved.avatarUrl);
+                        binding.editAvatarImage.setImageUrl(saved.avatarUrl);
+                    } else {
+                        binding.editCoverUrlInput.setText(saved.coverUrl);
+                        binding.editCoverImage.setImageUrl(saved.coverUrl);
+                    }
+                    Toast.makeText(this, "Đã tải ảnh lên hồ sơ", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception error) {
+                showError(error);
+            }
+        });
+    }
+
+    private String compressImage(Uri uri, int maxDimension) throws IOException {
+        Bitmap image = decodeSampledBitmap(uri, maxDimension);
+        int width = image.getWidth();
+        int height = image.getHeight();
+        float scale = Math.min(1f, (float) maxDimension / Math.max(width, height));
+        if (scale < 1f) {
+            Bitmap resized = Bitmap.createScaledBitmap(image,
+                    Math.max(1, Math.round(width * scale)),
+                    Math.max(1, Math.round(height * scale)), true);
+            image.recycle();
+            image = resized;
+        }
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        int quality = 84;
+        try {
+            while (true) {
+                output.reset();
+                if (!image.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
+                    throw new IOException("Không thể nén ảnh đã chọn");
+                }
+                if (output.size() <= 320_000) break;
+                if (quality > 52) {
+                    quality -= 8;
+                    continue;
+                }
+                int nextWidth = Math.max(1, Math.round(image.getWidth() * 0.82f));
+                int nextHeight = Math.max(1, Math.round(image.getHeight() * 0.82f));
+                if (nextWidth == image.getWidth() && nextHeight == image.getHeight()) {
+                    throw new IOException("Không thể giảm kích thước ảnh đã chọn");
+                }
+                Bitmap smaller = Bitmap.createScaledBitmap(
+                        image, nextWidth, nextHeight, true);
+                image.recycle();
+                image = smaller;
+                quality = 76;
+            }
+            return "data:image/jpeg;base64," + Base64.encodeToString(
+                    output.toByteArray(), Base64.NO_WRAP);
+        } finally {
+            image.recycle();
+        }
+    }
+
+    private Bitmap decodeSampledBitmap(Uri uri, int maxDimension) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            if (stream == null) throw new IOException("Không mở được ảnh đã chọn");
+            BitmapFactory.decodeStream(stream, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IOException("Tệp đã chọn không phải ảnh hợp lệ");
+        }
+
+        int sampleSize = 1;
+        while (Math.max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize)
+                > maxDimension * 2) {
+            sampleSize *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            if (stream == null) throw new IOException("Không mở được ảnh đã chọn");
+            Bitmap bitmap = BitmapFactory.decodeStream(stream, null, options);
+            if (bitmap == null) throw new IOException("Không đọc được ảnh đã chọn");
+            return bitmap;
+        }
+    }
+
+    private String dateForApi(String value) {
+        if (value == null || value.trim().isEmpty()) return null;
+        try {
+            return LocalDate.parse(value, DISPLAY_DATE).toString();
+        } catch (DateTimeParseException error) {
+            return null;
+        }
+    }
+
+    private String nullable(String value) {
+        return value == null || value.trim().isEmpty() ? null : value.trim();
+    }
+
+    private void setBusy(boolean value) {
+        busy = value;
+        binding.saveProfileButton.setEnabled(!value);
+        binding.saveProfileButton.setText(value ? "Đang lưu…" : "Lưu");
+    }
+
+    private void showError(Exception error) {
+        runOnUiThread(() -> {
+            if (!isUsable()) return;
+            setBusy(false);
+            Toast.makeText(this, error.getMessage() == null
+                            ? getString(R.string.backend_unavailable) : error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private boolean isUsable() {
+        return binding != null && !isFinishing() && !isDestroyed();
+    }
 }

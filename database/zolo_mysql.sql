@@ -69,6 +69,43 @@ CREATE TABLE IF NOT EXISTS `user_privacy_settings` (
         FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Kept as a separate extension table so older local databases can be upgraded
+-- safely by re-running this idempotent schema without ALTER TABLE statements.
+CREATE TABLE IF NOT EXISTS `user_privacy_extensions` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `discoverable_by_username` BOOLEAN NOT NULL DEFAULT TRUE,
+    `discoverable_by_qr` BOOLEAN NOT NULL DEFAULT TRUE,
+    `birth_date_audience` ENUM('EVERYONE', 'FRIENDS', 'NOBODY')
+        NOT NULL DEFAULT 'FRIENDS',
+    `bio_audience` ENUM('EVERYONE', 'FRIENDS', 'NOBODY')
+        NOT NULL DEFAULT 'EVERYONE',
+    `status_audience` ENUM('EVERYONE', 'FRIENDS', 'NOBODY')
+        NOT NULL DEFAULT 'EVERYONE',
+    `mutual_friends_audience` ENUM('EVERYONE', 'FRIENDS', 'NOBODY')
+        NOT NULL DEFAULT 'EVERYONE',
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`),
+    CONSTRAINT `fk_privacy_extensions_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `user_profile_details` (
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `cover_url` VARCHAR(500) NULL,
+    `custom_status_text` VARCHAR(120) NULL,
+    `custom_status_emoji` VARCHAR(16) NULL,
+    `presence_status` ENUM('ONLINE', 'IDLE', 'DO_NOT_DISTURB', 'INVISIBLE')
+        NOT NULL DEFAULT 'ONLINE',
+    `status_expires_at` DATETIME(3) NULL,
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`user_id`),
+    KEY `idx_profile_status_expiration` (`status_expires_at`),
+    CONSTRAINT `fk_profile_details_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- ---------------------------------------------------------------------------
 -- OTP verification
 -- code_hash should be an HMAC/SHA-256 or another server-side hash of the OTP.
@@ -194,6 +231,26 @@ CREATE TABLE IF NOT EXISTS `friendships` (
         CHECK (`user_low_id` < `user_high_id`)
 ) ENGINE=InnoDB;
 
+-- Preferences are directional: Minh can call a friend "Linh lớp Android"
+-- without changing how that friend appears to anyone else.
+CREATE TABLE IF NOT EXISTS `friend_preferences` (
+    `owner_id` BIGINT UNSIGNED NOT NULL,
+    `friend_id` BIGINT UNSIGNED NOT NULL,
+    `alias_name` VARCHAR(100) NULL,
+    `label_name` VARCHAR(40) NULL,
+    `is_favorite` BOOLEAN NOT NULL DEFAULT FALSE,
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`owner_id`, `friend_id`),
+    KEY `idx_friend_preferences_filter` (`owner_id`, `label_name`, `is_favorite`),
+    CONSTRAINT `fk_friend_preferences_owner`
+        FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_friend_preferences_friend`
+        FOREIGN KEY (`friend_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `chk_friend_preferences_distinct`
+        CHECK (`owner_id` <> `friend_id`)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `blocked_users` (
     `blocker_id` BIGINT UNSIGNED NOT NULL,
     `blocked_id` BIGINT UNSIGNED NOT NULL,
@@ -207,6 +264,56 @@ CREATE TABLE IF NOT EXISTS `blocked_users` (
         FOREIGN KEY (`blocked_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
     CONSTRAINT `chk_blocked_users_distinct`
         CHECK (`blocker_id` <> `blocked_id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `user_reports` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `reporter_id` BIGINT UNSIGNED NOT NULL,
+    `reported_id` BIGINT UNSIGNED NOT NULL,
+    `category` ENUM('SPAM', 'IMPERSONATION', 'HARASSMENT', 'OTHER') NOT NULL,
+    `details` VARCHAR(500) NULL,
+    `status` ENUM('PENDING', 'REVIEWED', 'RESOLVED', 'DISMISSED')
+        NOT NULL DEFAULT 'PENDING',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `reviewed_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_user_reports_moderation` (`status`, `created_at`),
+    KEY `idx_user_reports_reported` (`reported_id`, `created_at`),
+    CONSTRAINT `fk_user_reports_reporter`
+        FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_user_reports_reported`
+        FOREIGN KEY (`reported_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `chk_user_reports_distinct`
+        CHECK (`reporter_id` <> `reported_id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `profile_share_links` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `token` CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `expires_at` DATETIME(3) NULL,
+    `revoked_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_profile_share_links_token` (`token`),
+    KEY `idx_profile_share_links_active` (`user_id`, `revoked_at`, `expires_at`),
+    CONSTRAINT `fk_profile_share_links_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `notifications` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `type` ENUM('FRIEND_REQUEST', 'FRIEND_ACCEPTED', 'LOGIN_ALERT', 'SECURITY') NOT NULL,
+    `title` VARCHAR(120) NOT NULL,
+    `body` VARCHAR(300) NOT NULL,
+    `data_json` JSON NULL,
+    `read_at` DATETIME(3) NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_notifications_inbox` (`user_id`, `read_at`, `created_at`),
+    CONSTRAINT `fk_notifications_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------------

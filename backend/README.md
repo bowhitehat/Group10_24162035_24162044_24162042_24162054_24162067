@@ -64,9 +64,9 @@ module mình vào cùng file này và không tạo database riêng.
 
 Tài khoản seed:
 
-- `minh.nguyen@gmail.com`
-- `bao.tran@gmail.com`
-- `ha.linh@gmail.com`
+- `minh.nguyen@gmail.com` hoặc `0912345678`
+- `bao.tran@gmail.com` hoặc `0987654321`
+- `ha.linh@gmail.com` hoặc `0911222333`
 - Mật khẩu chung: `123456`
 
 Chỉ dùng mật khẩu seed khi demo local.
@@ -77,6 +77,20 @@ Chỉ dùng mật khẩu seed khi demo local.
 - Email thật: cấu hình các biến `SMTP_*`.
 - SMS thật: cấu hình `SMS_WEBHOOK_URL` và `SMS_WEBHOOK_TOKEN`.
 - Production luôn không trả `devOtp`, kể cả biến môi trường đặt nhầm thành `true`.
+- Mỗi đích và mục đích OTP phải chờ 60 giây mới được gửi lại.
+
+## Firebase Cloud Messaging
+
+Ứng dụng đăng ký FCM token qua `PATCH /api/v1/me/devices/push-token`. Backend lưu mọi thông báo trong bảng `notifications`; vì vậy vẫn xem được inbox khi chưa cấu hình push.
+
+Để phát push thật, cấu hình webhook/Cloud Function có quyền gửi Firebase:
+
+```dotenv
+FCM_WEBHOOK_URL=https://example-cloud-function/send-fcm
+FCM_WEBHOOK_TOKEN=shared-secret
+```
+
+Webhook nhận JSON gồm `tokens` và `notification`. Android cần file `app/google-services.json` của Firebase project.
 
 ## Kiểm thử
 

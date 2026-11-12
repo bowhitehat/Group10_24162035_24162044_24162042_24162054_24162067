@@ -28,4 +28,10 @@ public class ZoloLogicTest {
         assertEquals("ZO", ProfileFormatter.initials("Zolo"));
         assertEquals("Z", ProfileFormatter.initials("  "));
     }
+
+    @Test
+    public void normalizesVietnameseSearchWithoutDiacritics() {
+        assertEquals("nguyen thi ha linh", SearchNormalizer.normalize("Nguyễn Thị Hà Linh"));
+        assertEquals("tran", SearchNormalizer.normalize("Trần"));
+    }
 }

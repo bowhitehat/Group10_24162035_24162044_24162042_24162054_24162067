@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.net.Uri;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Toast;
 
@@ -34,6 +35,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        captureProfileLink(getIntent());
         api = ZoloApi.get(this);
         if (api.hasSession()) {
             openHome();
@@ -56,6 +58,25 @@ public class MainActivity extends AppCompatActivity {
                 startActivity(new Intent(this, RegisterActivity.class)));
         binding.forgotPasswordButton.setOnClickListener(view ->
                 startActivity(new Intent(this, ForgotPasswordActivity.class)));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureProfileLink(intent);
+        if (api != null && api.hasSession()) openHome();
+    }
+
+    private void captureProfileLink(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !"zolo.app".equalsIgnoreCase(data.getHost())) return;
+        java.util.List<String> segments = data.getPathSegments();
+        if (segments.size() >= 2 && "p".equalsIgnoreCase(segments.get(0))
+                && segments.get(1).matches("[A-Za-z0-9_-]{43}")) {
+            getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
+                    .putString("pending_profile_token", segments.get(1)).apply();
+        }
     }
 
     private void submitLogin() {

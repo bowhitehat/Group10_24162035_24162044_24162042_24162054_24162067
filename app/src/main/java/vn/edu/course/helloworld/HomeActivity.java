@@ -8,6 +8,11 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -25,13 +30,20 @@ import java.util.List;
 import vn.edu.course.helloworld.databinding.ActivityHomeBinding;
 
 public class HomeActivity extends AppCompatActivity {
+    private static final String[] LABELS = {"Không gắn nhãn", "Gia đình", "Bạn học", "Công việc"};
 
     private ActivityHomeBinding binding;
     private ZoloApi api;
     private FriendAdapter friendAdapter;
     private FriendRequestAdapter requestAdapter;
+    private OutgoingFriendRequestAdapter outgoingAdapter;
+    private SuggestedFriendAdapter suggestionAdapter;
     private List<ZoloApi.UserDto> friends = Collections.emptyList();
     private List<ZoloApi.FriendRequestDto> requests = Collections.emptyList();
+    private List<ZoloApi.FriendRequestDto> outgoingRequests = Collections.emptyList();
+    private List<ZoloApi.UserDto> suggestions = Collections.emptyList();
+    private List<ZoloApi.NotificationDto> notifications = Collections.emptyList();
+    private ZoloApi.UserDto myProfile;
     private boolean contactsLoading;
     private boolean requestActionInProgress;
     private Runnable pendingNetworkAction;
@@ -39,13 +51,10 @@ public class HomeActivity extends AppCompatActivity {
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
                 Runnable action = pendingNetworkAction;
                 pendingNetworkAction = null;
-                if (granted && action != null) {
-                    action.run();
-                } else if (!granted) {
-                    Toast.makeText(this,
-                            "Zolo cần quyền mạng cục bộ để đọc danh bạ từ backend.",
-                            Toast.LENGTH_LONG).show();
-                }
+                if (granted && action != null) action.run();
+                else if (!granted) Toast.makeText(this,
+                        "Zolo cần quyền mạng cục bộ để đọc danh bạ từ backend.",
+                        Toast.LENGTH_LONG).show();
             });
 
     @Override
@@ -56,12 +65,70 @@ public class HomeActivity extends AppCompatActivity {
             openLogin();
             return;
         }
-
         binding = ActivityHomeBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         setupContactLists();
+        setupNavigation();
+        setupSearchAndFilters();
+        setupPushNotifications();
 
+        binding.openUniSpaceButton.setOnClickListener(view ->
+                startActivity(new Intent(this, UniSpaceActivity.class)));
+        binding.headerQrButton.setOnClickListener(view -> openAddFriend(false));
+        binding.quickQrButton.setOnClickListener(view -> openAddFriend(false));
+        binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
+        binding.quickInviteButton.setOnClickListener(view -> shareInvite());
+        binding.notificationButton.setOnClickListener(view -> showNotifications());
+        binding.editProfileButton.setOnClickListener(view ->
+                startActivity(new Intent(this, EditProfileActivity.class)));
+        binding.customStatusRow.setOnClickListener(view ->
+                startActivity(new Intent(this, CustomStatusActivity.class)));
+        binding.profileStatusText.setOnClickListener(view ->
+                startActivity(new Intent(this, CustomStatusActivity.class)));
+        binding.privacyRow.setOnClickListener(view ->
+                startActivity(new Intent(this, PrivacyActivity.class)));
+        binding.securityRow.setOnClickListener(view ->
+                startActivity(new Intent(this, SecurityActivity.class)));
+        binding.profileQrRow.setOnClickListener(view -> openAddFriend(false));
+        binding.logoutButton.setOnClickListener(view -> confirmLogout());
+        renderDashboard();
+        openPendingProfileLink();
+    }
+
+    private void openPendingProfileLink() {
+        SharedPreferences links = getSharedPreferences("zolo_deep_links", MODE_PRIVATE);
+        String token = links.getString("pending_profile_token", null);
+        if (token == null) return;
+        links.edit().remove("pending_profile_token").apply();
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.UserDto profile = api.resolveProfileLink(token);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    Intent intent = new Intent(this, UserProfileActivity.class);
+                    intent.putExtra(UserProfileActivity.EXTRA_USER_ID, profile.id);
+                    startActivity(intent);
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (isUsable()) Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void setupPushNotifications() {
+        if (!PushNotificationRegistrar.isConfigured(this)) return;
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7401);
+        }
+        PushNotificationRegistrar.register(this);
+    }
+
+    private void setupNavigation() {
         binding.bottomNavigation.setOnItemSelectedListener(item -> {
             if (item.getItemId() == R.id.nav_collaboration) {
                 startActivity(new Intent(this, CollaborationActivity.class));
@@ -71,81 +138,118 @@ public class HomeActivity extends AppCompatActivity {
             return true;
         });
         binding.bottomNavigation.setSelectedItemId(R.id.nav_contacts);
-
-        binding.openUniSpaceButton.setOnClickListener(view ->
-                startActivity(new Intent(this, UniSpaceActivity.class)));
-        binding.headerQrButton.setOnClickListener(view -> openAddFriend(false));
-        binding.quickQrButton.setOnClickListener(view -> openAddFriend(false));
-        binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
-        binding.quickInviteButton.setOnClickListener(view -> shareInvite());
-        binding.notificationButton.setOnClickListener(view -> showNotifications());
-
-        binding.contactSearchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                friendAdapter.filter(s.toString());
-                requestAdapter.filter(s.toString());
-            }
-
-            @Override public void afterTextChanged(Editable s) { }
-        });
-
-        binding.editProfileButton.setOnClickListener(view ->
-                startActivity(new Intent(this, EditProfileActivity.class)));
-        binding.privacyRow.setOnClickListener(view ->
-                startActivity(new Intent(this, PrivacyActivity.class)));
-        binding.securityRow.setOnClickListener(view ->
-                startActivity(new Intent(this, SecurityActivity.class)));
-        binding.profileQrRow.setOnClickListener(view -> openAddFriend(false));
-        binding.logoutButton.setOnClickListener(view -> confirmLogout());
-        renderContacts();
     }
 
     private void setupContactLists() {
-        friendAdapter = new FriendAdapter(friend -> {
-            String name = displayName(friend);
-            Toast.makeText(this, "Mở tin nhắn với " + name, Toast.LENGTH_SHORT).show();
+        friendAdapter = new FriendAdapter(new FriendAdapter.Listener() {
+            @Override public void onMessage(ZoloApi.UserDto friend) {
+                Toast.makeText(HomeActivity.this,
+                        "TV2 sẽ mở tin nhắn với " + displayName(friend), Toast.LENGTH_SHORT).show();
+            }
+
+            @Override public void onProfile(ZoloApi.UserDto friend) {
+                Intent intent = new Intent(HomeActivity.this, UserProfileActivity.class);
+                intent.putExtra(UserProfileActivity.EXTRA_USER_ID, friend.id);
+                startActivity(intent);
+            }
+
+            @Override public void onManage(ZoloApi.UserDto friend) {
+                showFriendPreferences(friend);
+            }
         });
         requestAdapter = new FriendRequestAdapter(this::respondToFriendRequest);
+        outgoingAdapter = new OutgoingFriendRequestAdapter(this::confirmCancelRequest);
+        suggestionAdapter = new SuggestedFriendAdapter(new SuggestedFriendAdapter.Listener() {
+            @Override public void onAdd(ZoloApi.UserDto user) { sendSuggestionRequest(user); }
+            @Override public void onProfile(ZoloApi.UserDto user) {
+                Intent intent = new Intent(HomeActivity.this, UserProfileActivity.class);
+                intent.putExtra(UserProfileActivity.EXTRA_USER_ID, user.id);
+                startActivity(intent);
+            }
+        });
         binding.friendList.setLayoutManager(new LinearLayoutManager(this));
         binding.friendList.setAdapter(friendAdapter);
         binding.friendRequestList.setLayoutManager(new LinearLayoutManager(this));
         binding.friendRequestList.setAdapter(requestAdapter);
+        binding.outgoingRequestList.setLayoutManager(new LinearLayoutManager(this));
+        binding.outgoingRequestList.setAdapter(outgoingAdapter);
+        binding.suggestionList.setLayoutManager(new LinearLayoutManager(this));
+        binding.suggestionList.setAdapter(suggestionAdapter);
     }
 
-    private void loadContacts() {
+    private void setupSearchAndFilters() {
+        binding.contactSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                friendAdapter.filter(s.toString());
+                requestAdapter.filter(s.toString());
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        binding.friendLabelFilters.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds.isEmpty()) return;
+            int id = checkedIds.get(0);
+            String label = FriendAdapter.FILTER_ALL;
+            if (id == R.id.filterFavorite) label = FriendAdapter.FILTER_FAVORITE;
+            else if (id == R.id.filterFamily) label = "Gia đình";
+            else if (id == R.id.filterSchool) label = "Bạn học";
+            else if (id == R.id.filterWork) label = "Công việc";
+            friendAdapter.filterLabel(label);
+        });
+    }
+
+    private void loadDashboard() {
         if (contactsLoading || binding == null || !api.hasSession()) return;
         contactsLoading = true;
         ZoloApi.IO.execute(() -> {
             try {
                 List<ZoloApi.UserDto> loadedFriends = api.friends();
                 List<ZoloApi.FriendRequestDto> loadedRequests = api.incomingRequests();
+                List<ZoloApi.FriendRequestDto> loadedOutgoing = api.outgoingRequests();
+                List<ZoloApi.UserDto> loadedSuggestions = api.friendSuggestions();
+                List<ZoloApi.NotificationDto> loadedNotifications = api.notifications();
+                ZoloApi.UserDto loadedProfile = api.me();
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     contactsLoading = false;
                     friends = loadedFriends;
                     requests = loadedRequests;
-                    renderContacts();
+                    outgoingRequests = loadedOutgoing;
+                    suggestions = loadedSuggestions;
+                    notifications = loadedNotifications;
+                    myProfile = loadedProfile;
+                    cacheProfile(loadedProfile);
+                    renderDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    contactsLoading = false;
-                    if (error.status == 401 || !api.hasSession()) {
-                        Toast.makeText(this, "Phiên đăng nhập đã hết hạn.", Toast.LENGTH_LONG).show();
-                        openLogin();
-                    } else {
-                        Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
-                    }
-                });
+                runOnUiThread(() -> handleApiError(error));
             } catch (IOException error) {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     contactsLoading = false;
                     Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
                 });
+            }
+        });
+    }
+
+    private void sendSuggestionRequest(ZoloApi.UserDto user) {
+        if (requestActionInProgress) return;
+        requestActionInProgress = true;
+        ZoloApi.IO.execute(() -> {
+            try {
+                api.sendFriendRequest(user.id, "USERNAME", "Mình thấy bạn trong gợi ý của Zolo.");
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    requestActionInProgress = false;
+                    Toast.makeText(this, "Đã gửi lời mời tới " + displayName(user),
+                            Toast.LENGTH_SHORT).show();
+                    loadDashboard();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> handleActionError(error));
+            } catch (IOException error) {
+                runOnUiThread(this::handleActionNetworkError);
             }
         });
     }
@@ -157,103 +261,191 @@ public class HomeActivity extends AppCompatActivity {
             try {
                 if (accept) api.acceptFriendRequest(request.id);
                 else api.declineFriendRequest(request.id);
-                List<ZoloApi.UserDto> loadedFriends = api.friends();
-                List<ZoloApi.FriendRequestDto> loadedRequests = api.incomingRequests();
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    friends = loadedFriends;
-                    requests = loadedRequests;
-                    renderContacts();
                     String name = request.requester == null
                             ? "người dùng" : displayName(request.requester);
                     Toast.makeText(this, accept
                                     ? "Bạn và " + name + " đã là bạn bè"
                                     : "Đã từ chối lời mời của " + name,
                             Toast.LENGTH_SHORT).show();
+                    loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    requestActionInProgress = false;
-                    if (error.status == 401 || !api.hasSession()) openLogin();
-                    else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> handleActionError(error));
             } catch (IOException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    requestActionInProgress = false;
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> handleActionNetworkError());
             }
         });
     }
 
-    private void renderContacts() {
-        if (binding == null) return;
-        friendAdapter.submitAll(friends);
-        requestAdapter.submitAll(requests);
-
-        int onlineCount = 0;
-        for (ZoloApi.UserDto friend : friends) {
-            if (ZoloApi.isOnline(friend.lastSeenAt)) onlineCount++;
-        }
-        binding.friendCountText.setText(getString(R.string.friend_count, friends.size()));
-        binding.onlineFriendCountText.setText(getString(R.string.online_friend_count, onlineCount));
-        binding.friendRequestCountText.setText(
-                getString(R.string.friend_request_count, requests.size()));
-        binding.messageFriendSummaryText.setText(
-                getString(R.string.friend_summary, friends.size()));
-        binding.profileFriendCountText.setText(String.valueOf(friends.size()));
-
-        binding.friendRequestList.setVisibility(requests.isEmpty() ? View.GONE : View.VISIBLE);
-        binding.friendRequestsEmptyText.setVisibility(requests.isEmpty() ? View.VISIBLE : View.GONE);
-        binding.friendList.setVisibility(friends.isEmpty() ? View.GONE : View.VISIBLE);
-        binding.friendsEmptyText.setVisibility(friends.isEmpty() ? View.VISIBLE : View.GONE);
-    }
-
-    private void showNotifications() {
-        String message;
-        if (requests.isEmpty()) {
-            message = getString(R.string.friend_requests_empty);
-        } else {
-            StringBuilder text = new StringBuilder();
-            for (ZoloApi.FriendRequestDto request : requests) {
-                if (text.length() > 0) text.append('\n');
-                text.append("• ")
-                        .append(request.requester == null
-                                ? "Người dùng Zolo" : displayName(request.requester))
-                        .append(" đã gửi lời mời kết bạn.");
-            }
-            message = text.toString();
-        }
+    private void confirmCancelRequest(ZoloApi.FriendRequestDto request) {
+        String name = request.addressee == null ? "người dùng này" : displayName(request.addressee);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Thông báo")
-                .setMessage(message)
-                .setPositiveButton("Đã xem", null)
+                .setTitle("Thu hồi lời mời?")
+                .setMessage("Lời mời gửi tới " + name + " sẽ bị hủy.")
+                .setNegativeButton("Giữ lại", null)
+                .setPositiveButton("Thu hồi", (dialog, which) -> cancelRequest(request.id))
                 .show();
     }
 
-    private String displayName(ZoloApi.UserDto user) {
-        if (user.displayName != null && !user.displayName.trim().isEmpty()) {
-            return user.displayName;
+    private void cancelRequest(long requestId) {
+        if (requestActionInProgress) return;
+        requestActionInProgress = true;
+        ZoloApi.IO.execute(() -> {
+            try {
+                api.cancelFriendRequest(requestId);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    requestActionInProgress = false;
+                    Toast.makeText(this, "Đã thu hồi lời mời", Toast.LENGTH_SHORT).show();
+                    loadDashboard();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> handleActionError(error));
+            } catch (IOException error) {
+                runOnUiThread(this::handleActionNetworkError);
+            }
+        });
+    }
+
+    private void showFriendPreferences(ZoloApi.UserDto friend) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(20 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, 0, padding, 0);
+
+        EditText aliasInput = new EditText(this);
+        aliasInput.setHint("Tên gợi nhớ chỉ mình bạn thấy");
+        aliasInput.setText(friend.alias);
+        content.addView(aliasInput, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Spinner labelSpinner = new Spinner(this);
+        labelSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, LABELS));
+        int selected = 0;
+        for (int index = 1; index < LABELS.length; index++) {
+            if (LABELS[index].equals(friend.label)) selected = index;
         }
-        if (user.username != null && !user.username.trim().isEmpty()) return user.username;
-        return "Người dùng Zolo";
+        labelSpinner.setSelection(selected);
+        content.addView(labelSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        CheckBox favorite = new CheckBox(this);
+        favorite.setText("Đánh dấu bạn bè yêu thích");
+        favorite.setChecked(friend.favorite);
+        content.addView(favorite);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Quản lý " + displayName(friend))
+                .setView(content)
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Lưu", (dialog, which) -> updateFriendPreferences(
+                        friend.id, nullable(UiUtils.text(aliasInput.getText())),
+                        labelSpinner.getSelectedItemPosition() == 0
+                                ? null : String.valueOf(labelSpinner.getSelectedItem()),
+                        favorite.isChecked()))
+                .show();
+    }
+
+    private void updateFriendPreferences(long friendId, String alias, String label,
+                                         boolean favorite) {
+        if (requestActionInProgress) return;
+        requestActionInProgress = true;
+        ZoloApi.IO.execute(() -> {
+            try {
+                api.updateFriendPreferences(friendId,
+                        new ZoloApi.FriendPreferencesUpdate(alias, label, favorite));
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    requestActionInProgress = false;
+                    Toast.makeText(this, "Đã lưu thiết lập bạn bè", Toast.LENGTH_SHORT).show();
+                    loadDashboard();
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> handleActionError(error));
+            } catch (IOException error) {
+                runOnUiThread(this::handleActionNetworkError);
+            }
+        });
+    }
+
+    private void renderDashboard() {
+        if (binding == null) return;
+        friendAdapter.submitAll(friends);
+        requestAdapter.submitAll(requests);
+        outgoingAdapter.submitList(outgoingRequests);
+        suggestionAdapter.submitList(suggestions);
+        int onlineCount = 0;
+        for (ZoloApi.UserDto friend : friends) if (ZoloApi.isOnline(friend)) onlineCount++;
+        binding.friendCountText.setText(getString(R.string.friend_count, friends.size()));
+        binding.onlineFriendCountText.setText(getString(R.string.online_friend_count, onlineCount));
+        binding.friendRequestCountText.setText(getString(R.string.friend_request_count, requests.size()));
+        binding.outgoingRequestCountText.setText(outgoingRequests.size() + " đang chờ");
+        binding.messageFriendSummaryText.setText(getString(R.string.friend_summary, friends.size()));
+        binding.profileFriendCountText.setText(String.valueOf(friends.size()));
+        binding.friendRequestList.setVisibility(requests.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.friendRequestsEmptyText.setVisibility(requests.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.outgoingRequestList.setVisibility(outgoingRequests.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.outgoingRequestsEmptyText.setVisibility(
+                outgoingRequests.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.suggestionList.setVisibility(suggestions.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.suggestionsEmptyText.setVisibility(suggestions.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.friendList.setVisibility(friends.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.friendsEmptyText.setVisibility(friends.isEmpty() ? View.VISIBLE : View.GONE);
+        renderOwnProfile();
+    }
+
+    private void renderOwnProfile() {
+        if (myProfile == null) return;
+        binding.profileName.setText(myProfile.displayName);
+        binding.profileHandle.setText("@" + myProfile.username + " • " + presenceLabel(myProfile));
+        binding.profileAvatar.setText(ProfileFormatter.initials(myProfile.displayName));
+        binding.profileAvatarImage.setImageUrl(myProfile.avatarUrl);
+        binding.profileCoverImage.setImageUrl(myProfile.coverUrl);
+        binding.profileBioText.setText(myProfile.bio == null ? "" : myProfile.bio);
+        String status = myProfile.customStatusText;
+        binding.profileStatusText.setText(status == null || status.isEmpty()
+                ? "Đặt trạng thái của bạn"
+                : (myProfile.customStatusEmoji == null ? "" : myProfile.customStatusEmoji + " ")
+                + status);
+    }
+
+    private void showNotifications() {
+        StringBuilder text = new StringBuilder();
+        for (ZoloApi.NotificationDto notification : notifications) {
+            if (text.length() > 0) text.append('\n');
+            text.append(notification.readAt == null ? "● " : "• ")
+                    .append(notification.title).append("\n   ").append(notification.body);
+        }
+        if (text.length() == 0) text.append("Bạn chưa có thông báo mới.");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Thông báo")
+                .setMessage(text.toString())
+                .setPositiveButton("Đã xem", (dialog, which) -> markNotificationsRead())
+                .show();
+    }
+
+    private void markNotificationsRead() {
+        ZoloApi.IO.execute(() -> {
+            try {
+                api.markNotificationsRead();
+                notifications = api.notifications();
+            } catch (IOException ignored) {
+                // Thông báo vẫn được hiển thị; lần tải sau sẽ thử lại.
+            }
+        });
     }
 
     private void showSection(int itemId) {
         binding.messagesContent.setVisibility(itemId == R.id.nav_messages ? View.VISIBLE : View.GONE);
         binding.contactsContent.setVisibility(itemId == R.id.nav_contacts ? View.VISIBLE : View.GONE);
         binding.profileContent.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);
-
-        if (itemId == R.id.nav_messages) {
-            binding.homeTitle.setText("zolo");
-        } else if (itemId == R.id.nav_profile) {
-            binding.homeTitle.setText("Cá nhân");
-        } else {
-            binding.homeTitle.setText("Danh bạ");
-        }
+        if (itemId == R.id.nav_messages) binding.homeTitle.setText("zolo");
+        else if (itemId == R.id.nav_profile) binding.homeTitle.setText("Cá nhân");
+        else binding.homeTitle.setText("Danh bạ");
     }
 
     private void openAddFriend(boolean phoneTab) {
@@ -263,13 +455,66 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void shareInvite() {
-        SharedPreferences profile = getSharedPreferences("zolo_profile", MODE_PRIVATE);
-        String username = profile.getString("username", "minh.nguyen");
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT,
-                "Kết bạn với tôi trên Zolo: https://zolo.app/u/" + username);
-        startActivity(Intent.createChooser(share, "Mời bạn qua"));
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.ProfileLinkDto link = api.profileLink();
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Zolo: " + link.url);
+                    startActivity(Intent.createChooser(share, "Mời bạn qua"));
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        R.string.backend_unavailable, Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void cacheProfile(ZoloApi.UserDto profile) {
+        getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
+                .putString("name", profile.displayName)
+                .putString("username", profile.username)
+                .putString("bio", profile.bio)
+                .apply();
+    }
+
+    private String displayName(ZoloApi.UserDto user) {
+        if (user.alias != null && !user.alias.trim().isEmpty()) return user.alias;
+        if (user.displayName != null && !user.displayName.trim().isEmpty()) return user.displayName;
+        return user.username == null ? "Người dùng Zolo" : user.username;
+    }
+
+    private String presenceLabel(ZoloApi.UserDto user) {
+        if ("INVISIBLE".equals(user.presenceStatus)) return "Ẩn trạng thái";
+        if ("DO_NOT_DISTURB".equals(user.presenceStatus)) return "Không làm phiền";
+        if ("IDLE".equals(user.presenceStatus)) return "Đang rảnh";
+        return ZoloApi.isOnline(user) ? "Đang hoạt động" : "Ngoại tuyến";
+    }
+
+    private String nullable(String value) {
+        return value == null || value.trim().isEmpty() ? null : value.trim();
+    }
+
+    private void handleApiError(ZoloApi.ApiException error) {
+        if (!isUsable()) return;
+        contactsLoading = false;
+        if (error.status == 401 || !api.hasSession()) openLogin();
+        else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+    }
+
+    private void handleActionError(ZoloApi.ApiException error) {
+        if (!isUsable()) return;
+        requestActionInProgress = false;
+        if (error.status == 401 || !api.hasSession()) openLogin();
+        else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+    }
+
+    private void handleActionNetworkError() {
+        if (!isUsable()) return;
+        requestActionInProgress = false;
+        Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
     }
 
     private void confirmLogout() {
@@ -280,27 +525,19 @@ public class HomeActivity extends AppCompatActivity {
                 .setPositiveButton("Đăng xuất", (dialog, which) -> {
                     binding.logoutButton.setEnabled(false);
                     UniSpaceApi.IO.execute(() -> {
-                        try {
-                            UniSpaceApi.INSTANCE.logout();
-                        } catch (java.io.IOException | org.json.JSONException ignored) {
-                            // Phiên cục bộ vẫn được xóa khi backend tạm thời không hoạt động.
-                        }
+                        try { UniSpaceApi.INSTANCE.logout(); }
+                        catch (java.io.IOException | org.json.JSONException ignored) { }
                     });
                     ZoloApi.IO.execute(() -> {
-                        try {
-                            api.logout();
-                        } catch (IOException ignored) {
-                            api.clearSession();
-                        }
+                        try { api.logout(); }
+                        catch (IOException ignored) { api.clearSession(); }
                         runOnUiThread(() -> {
-                            if (binding == null || isFinishing() || isDestroyed()) return;
-                            getSharedPreferences("zolo_session", MODE_PRIVATE)
-                                    .edit().clear().apply();
+                            if (!isUsable()) return;
+                            getSharedPreferences("zolo_session", MODE_PRIVATE).edit().clear().apply();
                             openLogin();
                         });
                     });
-                })
-                .show();
+                }).show();
     }
 
     private void runWithLocalNetworkPermission(Runnable action) {
@@ -329,13 +566,6 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (binding == null) return;
-        SharedPreferences profile = getSharedPreferences("zolo_profile", MODE_PRIVATE);
-        String name = profile.getString("name", "Người dùng Zolo");
-        String username = profile.getString("username", "zolo.user");
-        binding.profileName.setText(name);
-        binding.profileHandle.setText("@" + username + " • Đang hoạt động");
-        binding.profileAvatar.setText(ProfileFormatter.initials(name));
-        runWithLocalNetworkPermission(this::loadContacts);
+        if (binding != null) runWithLocalNetworkPermission(this::loadDashboard);
     }
 }
