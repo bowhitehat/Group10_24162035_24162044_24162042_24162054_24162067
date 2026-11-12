@@ -28,6 +28,18 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
+        <vn.edu.course.helloworld.NetworkImageView
+            android:id="@+id/requestAvatarImage"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_avatar_pink"
+            android:clipToOutline="true"
+            android:contentDescription="Ảnh đại diện người gửi lời mời"
+            android:scaleType="centerCrop"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <TextView
             android:id="@+id/requestName"
             android:layout_width="0dp"

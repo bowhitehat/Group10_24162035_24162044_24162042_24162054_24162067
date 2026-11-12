@@ -32,6 +32,8 @@ const environmentSchema = z.object({
   SMTP_FROM: z.string().default('Zolo <no-reply@zolo.local>'),
   SMS_WEBHOOK_URL: z.string().default(''),
   SMS_WEBHOOK_TOKEN: z.string().default(''),
+  FCM_WEBHOOK_URL: z.string().default(''),
+  FCM_WEBHOOK_TOKEN: z.string().default(''),
   CORS_ORIGINS: z.string().default('*'),
 });
 
@@ -73,6 +75,10 @@ export function loadConfig(overrides = {}) {
     sms: {
       webhookUrl: parsed.SMS_WEBHOOK_URL,
       webhookToken: parsed.SMS_WEBHOOK_TOKEN,
+    },
+    fcm: {
+      webhookUrl: parsed.FCM_WEBHOOK_URL,
+      webhookToken: parsed.FCM_WEBHOOK_TOKEN,
     },
     corsOrigins: parsed.CORS_ORIGINS === '*'
       ? '*'

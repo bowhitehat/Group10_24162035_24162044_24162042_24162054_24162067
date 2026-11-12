@@ -7,7 +7,7 @@ import {
   safeEqualHex,
   sha256,
 } from '../utils/crypto.js';
-import { normalizeAccount, normalizeDestination } from '../utils/account.js';
+import { normalizeAccount, normalizeDestination, normalizePhone } from '../utils/account.js';
 import { ApiError, assert } from '../utils/api-error.js';
 import { publicUser } from '../utils/user.js';
 
@@ -20,10 +20,11 @@ function addDays(days) {
 }
 
 export class AuthService {
-  constructor({ repository, otpProvider, config }) {
+  constructor({ repository, otpProvider, config, notificationService = null }) {
     this.repository = repository;
     this.otpProvider = otpProvider;
     this.config = config;
+    this.notificationService = notificationService;
   }
 
   async requestRegistrationOtp({ destination, channel, requestIp }) {
@@ -135,6 +136,26 @@ export class AuthService {
     return this.issueSession(user, device, context);
   }
 
+  async resendLoginOtp(challengeToken, context) {
+    let challenge;
+    try {
+      challenge = jwt.verify(challengeToken, this.config.jwt.otpSecret, {
+        issuer: 'zolo-api',
+        audience: 'zolo-login',
+      });
+    } catch {
+      throw new ApiError(401, 'INVALID_CHALLENGE', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
+    }
+    assert(challenge.scope === 'login_challenge', 401, 'INVALID_CHALLENGE', 'Phiên đăng nhập sai mục đích');
+    return this.createAndSendOtp({
+      userId: Number(challenge.sub),
+      destination: challenge.destination,
+      channel: challenge.channel,
+      purpose: 'LOGIN',
+      requestIp: context.ip,
+    });
+  }
+
   async requestPasswordReset({ account }, context) {
     const normalized = normalizeAccount(account).value;
     const user = await this.repository.findUserByAccount(normalized);
@@ -178,6 +199,48 @@ export class AuthService {
     return { changed: true, otherSessionsRevoked: true };
   }
 
+  async requestPhoneChange(userId, input, context) {
+    const user = await this.repository.findUserById(userId);
+    assert(user, 404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản');
+    assert(
+      await bcrypt.compare(input.currentPassword, user.passwordHash),
+      401,
+      'INVALID_PASSWORD',
+      'Mật khẩu hiện tại không đúng',
+    );
+    const phone = normalizePhone(input.phone);
+    const existing = await this.repository.findUserByAccount(phone);
+    assert(!existing || Number(existing.id) === Number(userId), 409, 'PHONE_TAKEN', 'Số điện thoại đã được sử dụng');
+    return this.createAndSendOtp({
+      userId,
+      destination: phone,
+      channel: 'SMS',
+      purpose: 'CHANGE_PHONE',
+      requestIp: context.ip,
+    });
+  }
+
+  async confirmPhoneChange(userId, sessionId, input) {
+    const user = await this.repository.findUserById(userId);
+    assert(user, 404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản');
+    assert(
+      await bcrypt.compare(input.currentPassword, user.passwordHash),
+      401,
+      'INVALID_PASSWORD',
+      'Mật khẩu hiện tại không đúng',
+    );
+    const phone = normalizePhone(input.phone);
+    const existing = await this.repository.findUserByAccount(phone);
+    assert(!existing || Number(existing.id) === Number(userId), 409, 'PHONE_TAKEN', 'Số điện thoại đã được sử dụng');
+    await this.consumeOtp(phone, 'CHANGE_PHONE', input.code);
+    const updated = await this.repository.updateUser(userId, {
+      phoneE164: phone,
+      phoneVerifiedAt: new Date(),
+    });
+    await this.repository.revokeAllSessions(userId, sessionId);
+    return { changed: true, user: publicUser(updated), otherSessionsRevoked: true };
+  }
+
   async refresh(refreshToken) {
     const oldHash = sha256(refreshToken);
     const session = await this.repository.findSessionByRefreshHash(oldHash);
@@ -208,6 +271,10 @@ export class AuthService {
   }
 
   async createAndSendOtp({ userId, destination, channel, purpose, requestIp }) {
+    const latest = await this.repository.getLatestOtp(destination, purpose);
+    if (latest && new Date(latest.createdAt).getTime() > Date.now() - 60_000) {
+      throw new ApiError(429, 'OTP_COOLDOWN', 'Vui lòng chờ 60 giây trước khi gửi lại OTP');
+    }
     const code = generateOtp();
     const expiresAt = new Date(Date.now() + this.config.otp.ttlMinutes * 60_000);
     await this.repository.createOtp({
@@ -267,13 +334,22 @@ export class AuthService {
       refreshTokenHash: sha256(refreshToken),
       expiresAt,
     });
-    return {
+    const result = {
       accessToken: this.signAccessToken(user.id, session.id),
       refreshToken,
       accessTokenExpiresIn: this.config.jwt.accessTtl,
       refreshTokenExpiresAt: expiresAt.toISOString(),
       user: publicUser(user),
     };
+    if (this.notificationService) {
+      await this.notificationService.notify(user.id, {
+        type: 'LOGIN_ALERT',
+        title: 'Đăng nhập tài khoản',
+        body: `${storedDevice.deviceName} vừa đăng nhập vào Zolo`,
+        data: { deviceId: String(storedDevice.id) },
+      });
+    }
+    return result;
   }
 
   signAccessToken(userId, sessionId) {

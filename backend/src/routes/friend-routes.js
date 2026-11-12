@@ -16,6 +16,24 @@ export function createFriendRouter({ friendService, requireAuth }) {
     response.json({ success: true, data });
   });
 
+  router.get('/requests/outgoing', async (request, response) => {
+    const data = await friendService.outgoing(request.auth.userId);
+    response.json({ success: true, data });
+  });
+
+  router.get('/mutual/:userId', async (request, response) => {
+    const targetId = z.coerce.number().int().positive().parse(request.params.userId);
+    const data = await friendService.mutual(request.auth.userId, targetId);
+    response.json({ success: true, data });
+  });
+
+  router.get('/suggestions/list', async (request, response) => {
+    const limit = z.coerce.number().int().min(1).max(30).default(10)
+      .parse(request.query.limit);
+    const data = await friendService.suggestions(request.auth.userId, limit);
+    response.json({ success: true, data });
+  });
+
   router.post(
     '/requests',
     validateBody(z.object({
@@ -46,6 +64,24 @@ export function createFriendRouter({ friendService, requireAuth }) {
     const data = await friendService.cancel(requestId, request.auth.userId);
     response.json({ success: true, data });
   });
+
+  router.patch(
+    '/:friendId/preferences',
+    validateBody(z.object({
+      alias: z.string().max(100).nullable().optional(),
+      label: z.string().max(40).nullable().optional(),
+      favorite: z.boolean().optional(),
+    }).refine((value) => Object.keys(value).length > 0, 'Cần ít nhất một trường thay đổi')),
+    async (request, response) => {
+      const friendId = z.coerce.number().int().positive().parse(request.params.friendId);
+      const data = await friendService.updatePreferences(
+        request.auth.userId,
+        friendId,
+        request.body,
+      );
+      response.json({ success: true, data });
+    },
+  );
 
   router.delete('/:friendId', async (request, response) => {
     const friendId = z.coerce.number().int().positive().parse(request.params.friendId);

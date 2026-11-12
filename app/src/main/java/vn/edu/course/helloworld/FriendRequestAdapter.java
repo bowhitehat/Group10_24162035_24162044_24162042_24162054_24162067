@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 import vn.edu.course.helloworld.databinding.ItemFriendRequestBinding;
@@ -37,7 +36,7 @@ final class FriendRequestAdapter extends ListAdapter<ZoloApi.FriendRequestDto,
     }
 
     void filter(String value) {
-        query = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        query = SearchNormalizer.normalize(value);
         applyFilter();
     }
 
@@ -50,9 +49,9 @@ final class FriendRequestAdapter extends ListAdapter<ZoloApi.FriendRequestDto,
         for (ZoloApi.FriendRequestDto item : allItems) {
             ZoloApi.UserDto user = item.requester;
             String name = user == null || user.displayName == null
-                    ? "" : user.displayName.toLowerCase(Locale.ROOT);
+                    ? "" : SearchNormalizer.normalize(user.displayName);
             String username = user == null || user.username == null
-                    ? "" : user.username.toLowerCase(Locale.ROOT);
+                    ? "" : SearchNormalizer.normalize(user.username);
             if (name.contains(query) || username.contains(query)) filtered.add(item);
         }
         submitList(filtered);
@@ -83,6 +82,7 @@ final class FriendRequestAdapter extends ListAdapter<ZoloApi.FriendRequestDto,
             String name = user == null ? "Người dùng Zolo"
                     : (user.displayName == null ? user.username : user.displayName);
             binding.requestAvatar.setText(ProfileFormatter.initials(name));
+            binding.requestAvatarImage.setImageUrl(user == null ? null : user.avatarUrl);
             binding.requestName.setText(name);
             binding.requestMessage.setText(request.message == null || request.message.isEmpty()
                     ? binding.getRoot().getContext().getString(R.string.friend_request_default_message)
@@ -106,7 +106,9 @@ final class FriendRequestAdapter extends ListAdapter<ZoloApi.FriendRequestDto,
                     return Objects.equals(oldItem.message, newItem.message)
                             && oldItem.requester != null && newItem.requester != null
                             && Objects.equals(oldItem.requester.displayName,
-                            newItem.requester.displayName);
+                            newItem.requester.displayName)
+                            && Objects.equals(oldItem.requester.avatarUrl,
+                            newItem.requester.avatarUrl);
                 }
             };
 }

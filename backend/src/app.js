@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -7,6 +8,7 @@ import { createUserRouter } from './routes/user-routes.js';
 import { createFriendRouter } from './routes/friend-routes.js';
 import { createCollaborationRouter } from './routes/collaboration-routes.js';
 import { createSpaceRouter } from './routes/space-routes.js';
+import { createNotificationRouter } from './routes/notification-routes.js';
 import { requireAuth as createRequireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 
@@ -30,7 +32,11 @@ export function createApp(container) {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(cors(corsOptions(config.corsOrigins)));
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '512kb' }));
+  app.use('/uploads', express.static(resolve(process.cwd(), 'uploads'), {
+    fallthrough: false,
+    maxAge: '1h',
+  }));
   app.use((request, response, next) => {
     request.id = request.headers['x-request-id'] || randomUUID();
     response.setHeader('x-request-id', request.id);
@@ -63,6 +69,9 @@ export function createApp(container) {
   app.use('/api/v1/spaces', createSpaceRouter({ spaceService, requireAuth }));
   app.use('/api/v1', createUserRouter({ userService, requireAuth }));
   app.use('/api/v1/friends', createFriendRouter({ friendService, requireAuth }));
+  app.use('/api/v1/notifications', createNotificationRouter({
+    notificationService: container.notificationService, requireAuth,
+  }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

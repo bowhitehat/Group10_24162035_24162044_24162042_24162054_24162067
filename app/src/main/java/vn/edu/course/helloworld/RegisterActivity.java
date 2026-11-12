@@ -1,16 +1,35 @@
 package vn.edu.course.helloworld;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+
+import java.io.IOException;
+import java.util.Locale;
 
 import vn.edu.course.helloworld.databinding.ActivityRegisterBinding;
 
 public class RegisterActivity extends AppCompatActivity {
 
     private ActivityRegisterBinding binding;
+    private ZoloApi api;
+    private Runnable pendingNetworkAction;
+    private final ActivityResultLauncher<String> localNetworkPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                Runnable action = pendingNetworkAction;
+                pendingNetworkAction = null;
+                if (granted && action != null) action.run();
+                else if (!granted) Toast.makeText(this,
+                        "Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.",
+                        Toast.LENGTH_LONG).show();
+            });
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -18,6 +37,7 @@ public class RegisterActivity extends AppCompatActivity {
         binding = ActivityRegisterBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
+        api = ZoloApi.get(this);
 
         binding.backButton.setOnClickListener(view -> finish());
         binding.createAccountButton.setOnClickListener(view -> createAccount());
@@ -25,17 +45,25 @@ public class RegisterActivity extends AppCompatActivity {
 
     private void createAccount() {
         String name = UiUtils.text(binding.nameInput.getText());
+        String username = UiUtils.text(binding.usernameInput.getText())
+                .replace("@", "").replace(" ", "").toLowerCase(Locale.ROOT);
         String account = UiUtils.text(binding.registerAccountInput.getText());
         String password = UiUtils.text(binding.registerPasswordInput.getText());
         String confirmation = UiUtils.text(binding.confirmPasswordInput.getText());
 
         binding.registerAccountLayout.setError(null);
+        binding.usernameLayout.setError(null);
         binding.registerPasswordLayout.setError(null);
         binding.confirmPasswordLayout.setError(null);
 
         if (name.length() < 2) {
             binding.nameInput.setError("Vui lòng nhập họ tên");
             binding.nameInput.requestFocus();
+            return;
+        }
+        if (!username.matches("[a-zA-Z0-9._]{3,40}")) {
+            binding.usernameLayout.setError(
+                    "Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới");
             return;
         }
         if (!AccountValidator.isValid(account)) {
@@ -55,10 +83,60 @@ public class RegisterActivity extends AppCompatActivity {
             return;
         }
 
-        Intent intent = new Intent(this, OtpActivity.class);
-        intent.putExtra(OtpActivity.EXTRA_TARGET, account);
-        intent.putExtra(OtpActivity.EXTRA_FLOW, OtpActivity.FLOW_REGISTER);
-        intent.putExtra(OtpActivity.EXTRA_NAME, name);
-        startActivity(intent);
+        runWithLocalNetworkPermission(() -> requestOtp(name, username, account, password));
+    }
+
+    private void requestOtp(String name, String username, String account, String password) {
+        setBusy(true);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ZoloApi.OtpResult result = api.requestRegistrationOtp(account);
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    setBusy(false);
+                    Intent intent = new Intent(this, OtpActivity.class);
+                    intent.putExtra(OtpActivity.EXTRA_TARGET, account);
+                    intent.putExtra(OtpActivity.EXTRA_FLOW, OtpActivity.FLOW_REGISTER);
+                    intent.putExtra(OtpActivity.EXTRA_NAME, name);
+                    intent.putExtra(OtpActivity.EXTRA_USERNAME, username);
+                    intent.putExtra(OtpActivity.EXTRA_PASSWORD, password);
+                    intent.putExtra(OtpActivity.EXTRA_DEV_OTP, result.devOtp);
+                    startActivity(intent);
+                });
+            } catch (ZoloApi.ApiException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    setBusy(false);
+                    binding.registerAccountLayout.setError(error.getMessage());
+                });
+            } catch (IOException error) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    setBusy(false);
+                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void setBusy(boolean busy) {
+        binding.createAccountButton.setEnabled(!busy);
+        binding.createAccountButton.setText(busy
+                ? "Đang gửi OTP…" : "Tạo tài khoản & nhận OTP");
+    }
+
+    private void runWithLocalNetworkPermission(Runnable action) {
+        if (UiUtils.requiresLocalNetworkPermission(getString(R.string.zolo_api_url))
+                && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingNetworkAction = action;
+            localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+            return;
+        }
+        action.run();
+    }
+
+    private boolean isUsable() {
+        return binding != null && !isFinishing() && !isDestroyed();
     }
 }
