@@ -2,6 +2,8 @@ package vn.edu.course.helloworld;
 
 import android.Manifest;
 import android.app.DatePickerDialog;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.text.InputType;
@@ -42,6 +44,7 @@ import java.util.function.Supplier;
 import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
 
 public class CollaborationActivity extends AppCompatActivity {
+    private static final String EXTRA_SPACE_ID = "zolo.collaboration.space_id";
     private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
     private static final String[] TASK_LABELS = {"Cần làm", "Đang làm", "Hoàn thành", "Đã hủy"};
     private static final ZoneId TASK_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -61,6 +64,10 @@ public class CollaborationActivity extends AppCompatActivity {
                 }
             });
 
+    public static Intent forSpace(Context context, long spaceId) {
+        return new Intent(context, CollaborationActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -69,6 +76,7 @@ public class CollaborationActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
         model.connect(getString(R.string.zolo_api_url), deviceId());
+        if (savedInstanceState == null) model.requestSpace(getIntent().getLongExtra(EXTRA_SPACE_ID, 0));
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -165,12 +173,27 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void renderGroups(LinearLayout content) {
-        heading(content, "Nhóm của bạn");
-        button(content, "Tạo nhóm", () -> groupName(null));
-        if (model.groups.length() == 0) label(content, "Chưa có nhóm nào.", 16);
+        heading(content, model.unispaceEnabled ? "UniSpace của bạn" : "Nhóm của bạn");
+        if (model.groupsError != null) {
+            label(content, model.groupsError, 16);
+            button(content, "Thử lại", model::loadGroups);
+        } else {
+            if (!model.unispaceEnabled) button(content, "Tạo nhóm", () -> groupName(null));
+            if (model.groups.length() == 0 && !Boolean.TRUE.equals(model.busy.getValue())) {
+                label(content, "Chưa có nhóm nào.", 16);
+            }
+        }
         for (int i = 0; i < model.groups.length(); i++) {
             JSONObject group = model.groups.optJSONObject(i);
-            button(content, group.optString("name"), () -> model.openGroup(group.optLong("id")));
+            String name = group.optString("name");
+            long id = group.optLong("id");
+            if (group.optBoolean("enabled", true)) {
+                button(content, name, () -> model.openGroup(id));
+            } else if (group.optBoolean("canEnable")) {
+                button(content, "Bật Cộng tác · " + name, () -> model.enableGroup(id));
+            } else {
+                label(content, name + " · Chưa bật Cộng tác", 16);
+            }
         }
         button(content, "Đăng xuất Cộng tác", model::logout);
     }
@@ -179,8 +202,9 @@ public class CollaborationActivity extends AppCompatActivity {
         JSONArray members = group.optJSONArray("members");
         long userId = group.optLong("userId");
         String myRole = group.optString("role");
+        boolean legacyManagement = group.optBoolean("legacyManagement", true);
         heading(content, "Thành viên");
-        if (group.optBoolean("canManage")) {
+        if (legacyManagement && group.optBoolean("canManage")) {
             button(content, "Đổi tên nhóm", () -> groupName(group));
             button(content, "Thêm bạn vào nhóm", model::pickFriend);
         }
@@ -190,25 +214,27 @@ public class CollaborationActivity extends AppCompatActivity {
             String role = member.optString("role");
             long id = member.optLong("id");
             label(content, name + " · " + roleLabel(role) + (id == userId ? " · Bạn" : ""), 16);
-            if (id != userId && !"OWNER".equals(role)
+            if (legacyManagement && id != userId && !"OWNER".equals(role)
                     && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)))) {
                 button(content, "Xóa " + name, () -> confirm("Xóa " + name + " khỏi nhóm?",
                         () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
             }
         }
-        if (userId != group.optLong("ownerId")) {
+        if (legacyManagement && userId != group.optLong("ownerId")) {
             button(content, "Rời nhóm", () -> confirm("Rời nhóm này?",
                     () -> model.mutateGroup("DELETE", "/members/" + userId, null, true)));
         }
 
         heading(content, "Bình chọn");
-        button(content, "Tạo bình chọn", this::newPoll);
+        boolean channelAvailable = group.optBoolean("channelAvailable", true);
+        if (group.optBoolean("canCreatePoll", true)) button(content, "Tạo bình chọn", this::newPoll);
+        if (!channelAvailable) label(content, "Kênh bình chọn đã lưu trữ hoặc không khả dụng.", 16);
         JSONArray polls = group.optJSONArray("polls");
         if (polls.length() == 0) label(content, "Chưa có bình chọn.", 16);
         for (int i = 0; i < polls.length(); i++) renderPoll(content, polls.optJSONObject(i));
 
         heading(content, "Công việc");
-        button(content, "Tạo công việc", () -> editTask(null));
+        if (group.optBoolean("canCreateTask", true)) button(content, "Tạo công việc", () -> editTask(null));
         JSONArray tasks = group.optJSONArray("tasks");
         if (tasks.length() == 0) label(content, "Chưa có công việc.", 16);
         for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
@@ -225,7 +251,7 @@ public class CollaborationActivity extends AppCompatActivity {
             JSONObject option = options.optJSONObject(i);
             String result = option.optString("label") + " · " + option.optInt("votes") + " phiếu";
             if (option.optBoolean("selected")) result += " · Bạn đã chọn";
-            if (open) {
+            if (open && model.group.optBoolean("channelAvailable", true)) {
                 button(content, result, () -> model.mutateGroup("PUT", path + "/vote",
                         json("optionId", option.optLong("id")), false));
             } else {

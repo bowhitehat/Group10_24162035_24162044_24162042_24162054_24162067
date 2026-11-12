@@ -1,13 +1,21 @@
 import { assert } from '../utils/api-error.js';
+import { MySqlSpaceRepository } from './mysql-space-repository.js';
+import { backfillGroupRoles } from '../services/collaboration-migration.js';
 
-const groupFields = 's.id, s.name, s.owner_id AS ownerId, g.channel_id AS channelId, c.id AS conversationId, cm.role';
+const memberRole = `CASE WHEN s.owner_id = sm.user_id THEN 'OWNER'
+  WHEN BINARY r.name = 'Admin' THEN 'ADMIN' ELSE 'MEMBER' END`;
+const groupFields = `s.id, s.name, s.owner_id AS ownerId, ch.id AS channelId,
+  ch.space_id AS channelSpaceId, c.id AS conversationId, ${memberRole} AS role,
+  (g.space_id IS NOT NULL) AS enabled,
+  (c.type = 'GROUP' AND c.deleted_at IS NULL AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
+    AND ch.is_private = FALSE) AS channelAvailable`;
 const groupMembership = `
-  FROM collaboration_groups g
-  JOIN spaces s ON s.id = g.space_id AND s.deleted_at IS NULL
-  JOIN channels ch ON ch.id = g.channel_id AND ch.space_id = s.id
-  JOIN conversations c ON c.id = ch.conversation_id AND c.deleted_at IS NULL
-  JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.left_at IS NULL
-  JOIN space_members sm ON sm.space_id = s.id AND sm.user_id = cm.user_id AND sm.left_at IS NULL
+  FROM spaces s
+  JOIN space_members sm ON sm.space_id = s.id AND sm.left_at IS NULL
+  LEFT JOIN space_roles r ON r.id = sm.role_id AND r.space_id = s.id
+  LEFT JOIN collaboration_groups g ON g.space_id = s.id
+  LEFT JOIN channels ch ON ch.id = g.channel_id AND ch.space_id = s.id
+  LEFT JOIN conversations c ON c.id = ch.conversation_id
 `;
 const pollStatus = `CASE WHEN p.status = 'OPEN' AND p.closes_at <= CURRENT_TIMESTAMP(3)
   THEN 'CLOSED' ELSE p.status END`;
@@ -28,8 +36,14 @@ function validateTaskDueDate(dueDate, previousDate = null) {
 }
 
 export class CollaborationRepository {
-  constructor(pool) {
+  constructor(pool, { unispaceEnabled = false, spaceRepository = (db) => new MySqlSpaceRepository(db) } = {}) {
     this.pool = pool;
+    this.unispaceEnabled = unispaceEnabled;
+    this.spaceRepository = spaceRepository;
+  }
+
+  capabilities() {
+    return { unispaceEnabled: this.unispaceEnabled };
   }
 
   async transaction(action) {
@@ -49,12 +63,18 @@ export class CollaborationRepository {
 
   async listGroups(userId) {
     const [groups] = await this.pool.execute(
-      `SELECT ${groupFields} ${groupMembership} WHERE cm.user_id = ? ORDER BY s.name, s.id`, [userId],
+      `SELECT ${groupFields} ${groupMembership}
+       WHERE sm.user_id = ? AND s.deleted_at IS NULL AND (g.space_id IS NOT NULL OR ?)
+       ORDER BY s.name, s.id`, [userId, this.unispaceEnabled],
     );
-    return groups;
+    return groups.map((group) => ({
+      ...group, enabled: Boolean(group.enabled),
+      canEnable: this.unispaceEnabled && !group.enabled && canManage(group),
+    }));
   }
 
   async createGroup(userId, name) {
+    this.requireLegacyManagement();
     return this.transaction(async (db) => {
       const [{ insertId: spaceId }] = await db.execute(
         "INSERT INTO spaces (owner_id, name, visibility) VALUES (?, ?, 'PRIVATE')", [userId, name],
@@ -72,33 +92,68 @@ export class CollaborationRepository {
         "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'OWNER')",
         [conversationId, userId],
       );
+      await backfillGroupRoles(db, spaceId, conversationId, userId);
       return { id: spaceId, name, conversationId, channelId };
     });
   }
 
-  async inGroup(id, userId, action, write = true) {
+  async inGroup(id, userId, action, allowUnmapped = false) {
     return this.transaction(async (db) => {
-      if (write) {
-        await db.execute('SELECT space_id FROM collaboration_groups WHERE space_id = ? FOR UPDATE', [id]);
-      }
+      await db.execute('SELECT id FROM spaces WHERE id = ? FOR UPDATE', [id]);
       const [[group]] = await db.execute(
-        `SELECT ${groupFields} ${groupMembership} WHERE g.space_id = ? AND cm.user_id = ?`, [id, userId],
+        `SELECT ${groupFields} ${groupMembership}
+         WHERE s.id = ? AND sm.user_id = ? AND s.deleted_at IS NULL`, [id, userId],
       );
-      assert(group, 404, 'GROUP_NOT_FOUND', 'Không tìm thấy nhóm cộng tác');
+      assert(group && (group.enabled || this.unispaceEnabled), 404, 'GROUP_NOT_FOUND', 'Không tìm thấy nhóm cộng tác');
+      assert(group.enabled || allowUnmapped, 409, 'COLLABORATION_NOT_ENABLED', 'Owner hoặc Admin cần bật Cộng tác cho UniSpace');
+      if (group.enabled) {
+        assert(group.channelSpaceId === id, 409, 'INVALID_COLLABORATION_CHANNEL', 'Mapping kênh không thuộc đúng UniSpace');
+        if (this.unispaceEnabled && !allowUnmapped) await this.requireTv3Visibility(db, id, userId);
+      }
       return action(db, group);
     });
+  }
+
+  requireLegacyManagement() {
+    assert(!this.unispaceEnabled, 409, 'GROUP_MANAGED_BY_UNISPACE', 'Quản lý nhóm và thành viên trong UniSpace');
+  }
+
+  async requireTv3Visibility(db, id, userId, checkList = false) {
+    const spaces = this.spaceRepository(db);
+    const detail = await spaces.findSpaceForUpdate(id);
+    const visible = detail && (!checkList || (await spaces.list(userId)).some((space) => space.id === id));
+    assert(visible, 503, 'TV3_COMPATIBILITY_REQUIRED', 'UniSpace cần cập nhật khả năng hiển thị nhóm đã bật Cộng tác');
+  }
+
+  async enable(id, userId) {
+    assert(this.unispaceEnabled, 503, 'UNISPACE_INTEGRATION_DISABLED', 'Tích hợp UniSpace đang chờ bật');
+    return this.inGroup(id, userId, async (db, group) => {
+      assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được bật Cộng tác');
+      if (!group.enabled) {
+        const [[channel]] = await db.execute(
+          `SELECT ch.id FROM channels ch JOIN conversations c ON c.id = ch.conversation_id
+           WHERE ch.space_id = ? AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
+             AND ch.is_private = FALSE AND c.type = 'GROUP' AND c.deleted_at IS NULL
+           ORDER BY (ch.name = 'chung') DESC, ch.position, ch.id LIMIT 1`, [id],
+        );
+        assert(channel, 409, 'NO_ACTIVE_CHANNEL', 'UniSpace cần có kênh chữ đang hoạt động');
+        await db.execute('INSERT INTO collaboration_groups (space_id, channel_id) VALUES (?, ?)', [id, channel.id]);
+      }
+      // Read through TV3 inside this transaction. Its old scope filter triggers rollback.
+      await this.requireTv3Visibility(db, id, userId, true);
+      return { id, enabled: true };
+    }, true);
   }
 
   async getGroup(id, userId) {
     return this.inGroup(id, userId, async (db, group) => {
       const [members] = await db.execute(
-        `SELECT u.id, u.display_name AS displayName, cm.role
-         FROM space_members sm
-         JOIN conversation_members cm ON cm.user_id = sm.user_id AND cm.conversation_id = ?
+        `SELECT u.id, u.display_name AS displayName, ${memberRole} AS role
+         FROM spaces s JOIN space_members sm ON sm.space_id = s.id
+         LEFT JOIN space_roles r ON r.id = sm.role_id AND r.space_id = s.id
          JOIN users u ON u.id = sm.user_id
-         WHERE sm.space_id = ? AND sm.left_at IS NULL AND cm.left_at IS NULL
-         ORDER BY FIELD(cm.role, 'OWNER', 'ADMIN', 'MEMBER'), u.display_name, u.id`,
-        [group.conversationId, id],
+         WHERE sm.space_id = ? AND sm.left_at IS NULL
+         ORDER BY FIELD(role, 'OWNER', 'ADMIN', 'MEMBER'), u.display_name, u.id`, [id],
       );
       const [pollRows] = await db.execute(
         `SELECT p.id, p.question, ${pollStatus} AS status, p.creator_id AS creatorId,
@@ -132,7 +187,10 @@ export class CollaborationRepository {
          WHERE t.space_id = ? AND t.channel_id IS NULL ORDER BY t.id DESC`, [id],
       );
       return {
-        ...group, userId, canManage: canManage(group), members, polls: [...polls.values()],
+        ...group, userId, enabled: true, channelAvailable: Boolean(group.channelAvailable), canManage: canManage(group),
+        canCreatePoll: (!this.unispaceEnabled || canManage(group)) && Boolean(group.channelAvailable),
+        canCreateTask: !this.unispaceEnabled || canManage(group), legacyManagement: !this.unispaceEnabled,
+        members, polls: [...polls.values()],
         tasks: tasks.map((task) => {
           const canEdit = canManage(group) || task.creatorId === userId;
           return {
@@ -141,11 +199,12 @@ export class CollaborationRepository {
           };
         }),
       };
-    }, false);
+    });
   }
 
   async renameGroup(id, userId, name) {
     return this.inGroup(id, userId, async (db, group) => {
+      this.requireLegacyManagement();
       assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Bạn không có quyền đổi tên nhóm');
       await db.execute('UPDATE spaces SET name = ? WHERE id = ?', [name, id]);
       await db.execute('UPDATE conversations SET title = ? WHERE id = ?', [name, group.conversationId]);
@@ -155,6 +214,7 @@ export class CollaborationRepository {
 
   async addMember(id, userId, memberId) {
     return this.inGroup(id, userId, async (db, group) => {
+      this.requireLegacyManagement();
       assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Bạn không có quyền thêm thành viên');
       const [[friend]] = await db.execute(
         `SELECT u.id FROM v_friend_list f JOIN users u ON u.id = f.friend_user_id
@@ -164,10 +224,12 @@ export class CollaborationRepository {
                 OR (b.blocker_id = u.id AND b.blocked_id = ?))`, [userId, memberId, userId, userId],
       );
       assert(friend, 422, 'FRIEND_REQUIRED', 'Chỉ có thể thêm bạn bè đang hoạt động');
+      const [[role]] = await db.execute("SELECT id FROM space_roles WHERE space_id = ? AND name = 'Member'", [id]);
+      assert(role, 409, 'COLLABORATION_MIGRATION_REQUIRED', 'Cần chạy migration vai trò Cộng tác');
       await db.execute(
-        `INSERT INTO space_members (space_id, user_id) VALUES (?, ?)
+        `INSERT INTO space_members (space_id, user_id, role_id) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE joined_at = IF(left_at IS NULL, joined_at, CURRENT_TIMESTAMP(3)), left_at = NULL`,
-        [id, memberId],
+        [id, memberId, role.id],
       );
       await db.execute(
         `INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)
@@ -181,9 +243,11 @@ export class CollaborationRepository {
 
   async removeMember(id, userId, memberId) {
     return this.inGroup(id, userId, async (db, group) => {
+      this.requireLegacyManagement();
       const [[member]] = await db.execute(
-        'SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
-        [group.conversationId, memberId],
+        `SELECT ${memberRole} AS role FROM spaces s JOIN space_members sm ON sm.space_id = s.id
+         LEFT JOIN space_roles r ON r.id = sm.role_id AND r.space_id = s.id
+         WHERE s.id = ? AND sm.user_id = ? AND sm.left_at IS NULL`, [id, memberId],
       );
       assert(member, 404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên');
       const mayRemove = memberId !== group.ownerId && member.role !== 'OWNER'
@@ -200,6 +264,8 @@ export class CollaborationRepository {
 
   async createPoll(id, userId, { question, options }) {
     return this.inGroup(id, userId, async (db, group) => {
+      assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo bình chọn');
+      this.requirePollChannel(group);
       const [{ insertId }] = await db.execute(
         'INSERT INTO polls (creator_id, conversation_id, channel_id, question) VALUES (?, ?, ?, ?)',
         [userId, group.conversationId, group.channelId, question],
@@ -213,6 +279,7 @@ export class CollaborationRepository {
 
   async vote(id, userId, pollId, optionId) {
     return this.inGroup(id, userId, async (db, group) => {
+      this.requirePollChannel(group);
       const poll = await this.findPoll(db, group, pollId);
       assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
       assert(poll.status === 'OPEN', 409, 'POLL_CLOSED', 'Bình chọn đã đóng');
@@ -249,6 +316,7 @@ export class CollaborationRepository {
 
   async createTask(id, userId, task) {
     return this.inGroup(id, userId, async (db, group) => {
+      assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
       validateTaskDueDate(task.dueDate);
       await this.validateAssignee(db, group, task.assigneeId);
       const [{ insertId }] = await db.execute(
@@ -307,9 +375,8 @@ export class CollaborationRepository {
   async validateAssignee(db, group, assigneeId) {
     if (assigneeId === null) return;
     const [[member]] = await db.execute(
-      `SELECT 1 FROM space_members sm JOIN conversation_members cm ON cm.user_id = sm.user_id
-       WHERE sm.space_id = ? AND cm.conversation_id = ? AND sm.user_id = ?
-         AND sm.left_at IS NULL AND cm.left_at IS NULL`, [group.id, group.conversationId, assigneeId],
+      'SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ? AND left_at IS NULL',
+      [group.id, assigneeId],
     );
     assert(member, 422, 'ASSIGNEE_NOT_IN_GROUP', 'Người được giao phải là thành viên nhóm');
   }
@@ -320,5 +387,9 @@ export class CollaborationRepository {
       `INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE assigned_by = assigned_by`, [taskId, assigneeId, userId],
     );
+  }
+
+  requirePollChannel(group) {
+    assert(group.channelAvailable, 409, 'CHANNEL_ARCHIVED', 'Kênh bình chọn đã lưu trữ hoặc không khả dụng');
   }
 }
