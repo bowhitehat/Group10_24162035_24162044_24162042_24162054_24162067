@@ -33,6 +33,8 @@ const taskStatus = z.enum(['TODO', 'IN_PROGRESS', 'DONE', 'CANCELED'],
 
 export function createCollaborationRouter({ collaboration, requireAuth }) {
   const router = Router();
+  const requestId = z.uuid({ error: 'Mã yêu cầu phải là UUID' })
+    .transform((value) => value.toLowerCase()).optional();
   router.use(requireAuth, (_request, _response, next) => {
     assert(collaboration, 503, 'COLLABORATION_REQUIRES_MYSQL', 'Cộng tác cần backend MySQL');
     next();
@@ -60,13 +62,13 @@ export function createCollaborationRouter({ collaboration, requireAuth }) {
     collaboration.addMember(p.groupId, user, body.userId), 201);
   route('delete', '/:groupId/members/:memberId', null, (user, p) =>
     collaboration.removeMember(p.groupId, user, p.memberId));
-  route('post', '/:groupId/polls', pollInput, (user, p, body) =>
+  route('post', '/:groupId/polls', pollInput.extend({ requestId }), (user, p, body) =>
     collaboration.createPoll(p.groupId, user, body), 201);
   route('put', '/:groupId/polls/:pollId/vote', z.object({ optionId: id }), (user, p, body) =>
     collaboration.vote(p.groupId, user, p.pollId, body.optionId));
   route('post', '/:groupId/polls/:pollId/close', null, (user, p) =>
     collaboration.closePoll(p.groupId, user, p.pollId));
-  route('post', '/:groupId/tasks', taskInput, (user, p, body) =>
+  route('post', '/:groupId/tasks', taskInput.extend({ requestId }), (user, p, body) =>
     collaboration.createTask(p.groupId, user, body), 201);
   route('put', '/:groupId/tasks/:taskId', taskInput, (user, p, body) =>
     collaboration.editTask(p.groupId, user, p.taskId, body));

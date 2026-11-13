@@ -5,6 +5,7 @@ import { createContainer } from './container.js';
 import { createApp } from './app.js';
 import { seedDemo } from './services/demo-seed.js';
 import { setupChatSocket } from './chat-socket.js';
+import { setupCollaborationSocket } from './collaboration-socket.js';
 
 const config = loadConfig();
 const container = createContainer(config);
@@ -18,6 +19,7 @@ const server = createServer(app);
 if (container.chatService) {
   const io = new SocketIO(server, { cors: { origin: '*' } });
   setupChatSocket(io, container);
+  if (config.collaboration.realtimeEnabled) setupCollaborationSocket(io, container);
 }
 
 server.listen(config.port, config.host, () => {

@@ -481,6 +481,19 @@ CREATE TABLE IF NOT EXISTS `channels` (
 -- ---------------------------------------------------------------------------
 -- TV4 - Polls, tasks and events
 -- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `collaboration_create_requests` (
+    `space_id` BIGINT UNSIGNED NOT NULL,
+    `actor_id` BIGINT UNSIGNED NOT NULL,
+    `kind` ENUM('POLL', 'TASK') NOT NULL,
+    `request_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `resource_id` BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (`space_id`, `actor_id`, `kind`, `request_id`),
+    CONSTRAINT `fk_collaboration_request_space`
+        FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_collaboration_request_actor`
+        FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `collaboration_groups` (
     `space_id` BIGINT UNSIGNED NOT NULL,
     `channel_id` BIGINT UNSIGNED NOT NULL,

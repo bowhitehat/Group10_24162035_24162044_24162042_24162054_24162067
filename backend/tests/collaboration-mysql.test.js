@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import mysql from 'mysql2/promise';
+import { Server } from 'socket.io';
+import { io as connectSocket } from 'socket.io-client';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { setupChatSocket } from '../src/chat-socket.js';
+import { setupCollaborationSocket } from '../src/collaboration-socket.js';
 import { testConfig } from '../src/config.js';
 import { createContainer } from '../src/container.js';
 import { createPool } from '../src/db/pool.js';
@@ -21,6 +26,7 @@ let api;
 let owner;
 let member;
 let outsider;
+let container;
 
 async function send(actor, method, path, body, status) {
   const pending = api[method](prefix + path).set('Authorization', 'Bearer ' + actor.accessToken);
@@ -53,7 +59,7 @@ describe.skipIf(!testUrl)('TV4 Poll/Task with MySQL', () => {
     }
     pool = createPool({ ...connection, name: schema, connectionLimit: 4 });
     const repository = new MySqlRepository(pool);
-    const container = createContainer(testConfig({ DB_MODE: 'mysql' }), {
+    container = createContainer(testConfig({ DB_MODE: 'mysql' }), {
       repository, otpProvider: new CapturingOtpProvider(),
     });
     await seedDemo(repository);
@@ -168,4 +174,98 @@ describe.skipIf(!testUrl)('TV4 Poll/Task with MySQL', () => {
     const { tasks: [updated] } = await send(owner, 'get', group, undefined, 200);
     expect(updated).toMatchObject({ id, dueDate: null, assigneeId: null, status: 'CANCELED' });
   });
+
+  it('emits committed changes once and reloads after reconnect while excluding former members', async () => {
+    const group = await makeGroup('Realtime thử nghiệm');
+    const spaceId = Number(group.slice(1));
+    const server = createServer(createApp(container));
+    const io = new Server(server);
+    setupChatSocket(io, container);
+    setupCollaborationSocket(io, container);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const clients = [];
+    async function connect(actor) {
+      const socket = connectSocket('http://127.0.0.1:' + server.address().port, {
+        auth: { token: actor.accessToken }, reconnection: false, autoConnect: false,
+      });
+      clients.push(socket);
+      const ready = new Promise((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('connect_error', reject);
+      });
+      socket.connect();
+      await ready;
+      return socket;
+    }
+    const join = (socket) => socket.timeout(3000).emitWithAck('collaboration_join', { spaceId, userId: owner.user.id });
+    const changes = [];
+    const outsiderChanges = [];
+    const observed = (count) => vi.waitFor(() => expect(changes).toHaveLength(count));
+    try {
+      const viewer = await connect(member);
+      const denied = await connect(outsider);
+      viewer.on('collaboration_changed', (event) => changes.push(event));
+      denied.on('collaboration_changed', (event) => outsiderChanges.push(event));
+      expect(await join(viewer)).toMatchObject({ success: true });
+      expect(await join(denied)).toMatchObject({ success: false, error: { code: 'GROUP_NOT_FOUND' } });
+
+      const pollForm = { question: 'Chọn lịch?', options: ['7h', '8h'], requestId: randomUUID() };
+      const poll = await send(owner, 'post', group + '/polls', pollForm, 201);
+      expect(await send(owner, 'post', group + '/polls', pollForm, 201)).toEqual(poll);
+      await observed(1);
+      expect(changes[0]).toEqual({ type: 'poll_created', spaceId, resourceId: poll.id, timestamp: expect.any(String) });
+      const { polls: [detail] } = await send(member, 'get', group, undefined, 200);
+      const [first, second] = detail.options;
+      const vote = group + '/polls/' + poll.id + '/vote';
+      await send(member, 'put', vote, { optionId: first.id }, 200);
+      await send(member, 'put', vote, { optionId: first.id }, 200);
+      await send(member, 'put', vote, { optionId: second.id }, 200);
+      await observed(3);
+      expect(changes.slice(1).map(({ type }) => type)).toEqual(['poll_updated', 'poll_updated']);
+      const { polls: [voted] } = await send(member, 'get', group, undefined, 200);
+      expect(voted.options.map(({ votes }) => votes)).toEqual([0, 1]);
+      await send(owner, 'post', group + '/polls/' + poll.id + '/close', undefined, 200);
+      await send(owner, 'post', group + '/polls/' + poll.id + '/close', undefined, 200);
+      await observed(4);
+
+      const form = { title: 'Task', description: null, assigneeId: member.user.id, dueDate: null, requestId: randomUUID() };
+      const task = await send(owner, 'post', group + '/tasks', form, 201);
+      expect(await send(owner, 'post', group + '/tasks', form, 201)).toEqual(task);
+      const updated = { ...form, title: 'Đã sửa' };
+      await send(owner, 'put', group + '/tasks/' + task.id, updated, 200);
+      await send(owner, 'put', group + '/tasks/' + task.id, updated, 200);
+      await send(member, 'patch', group + '/tasks/' + task.id + '/status', { status: 'DONE' }, 200);
+      await send(member, 'patch', group + '/tasks/' + task.id + '/status', { status: 'DONE' }, 200);
+      await observed(7);
+      expect(changes.slice(3).map(({ type }) => type)).toEqual(['poll_closed', 'task_created', 'task_updated', 'task_updated']);
+
+      await expect(container.collaboration.inGroup(spaceId, owner.user.id, async (db, _group, changed) => {
+        await db.execute("UPDATE tasks SET title = 'Đã rollback' WHERE id = ?", [task.id]);
+        changed('task_updated', task.id);
+        throw new Error('Rollback fixture');
+      })).rejects.toThrow('Rollback fixture');
+      const beforeDisconnect = await send(member, 'get', group, undefined, 200);
+      expect(beforeDisconnect.tasks[0].title).toBe('Đã sửa');
+      viewer.disconnect();
+      await send(owner, 'put', group + '/tasks/' + task.id, { ...form, title: 'Thay đổi khi offline' }, 200);
+      const reconnected = await connect(member);
+      reconnected.on('collaboration_changed', (event) => changes.push(event));
+      expect(await join(reconnected)).toMatchObject({ success: true });
+      const afterReconnect = await send(member, 'get', group, undefined, 200);
+      expect(afterReconnect.tasks[0].title).toBe('Thay đổi khi offline');
+      await send(owner, 'put', group + '/tasks/' + task.id, { ...form, title: 'Sau reconnect' }, 200);
+      await observed(8);
+
+      await send(owner, 'delete', group + '/members/' + member.user.id, undefined, 200);
+      await send(owner, 'put', group + '/tasks/' + task.id, { ...form, assigneeId: null, title: 'Riêng tư' }, 200);
+      expect(io.sockets.adapter.rooms.get('space:' + spaceId)).toBeUndefined();
+      expect(await join(reconnected)).toMatchObject({ success: false, error: { code: 'GROUP_NOT_FOUND' } });
+      expect(changes).toHaveLength(8);
+      expect(outsiderChanges).toEqual([]);
+    } finally {
+      container.collaboration.publishChange = null;
+      for (const socket of clients) socket.disconnect();
+      await io.close();
+    }
+  }, 30_000);
 });
