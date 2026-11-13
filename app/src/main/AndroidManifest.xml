@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -48,6 +48,8 @@
         <activity android:name=".CustomStatusActivity" android:exported="false" />
         <activity android:name=".UserProfileActivity" android:exported="false" />
         <activity android:name=".BlockedUsersActivity" android:exported="false" />
+        <activity android:name=".ConversationListActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".ZoloFirebaseMessagingService"
             android:exported="false">
@@ -58,3 +60,4 @@
     </application>
 
 </manifest>
+

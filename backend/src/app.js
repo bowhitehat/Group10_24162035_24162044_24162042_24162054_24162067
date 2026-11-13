@@ -9,6 +9,7 @@ import { createFriendRouter } from './routes/friend-routes.js';
 import { createCollaborationRouter } from './routes/collaboration-routes.js';
 import { createSpaceRouter } from './routes/space-routes.js';
 import { createNotificationRouter } from './routes/notification-routes.js';
+import { createChatRouter } from './routes/chat-routes.js';
 import { requireAuth as createRequireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 
@@ -25,7 +26,7 @@ function corsOptions(origins) {
 
 export function createApp(container) {
   const app = express();
-  const { config, repository, authService, userService, friendService, spaceService } = container;
+  const { config, repository, authService, userService, friendService, spaceService, chatService } = container;
   const requireAuth = createRequireAuth({ config, repository });
 
   app.disable('x-powered-by');
@@ -72,6 +73,10 @@ export function createApp(container) {
   app.use('/api/v1/notifications', createNotificationRouter({
     notificationService: container.notificationService, requireAuth,
   }));
+
+  if (chatService) {
+    app.use('/api/v1', createChatRouter({ chatService, requireAuth }));
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);
