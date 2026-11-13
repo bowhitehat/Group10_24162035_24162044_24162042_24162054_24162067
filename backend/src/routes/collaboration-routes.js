@@ -30,6 +30,10 @@ const taskInput = z.object({
 });
 const taskStatus = z.enum(['TODO', 'IN_PROGRESS', 'DONE', 'CANCELED'],
   { error: 'Trạng thái công việc không hợp lệ' });
+const messageTaskInput = taskInput.extend({
+  messageId: id,
+  requestId: z.uuid({ error: 'Mã yêu cầu phải là UUID' }).transform((value) => value.toLowerCase()),
+});
 
 export function createCollaborationRouter({ collaboration, requireAuth }) {
   const router = Router();
@@ -70,6 +74,10 @@ export function createCollaborationRouter({ collaboration, requireAuth }) {
     collaboration.closePoll(p.groupId, user, p.pollId));
   route('post', '/:groupId/tasks', taskInput.extend({ requestId }), (user, p, body) =>
     collaboration.createTask(p.groupId, user, body), 201);
+  route('get', '/:groupId/source-messages/:messageId', null, (user, p) =>
+    collaboration.getSourceMessage(p.groupId, user, p.messageId));
+  route('post', '/:groupId/tasks/from-message', messageTaskInput, (user, p, body) =>
+    collaboration.createTaskFromMessage(p.groupId, user, body), 201);
   route('put', '/:groupId/tasks/:taskId', taskInput, (user, p, body) =>
     collaboration.editTask(p.groupId, user, p.taskId, body));
   route('patch', '/:groupId/tasks/:taskId/status', z.object({ status: taskStatus }), (user, p, body) =>

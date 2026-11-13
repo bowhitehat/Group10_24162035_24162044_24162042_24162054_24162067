@@ -195,12 +195,15 @@ export class CollaborationRepository {
           id: row.optionId, label: row.label, votes: Number(row.votes), selected: Boolean(Number(row.selected)),
         });
       }
+      const sourceId = this.unispaceEnabled ? ', src.message_id AS sourceMessageId' : '';
+      const sourceJoin = this.unispaceEnabled ? 'LEFT JOIN task_message_sources src ON src.task_id = t.id' : '';
       const [tasks] = await db.execute(
         `SELECT t.id, t.title, t.description, t.status, t.creator_id AS creatorId,
                 DATE_FORMAT(t.due_at, '%Y-%m-%d') AS dueDate, a.user_id AS assigneeId,
-                u.display_name AS assigneeName
+                u.display_name AS assigneeName ${sourceId}
          FROM tasks t LEFT JOIN task_assignees a ON a.task_id = t.id
          LEFT JOIN users u ON u.id = a.user_id
+         ${sourceJoin}
          WHERE t.space_id = ? AND t.channel_id IS NULL ORDER BY t.id DESC`, [id],
       );
       return {
@@ -362,6 +365,52 @@ export class CollaborationRepository {
     await this.assignTask(db, insertId, userId, task.assigneeId);
     changed('task_created', insertId);
     return { id: insertId };
+  }
+
+  requireSmartAction() {
+    assert(this.unispaceEnabled, 503, 'UNISPACE_INTEGRATION_DISABLED', 'Smart Action cần UniSpace đã bật Cộng tác');
+  }
+
+  async findSourceMessage(db, spaceId, userId, messageId) {
+    const [[message]] = await db.execute(
+      `SELECT m.id, m.content, m.conversation_id AS conversationId, ch.name AS channelName
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id AND c.type = 'GROUP' AND c.deleted_at IS NULL
+       JOIN channels ch ON ch.conversation_id = c.id AND ch.space_id = ?
+         AND ch.is_private = FALSE AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
+       JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ? AND cm.left_at IS NULL
+       WHERE m.id = ? AND m.type = 'TEXT' AND m.deleted_at IS NULL AND m.content IS NOT NULL
+       FOR SHARE`, [spaceId, userId, messageId],
+    );
+    assert(message && message.content.trim(), 404, 'SOURCE_MESSAGE_NOT_FOUND', 'Không tìm thấy tin nhắn văn bản trong kênh bạn có thể đọc');
+    return message;
+  }
+
+  async getSourceMessage(id, userId, messageId) {
+    this.requireSmartAction();
+    return this.inGroup(id, userId, (db) => this.findSourceMessage(db, id, userId, messageId));
+  }
+
+  async createTaskFromMessage(id, userId, { messageId, requestId, ...task }) {
+    this.requireSmartAction();
+    return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
+      await this.findSourceMessage(db, id, userId, messageId);
+      const [[existing]] = await db.execute(
+        `SELECT task_id AS taskId, message_id AS messageId FROM task_message_sources
+         WHERE space_id = ? AND creator_id = ? AND request_id = ?`, [id, userId, requestId],
+      );
+      if (existing) {
+        assert(existing.messageId === messageId, 409, 'REQUEST_ID_CONFLICT', 'Mã yêu cầu đã dùng cho tin nhắn khác');
+        return { id: existing.taskId, sourceMessageId: messageId };
+      }
+      const created = await this.insertTask(db, group, userId, task, changed);
+      await db.execute(
+        `INSERT INTO task_message_sources (task_id, message_id, space_id, creator_id, request_id)
+         VALUES (?, ?, ?, ?, ?)`, [created.id, messageId, id, userId, requestId],
+      );
+      return { ...created, sourceMessageId: messageId };
+    });
   }
 
   async editTask(id, userId, taskId, task) {

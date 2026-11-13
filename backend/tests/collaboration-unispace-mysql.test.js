@@ -24,6 +24,7 @@ let legacyApi;
 let guardedApi;
 let detailOnlyApi;
 let compatibleApi;
+let compatibleCollaboration;
 let owner;
 let member;
 let custom;
@@ -95,7 +96,12 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     admin = await mysql.createConnection(config);
     const source = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
     if (!source.includes('USE `zolo`;')) throw new Error('Unexpected schema name in fixture SQL');
-    for (const sql of splitSqlStatements(source.replaceAll('`zolo`', '`' + schema + '`'))) await admin.query(sql);
+    const statements = splitSqlStatements(source.replaceAll('`zolo`', '`' + schema + '`'));
+    const migration = statements.find((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS `task_message_sources`'));
+    expect(migration).toBeTypeOf('string');
+    for (const sql of statements) {
+      if (sql !== migration) await admin.query(sql);
+    }
     pool = createPool({ ...config, name: schema, connectionLimit: 6 });
     expect(await migrateCollaborationRoles(pool)).toEqual({ groups: 0 });
     const repository = new MySqlRepository(pool);
@@ -117,6 +123,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     compatible.collaboration = new CollaborationRepository(pool, {
       unispaceEnabled: true, spaceRepository: (db) => new CompatibleSpaceRepository(db),
     });
+    compatibleCollaboration = compatible.collaboration;
     compatibleApi = request(createApp(compatible));
     await seedDemo(repository);
     await repository.createUser({
@@ -130,6 +137,14 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     [owner, member, custom, outsider] = await Promise.all([
       session('minh.nguyen'), session('bao.tran'), session('ha.linh'), session('tv4.outsider'),
     ]);
+    const legacySpace = await send(legacyApi, owner, 'post', groups, 201, { name: 'Công việc trước migration' });
+    const path = groups + '/' + legacySpace.id;
+    await send(legacyApi, owner, 'post', path + '/tasks', 201, {
+      title: 'Task cũ', description: null, assigneeId: owner.user.id, dueDate: null,
+    });
+    const before = await send(legacyApi, owner, 'get', path, 200);
+    await pool.query(migration);
+    expect(await send(legacyApi, owner, 'get', path, 200)).toEqual(before);
   }, 30_000);
 
   afterAll(async () => {
@@ -274,4 +289,78 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     expect(await roleRows()).toEqual(roles);
     expect(await send(compatibleApi, member, 'get', path, 200)).toEqual(before);
   }, 20_000);
+
+  it('creates one linked task from a readable message and rejects cross-space or unauthorized requests', async () => {
+    const api = compatibleApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Smart Action' });
+    const spacePath = '/spaces/' + space.id;
+    const path = groups + '/' + space.id;
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'bao.tran' });
+    const { channels: [channel], roles } = await send(api, owner, 'get', spacePath, 200);
+    await send(api, owner, 'post', path + '/enable', 200);
+    const conversation = '/conversations/' + channel.conversationId + '/messages';
+    const { id: messageId } = await send(api, owner, 'post', conversation, 201, {
+      content: 'Hoàn thành báo cáo trước thứ Sáu.',
+    });
+    const { id: deletedId } = await send(api, owner, 'post', conversation, 201, { content: 'Đã xóa' });
+    const { id: imageId } = await send(api, owner, 'post', conversation, 201, { content: 'Ảnh', type: 'IMAGE' });
+    await pool.execute('UPDATE messages SET deleted_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [deletedId]);
+    const other = await send(api, owner, 'post', '/spaces', 201, { name: 'Smart Action khác' });
+    const { channels: [otherChannel] } = await send(api, owner, 'get', '/spaces/' + other.id, 200);
+    const { id: otherId } = await send(api, owner, 'post', '/conversations/' + otherChannel.conversationId + '/messages',
+      201, { content: 'Tin nhắn ở nhóm khác' });
+    const form = {
+      messageId, requestId: randomUUID(), title: 'Báo cáo', description: 'Xem yêu cầu',
+      assigneeId: member.user.id, dueDate: null,
+    };
+    const action = path + '/tasks/from-message';
+    const source = path + '/source-messages/' + messageId;
+    expect(await send(api, owner, 'get', source, 200)).toMatchObject({ id: messageId, conversationId: channel.conversationId });
+    await send(api, outsider, 'get', source, 404);
+    await send(api, member, 'post', action, 403, form);
+    await send(api, owner, 'post', action, 404, { ...form, messageId: deletedId });
+    await send(api, owner, 'post', action, 404, { ...form, messageId: imageId });
+    await send(api, owner, 'post', action, 404, { ...form, messageId: otherId });
+    await send(api, owner, 'post', action, 422, { ...form, assigneeId: outsider.user.id });
+    await pool.execute('UPDATE conversation_members SET left_at = CURRENT_TIMESTAMP(3) WHERE conversation_id = ? AND user_id = ?',
+      [channel.conversationId, owner.user.id]);
+    await send(api, owner, 'get', source, 404);
+    await send(api, owner, 'post', action, 404, form);
+    await pool.execute('UPDATE conversation_members SET left_at = NULL WHERE conversation_id = ? AND user_id = ?',
+      [channel.conversationId, owner.user.id]);
+    const [created, retry] = await Promise.all([
+      send(api, owner, 'post', action, 201, form),
+      send(api, owner, 'post', action, 201, form),
+    ]);
+    expect(retry).toEqual(created);
+    expect(created.sourceMessageId).toBe(messageId);
+    const adminRole = roles.find((role) => role.name === 'Admin');
+    await send(api, owner, 'patch', spacePath + '/members/' + member.user.id, 200, { roleId: adminRole.id });
+    const second = await send(api, member, 'post', action, 201, { ...form, requestId: randomUUID() });
+    expect(second.id).not.toBe(created.id);
+    const detail = await send(api, owner, 'get', path, 200);
+    expect(detail.tasks.map((task) => task.sourceMessageId)).toEqual([messageId, messageId]);
+
+    const schemaSql = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
+    const [migration] = splitSqlStatements(schemaSql).filter((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS `task_message_sources`'));
+    expect(migration).toBeTypeOf('string');
+    await pool.query(migration);
+    expect((await send(api, owner, 'get', path, 200)).tasks).toEqual(detail.tasks);
+
+    // This assertion is enabled when the independent realtime branch is present.
+    if (typeof compatibleCollaboration.withRealtimeAccess === 'function') {
+      const changes = [];
+      compatibleCollaboration.publishChange = (event) => changes.push(event);
+      try {
+        const request = { ...form, requestId: randomUUID() };
+        const result = await send(api, owner, 'post', action, 201, request);
+        expect(await send(api, owner, 'post', action, 201, request)).toEqual(result);
+        expect(changes).toEqual([expect.objectContaining({
+          type: 'task_created', spaceId: space.id, resourceId: result.id,
+        })]);
+      } finally {
+        compatibleCollaboration.publishChange = null;
+      }
+    }
+  }, 30_000);
 });
