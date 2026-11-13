@@ -45,6 +45,7 @@ import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
 
 public class CollaborationActivity extends AppCompatActivity {
     private static final String EXTRA_SPACE_ID = "zolo.collaboration.space_id";
+    private static final String EXTRA_MESSAGE_ID = "zolo.collaboration.message_id";
     private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
     private static final String[] TASK_LABELS = {"Cần làm", "Đang làm", "Hoàn thành", "Đã hủy"};
     private static final ZoneId TASK_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -52,6 +53,7 @@ public class CollaborationActivity extends AppCompatActivity {
     private ActivityCollaborationBinding binding;
     private CollaborationViewModel model;
     private long shownGroupId;
+    private AlertDialog sourceTaskDialog;
     private Runnable pendingLocalRequest;
     private final ActivityResultLauncher<String> localNetworkPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -68,6 +70,10 @@ public class CollaborationActivity extends AppCompatActivity {
         return new Intent(context, CollaborationActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
     }
 
+    public static Intent forMessage(Context context, long spaceId, long messageId) {
+        return forSpace(context, spaceId).putExtra(EXTRA_MESSAGE_ID, messageId);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -76,7 +82,11 @@ public class CollaborationActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
         model.connect(getString(R.string.zolo_api_url), deviceId());
-        if (savedInstanceState == null) model.requestSpace(getIntent().getLongExtra(EXTRA_SPACE_ID, 0));
+        if (savedInstanceState == null) {
+            long spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
+            model.requestSpace(spaceId);
+            model.requestMessage(spaceId, getIntent().getLongExtra(EXTRA_MESSAGE_ID, 0));
+        }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -106,6 +116,16 @@ public class CollaborationActivity extends AppCompatActivity {
             model.friendsToAdd.setValue(null);
             showFriendPicker(friends);
         });
+        model.sourceToView.observe(this, source -> {
+            if (source == null) return;
+            model.sourceToView.setValue(null);
+            new MaterialAlertDialogBuilder(this).setTitle("Tin nhắn gốc")
+                    .setMessage(source.optString("content"))
+                    .setPositiveButton("Mở hội thoại", (dialog, which) ->
+                            startActivity(ChatActivity.newIntent(this, source.optLong("conversationId"),
+                                    source.optString("channelName"))))
+                    .setNegativeButton("Đóng", null).show();
+        });
     }
 
     private String deviceId() {
@@ -118,6 +138,7 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void render() {
+        if (model.taskSource == null && sourceTaskDialog != null) sourceTaskDialog.dismiss();
         LinearLayout content = binding.collaborationContent;
         content.removeAllViews();
         binding.collaborationToolbar.setTitle(model.group == null
@@ -238,6 +259,7 @@ public class CollaborationActivity extends AppCompatActivity {
         JSONArray tasks = group.optJSONArray("tasks");
         if (tasks.length() == 0) label(content, "Chưa có công việc.", 16);
         for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
+        if (model.taskSource != null && sourceTaskDialog == null) editTask(null, model.taskSource);
     }
 
     private void renderPoll(LinearLayout content, JSONObject poll) {
@@ -286,6 +308,8 @@ public class CollaborationActivity extends AppCompatActivity {
             });
         }
         if (task.optBoolean("canEdit")) button(content, "Sửa công việc", () -> editTask(task));
+        long sourceId = task.optLong("sourceMessageId");
+        if (sourceId > 0) button(content, "Xem tin nhắn gốc", () -> model.viewSourceMessage(sourceId));
     }
 
     private void groupName(JSONObject group) {
@@ -355,9 +379,17 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void editTask(JSONObject task) {
+        editTask(task, null);
+    }
+
+    private void editTask(JSONObject task, JSONObject source) {
         LinearLayout form = panel();
-        EditText title = field(form, "Tên công việc", text(task, "title"), InputType.TYPE_CLASS_TEXT);
-        EditText description = field(form, "Mô tả (tùy chọn)", text(task, "description"),
+        String sourceText = text(source, "content").trim();
+        if (source != null) label(form, "Tin nhắn gốc · " + source.optString("channelName"), 16);
+        String titleText = source == null ? text(task, "title") : truncate(sourceText.replaceAll("\\s+", " "), 200);
+        String descriptionText = source == null ? text(task, "description") : truncate(sourceText, 4000);
+        EditText title = field(form, "Tên công việc", titleText, InputType.TYPE_CLASS_TEXT);
+        EditText description = field(form, "Mô tả (tùy chọn)", descriptionText,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         String savedDueDate = text(task, "dueDate");
         LocalDate[] dueDate = {savedDueDate.isEmpty() ? null : LocalDate.parse(savedDueDate)};
@@ -387,11 +419,11 @@ public class CollaborationActivity extends AppCompatActivity {
                     dialog.dismiss();
                 }).setNegativeButton("Hủy", null).show());
         String method = task == null ? "POST" : "PUT";
-        String path = task == null ? "/tasks" : "/tasks/" + task.optLong("id");
-        pollTaskForm(task == null ? "Tạo công việc" : "Sửa công việc", form, method, path, () -> {
+        String path = source != null ? "/tasks/from-message" : task == null ? "/tasks" : "/tasks/" + task.optLong("id");
+        AlertDialog dialog = pollTaskForm(task == null ? "Tạo công việc" : "Sửa công việc", form, method, path, () -> {
             if (!validText(title, 200)) return null;
-            String descriptionText = value(description);
-            if (descriptionText.length() > 4000) {
+            String enteredDescription = value(description);
+            if (enteredDescription.length() > 4000) {
                 description.setError("Mô tả tối đa 4000 ký tự");
                 return null;
             }
@@ -401,9 +433,35 @@ public class CollaborationActivity extends AppCompatActivity {
                 return null;
             }
             Long assigneeId = selected[0] == 0 ? null : members.optJSONObject(selected[0] - 1).optLong("id");
-            return json("title", value(title), "description", emptyToNull(descriptionText),
+            if (source != null) return json("title", value(title), "description", emptyToNull(enteredDescription),
+                    "dueDate", date, "assigneeId", assigneeId, "messageId", source.optLong("id"),
+                    "requestId", model.taskRequestId);
+            return json("title", value(title), "description", emptyToNull(enteredDescription),
                     "dueDate", date, "assigneeId", assigneeId);
         });
+        if (source != null) {
+            sourceTaskDialog = dialog;
+            dialog.setOnDismissListener(ignored -> {
+                sourceTaskDialog = null;
+                if (!isChangingConfigurations()) model.clearTaskSource();
+            });
+        }
+    }
+
+    private static String truncate(String text, int limit) {
+        if (text.length() <= limit) return text;
+        int end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
+        return text.substring(0, end);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (sourceTaskDialog != null) {
+            sourceTaskDialog.setOnDismissListener(null);
+            sourceTaskDialog.dismiss();
+            sourceTaskDialog = null;
+        }
+        super.onDestroy();
     }
 
     private static int memberIndex(JSONArray members, long id) {
@@ -431,7 +489,7 @@ public class CollaborationActivity extends AppCompatActivity {
         });
     }
 
-    private void pollTaskForm(String title, LinearLayout content, String method, String path,
+    private AlertDialog pollTaskForm(String title, LinearLayout content, String method, String path,
                               Supplier<JSONObject> payload) {
         AlertDialog dialog = openForm(title, content);
         View save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -455,6 +513,7 @@ public class CollaborationActivity extends AppCompatActivity {
                 notifyUser(error);
             });
         });
+        return dialog;
     }
 
     private AlertDialog openForm(String title, LinearLayout content) {

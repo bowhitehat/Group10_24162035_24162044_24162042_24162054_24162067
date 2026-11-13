@@ -11,14 +11,17 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class CollaborationViewModel extends ViewModel {
     private static final String GROUPS = "/collaboration/groups";
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor;
+    private final Executor main;
     final MutableLiveData<Boolean> busy = new MutableLiveData<>(false);
     final MutableLiveData<Integer> screen = new MutableLiveData<>(0);
     final MutableLiveData<String> message = new MutableLiveData<>();
@@ -27,6 +30,11 @@ public final class CollaborationViewModel extends ViewModel {
     private CollaborationApi.AuthenticatedTransport transport;
     private volatile boolean cleared;
     private long requestedSpaceId;
+    private long messageSpaceId;
+    private long requestedMessageId;
+    final MutableLiveData<JSONObject> sourceToView = new MutableLiveData<>();
+    JSONObject taskSource;
+    String taskRequestId;
     boolean signedIn;
     boolean unispaceEnabled;
     String groupsError;
@@ -34,11 +42,20 @@ public final class CollaborationViewModel extends ViewModel {
     JSONArray groups = new JSONArray();
     JSONObject group;
 
+    public CollaborationViewModel() {
+        this(Executors.newSingleThreadExecutor(), new Handler(Looper.getMainLooper())::post);
+    }
+
+    CollaborationViewModel(ExecutorService executor, Executor main) {
+        this.executor = executor;
+        this.main = main;
+    }
+
     void connect(String url, String deviceUid) {
         if (api != null) return;
         try {
             api = new CollaborationApi(url, deviceUid);
-            transport = api::authenticated;
+            if (transport == null) setAuthenticatedTransport(api::authenticated);
         } catch (Exception error) {
             throw new IllegalStateException("Không thể thiết lập kết nối Cộng tác", error);
         }
@@ -95,6 +112,7 @@ public final class CollaborationViewModel extends ViewModel {
         groupsError = null;
         groups = new JSONArray();
         group = null;
+        clearTaskSource();
     }
 
     void loadGroups() {
@@ -131,6 +149,16 @@ public final class CollaborationViewModel extends ViewModel {
 
     void requestSpace(long spaceId) {
         if (spaceId > 0) requestedSpaceId = spaceId;
+    }
+
+    void requestMessage(long spaceId, long messageId) {
+        if (spaceId <= 0 || messageId <= 0) return;
+        messageSpaceId = spaceId;
+        requestedMessageId = messageId;
+    }
+
+    void setAuthenticatedTransport(CollaborationApi.AuthenticatedTransport transport) {
+        this.transport = Objects.requireNonNull(transport);
     }
 
     private void openRequestedSpace() {
@@ -192,8 +220,9 @@ public final class CollaborationViewModel extends ViewModel {
         }
         long id = group.optLong("id");
         run(() -> {
-            api.authenticated(method, GROUPS + "/" + id + suffix, body);
+            transport.send(method, GROUPS + "/" + id + suffix, body);
             return () -> {
+                if ("/tasks/from-message".equals(suffix)) clearTaskSource();
                 onSaved.run();
                 openGroup(id);
             };
@@ -202,11 +231,47 @@ public final class CollaborationViewModel extends ViewModel {
 
     private Runnable groupScreen(long id) throws Exception {
         JSONObject result = (JSONObject) transport.send("GET", GROUPS + "/" + id, null);
-        return () -> group = result;
+        return () -> {
+            group = result;
+            if (id == messageSpaceId && requestedMessageId > 0) {
+                long messageId = requestedMessageId;
+                requestedMessageId = 0;
+                if (result.optBoolean("canCreateTask")) loadTaskSource(id, messageId);
+                else message.setValue("Chỉ Owner hoặc Admin được tạo công việc từ tin nhắn.");
+            }
+        };
+    }
+
+    private JSONObject sourceMessage(long spaceId, long messageId) throws IOException, JSONException {
+        return (JSONObject) transport.send("GET", GROUPS + "/" + spaceId + "/source-messages/" + messageId, null);
+    }
+
+    private void loadTaskSource(long spaceId, long messageId) {
+        run(() -> {
+            JSONObject source = sourceMessage(spaceId, messageId);
+            return () -> {
+                taskSource = source;
+                taskRequestId = UUID.randomUUID().toString();
+            };
+        }, true);
+    }
+
+    void viewSourceMessage(long messageId) {
+        long spaceId = group.optLong("id");
+        run(() -> {
+            JSONObject source = sourceMessage(spaceId, messageId);
+            return () -> sourceToView.setValue(source);
+        }, true);
+    }
+
+    void clearTaskSource() {
+        taskSource = null;
+        taskRequestId = null;
     }
 
     void backToGroups() {
         if (Boolean.TRUE.equals(busy.getValue())) return;
+        clearTaskSource();
         group = null;
         redraw();
         loadGroups();
@@ -254,7 +319,7 @@ public final class CollaborationViewModel extends ViewModel {
     }
 
     private void publish(Runnable update) {
-        main.post(() -> {
+        main.execute(() -> {
             if (cleared) return;
             busy.setValue(false);
             update.run();
