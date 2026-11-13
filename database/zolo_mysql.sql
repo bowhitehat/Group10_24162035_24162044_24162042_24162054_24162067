@@ -570,6 +570,20 @@ CREATE TABLE IF NOT EXISTS `tasks` (
         CHECK (`space_id` IS NOT NULL OR `channel_id` IS NOT NULL)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS `task_message_sources` (
+    `task_id` BIGINT UNSIGNED NOT NULL,
+    `message_id` BIGINT UNSIGNED NULL,
+    `space_id` BIGINT UNSIGNED NOT NULL,
+    `creator_id` BIGINT UNSIGNED NOT NULL,
+    `request_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (`task_id`),
+    UNIQUE KEY `uq_task_message_request` (`space_id`, `creator_id`, `request_id`),
+    CONSTRAINT `fk_task_message_source_task`
+        FOREIGN KEY (`task_id`) REFERENCES `tasks` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_task_message_source_message`
+        FOREIGN KEY (`message_id`) REFERENCES `messages` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `task_assignees` (
     `task_id` BIGINT UNSIGNED NOT NULL,
     `user_id` BIGINT UNSIGNED NOT NULL,
