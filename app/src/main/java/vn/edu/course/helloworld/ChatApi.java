@@ -1,0 +1,194 @@
+package vn.edu.course.helloworld;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+final class ChatApi {
+    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
+    private final OkHttpClient http = new OkHttpClient();
+    private final String baseUrl;
+    private final ZoloApi zoloApi;
+
+    ChatApi(String baseUrl, ZoloApi zoloApi) {
+        this.baseUrl = baseUrl.replaceAll("/+$", "");
+        this.zoloApi = zoloApi;
+    }
+
+    List<ConversationDto> listConversations() throws IOException, JSONException {
+        JSONObject resp = get("/conversations");
+        JSONArray arr = resp.getJSONArray("data");
+        List<ConversationDto> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) list.add(ConversationDto.from(arr.getJSONObject(i)));
+        return list;
+    }
+
+    ConversationDto getOrCreateDirect(long targetUserId) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("targetUserId", targetUserId);
+        JSONObject resp = post("/conversations/direct", body);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    List<MessageDto> getMessages(long convId, Long before, int limit) throws IOException, JSONException {
+        String path = "/conversations/" + convId + "/messages?limit=" + limit
+                + (before != null ? "&before=" + before : "");
+        JSONObject resp = get(path);
+        JSONArray arr = resp.getJSONArray("data");
+        List<MessageDto> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) list.add(MessageDto.from(arr.getJSONObject(i)));
+        return list;
+    }
+
+    MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo)
+            throws IOException, JSONException {
+        JSONObject body = new JSONObject()
+                .put("content", content)
+                .put("clientMessageId", clientMessageId);
+        if (replyTo != null) body.put("replyToMessageId", replyTo);
+        JSONObject resp = post("/conversations/" + convId + "/messages", body);
+        return MessageDto.from(resp.getJSONObject("data"));
+    }
+
+    void markRead(long convId, long lastReadMessageId) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("lastReadMessageId", lastReadMessageId);
+        patch("/conversations/" + convId + "/read", body);
+    }
+
+    private JSONObject get(String path) throws IOException, JSONException {
+        Request request = new Request.Builder()
+                .url(baseUrl + path)
+                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .build();
+        try (Response response = http.newCall(request).execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!json.optBoolean("success")) {
+                throw new IOException(json.optJSONObject("error") != null
+                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
+                        : "Lỗi " + response.code());
+            }
+            return json;
+        }
+    }
+
+    private JSONObject post(String path, JSONObject body) throws IOException, JSONException {
+        Request request = new Request.Builder()
+                .url(baseUrl + path)
+                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .post(RequestBody.create(body.toString(), JSON))
+                .build();
+        try (Response response = http.newCall(request).execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!json.optBoolean("success")) {
+                throw new IOException(json.optJSONObject("error") != null
+                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
+                        : "Lỗi " + response.code());
+            }
+            return json;
+        }
+    }
+
+    private void patch(String path, JSONObject body) throws IOException, JSONException {
+        Request request = new Request.Builder()
+                .url(baseUrl + path)
+                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .patch(RequestBody.create(body.toString(), JSON))
+                .build();
+        try (Response response = http.newCall(request).execute()) {
+            // ignore response body for mark-read
+        }
+    }
+
+    // --- DTOs ---
+
+    static final class ConversationDto {
+        long id;
+        String type;         // "DIRECT" | "GROUP"
+        String name;
+        String lastMessageAt;
+        int unreadCount;
+        MessageDto lastMessage;
+        List<MemberDto> otherMembers = new ArrayList<>();
+
+        static ConversationDto from(JSONObject j) throws JSONException {
+            ConversationDto d = new ConversationDto();
+            d.id = j.getLong("id");
+            d.type = j.optString("type", "DIRECT");
+            d.name = j.optString("name", null);
+            d.lastMessageAt = j.optString("lastMessageAt", null);
+            d.unreadCount = j.optInt("unreadCount", 0);
+            if (!j.isNull("lastMessage")) d.lastMessage = MessageDto.from(j.getJSONObject("lastMessage"));
+            JSONArray members = j.optJSONArray("otherMembers");
+            if (members != null) {
+                for (int i = 0; i < members.length(); i++) d.otherMembers.add(MemberDto.from(members.getJSONObject(i)));
+            }
+            return d;
+        }
+
+        String displayName() {
+            if (name != null && !name.isEmpty()) return name;
+            if (!otherMembers.isEmpty()) return otherMembers.get(0).displayName;
+            return "Hội thoại " + id;
+        }
+
+        String avatarUrl() {
+            if (!otherMembers.isEmpty()) return otherMembers.get(0).avatarUrl;
+            return null;
+        }
+    }
+
+    static final class MemberDto {
+        long id;
+        String displayName;
+        String avatarUrl;
+        String username;
+
+        static MemberDto from(JSONObject j) throws JSONException {
+            MemberDto m = new MemberDto();
+            m.id = j.getLong("id");
+            m.displayName = j.optString("displayName", null);
+            m.avatarUrl = j.optString("avatarUrl", null);
+            m.username = j.optString("username", null);
+            return m;
+        }
+    }
+
+    static final class MessageDto {
+        long id;
+        long conversationId;
+        long senderId;
+        String senderName;
+        String senderAvatar;
+        String content;
+        boolean deleted;
+        String clientMessageId;
+        Long replyToMessageId;
+        String createdAt;
+
+        static MessageDto from(JSONObject j) throws JSONException {
+            MessageDto m = new MessageDto();
+            m.id = j.optLong("id", 0);
+            m.conversationId = j.optLong("conversationId", 0);
+            m.senderId = j.optLong("senderId", 0);
+            m.senderName = j.optString("senderName", "");
+            m.senderAvatar = j.optString("senderAvatar", null);
+            m.content = j.isNull("content") ? null : j.optString("content", null);
+            m.deleted = j.optBoolean("deleted", false);
+            m.clientMessageId = j.optString("clientMessageId", null);
+            m.replyToMessageId = j.isNull("replyToMessageId") ? null : j.optLong("replyToMessageId", 0);
+            m.createdAt = j.optString("createdAt", null);
+            return m;
+        }
+    }
+}

@@ -75,6 +75,8 @@ public class HomeActivity extends AppCompatActivity {
 
         binding.openUniSpaceButton.setOnClickListener(view ->
                 startActivity(new Intent(this, UniSpaceActivity.class)));
+        binding.openChatListButton.setOnClickListener(view ->
+                startActivity(ConversationListActivity.newIntent(this)));
         binding.headerQrButton.setOnClickListener(view -> openAddFriend(false));
         binding.quickQrButton.setOnClickListener(view -> openAddFriend(false));
         binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
@@ -143,8 +145,21 @@ public class HomeActivity extends AppCompatActivity {
     private void setupContactLists() {
         friendAdapter = new FriendAdapter(new FriendAdapter.Listener() {
             @Override public void onMessage(ZoloApi.UserDto friend) {
-                Toast.makeText(HomeActivity.this,
-                        "TV2 sẽ mở tin nhắn với " + displayName(friend), Toast.LENGTH_SHORT).show();
+                ZoloApi.IO.execute(() -> {
+                    try {
+                        ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), api);
+                        ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(friend.id);
+                        runOnUiThread(() -> {
+                            if (!isUsable()) return;
+                            startActivity(ChatActivity.newIntent(HomeActivity.this, conv.id, displayName(friend)));
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> {
+                            if (!isUsable()) return;
+                            Toast.makeText(HomeActivity.this, "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                        });
+                    }
+                });
             }
 
             @Override public void onProfile(ZoloApi.UserDto friend) {
