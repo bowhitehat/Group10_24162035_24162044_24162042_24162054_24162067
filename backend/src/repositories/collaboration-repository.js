@@ -317,15 +317,19 @@ export class CollaborationRepository {
   async createTask(id, userId, task) {
     return this.inGroup(id, userId, async (db, group) => {
       assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
-      validateTaskDueDate(task.dueDate);
-      await this.validateAssignee(db, group, task.assigneeId);
-      const [{ insertId }] = await db.execute(
-        'INSERT INTO tasks (space_id, creator_id, title, description, due_at) VALUES (?, ?, ?, ?, ?)',
-        [id, userId, task.title, task.description, task.dueDate],
-      );
-      await this.assignTask(db, insertId, userId, task.assigneeId);
-      return { id: insertId };
+      return this.insertTask(db, group, userId, task);
     });
+  }
+
+  async insertTask(db, group, userId, task) {
+    validateTaskDueDate(task.dueDate);
+    await this.validateAssignee(db, group, task.assigneeId);
+    const [{ insertId }] = await db.execute(
+      'INSERT INTO tasks (space_id, creator_id, title, description, due_at) VALUES (?, ?, ?, ?, ?)',
+      [group.id, userId, task.title, task.description, task.dueDate],
+    );
+    await this.assignTask(db, insertId, userId, task.assigneeId);
+    return { id: insertId };
   }
 
   async editTask(id, userId, taskId, task) {
