@@ -15,13 +15,14 @@ if (config.env === 'development' && config.db.mode === 'memory'
 const app = createApp(container);
 const server = createServer(app);
 
-if (container.chatService) {
+if (container.chatService || container.callService) {
   const io = new SocketIO(server, { cors: { origin: '*' } });
   setupChatSocket(io, container);
 }
 
 server.listen(config.port, config.host, () => {
   console.info(`Zolo API listening on http://${config.host}:${config.port}`);
+  console.info(`Web Client available on http://${config.host}:${config.port}/web`);
   console.info(`Database mode: ${config.db.mode}`);
 });
 
