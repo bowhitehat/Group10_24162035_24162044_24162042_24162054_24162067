@@ -346,7 +346,7 @@ final class ZoloApi {
             return envelope.data;
         }
         String code = "HTTP_" + response.code();
-        String message = "Backend tráº£ vá» lá»—i " + response.code();
+        String message = "Backend trả về lỗi " + response.code();
         if (envelope != null && envelope.error != null) {
             code = envelope.error.code;
             message = envelope.error.message;
@@ -374,7 +374,7 @@ final class ZoloApi {
 
     private void saveCredentials(String accessToken, String refreshToken) {
         if (accessToken == null || refreshToken == null) {
-            throw new IllegalStateException("Backend khÃ´ng tráº£ vá» phiÃªn Ä‘Äƒng nháº­p");
+            throw new IllegalStateException("Backend không trả về phiên đăng nhập");
         }
         sessionStore.save(accessToken, refreshToken);
         credentials = new SecureSessionStore.Credentials(accessToken, refreshToken);
