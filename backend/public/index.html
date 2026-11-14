@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zolo Web - Thành viên 5: Multimedia, Voice & WebRTC Call</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --bubble-me: #2563eb;
+      --bubble-other: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { background-color: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Header */
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .header-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.25rem; color: var(--primary); }
+    .header-logo span { font-size: 0.8rem; background: #dbeafe; color: var(--primary); padding: 2px 8px; border-radius: 999px; }
+    .user-profile { display: flex; align-items: center; gap: 12px; }
+    .avatar { width: 38px; height: 38px; border-radius: 50%; background: #94a3b8; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 0.95rem; }
+    .btn { cursor: pointer; border: none; border-radius: 8px; padding: 8px 16px; font-weight: 500; font-size: 0.875rem; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: #e2e8f0; color: #334155; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .btn-success { background: var(--success); color: white; }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-icon { padding: 8px; border-radius: 50%; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+
+    /* Layout */
+    .app-container { display: flex; flex: 1; overflow: hidden; }
+    .sidebar { width: 320px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+    .sidebar-section { padding: 14px; border-bottom: 1px solid var(--border); }
+    .sidebar-title { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+    .friend-list { list-style: none; overflow-y: auto; flex: 1; }
+    .friend-item { padding: 12px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; border-bottom: 1px solid #f8fafc; transition: background 0.15s; }
+    .friend-item:hover, .friend-item.active { background: #f1f5f9; }
+    .friend-info { flex: 1; min-width: 0; }
+    .friend-name { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .friend-sub { font-size: 0.8rem; color: var(--muted); }
+
+    /* Chat Area */
+    .main-chat { flex: 1; display: flex; flex-direction: column; background: #fafafa; position: relative; }
+    .chat-header {
+      background: var(--panel);
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .chat-header-actions { display: flex; gap: 8px; }
+    .message-container { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+    .message-bubble { max-width: 65%; padding: 10px 14px; border-radius: 14px; font-size: 0.925rem; line-height: 1.4; word-break: break-word; }
+    .message-me { align-self: flex-end; background: var(--bubble-me); color: white; border-bottom-right-radius: 2px; }
+    .message-other { align-self: flex-start; background: var(--bubble-other); color: var(--text); border-bottom-left-radius: 2px; }
+    .message-time { font-size: 0.7rem; opacity: 0.75; margin-top: 4px; text-align: right; }
+    .media-preview-img { max-width: 100%; max-height: 260px; border-radius: 8px; margin-top: 6px; cursor: pointer; object-fit: cover; }
+    .media-video-player { max-width: 100%; border-radius: 8px; margin-top: 6px; }
+    .voice-player { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.06); padding: 6px 12px; border-radius: 20px; margin-top: 6px; }
+
+    /* Input Footer */
+    .chat-footer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .input-row { display: flex; align-items: center; gap: 10px; }
+    .chat-input { flex: 1; border: 1px solid var(--border); padding: 10px 16px; border-radius: 24px; outline: none; font-size: 0.95rem; }
+    .chat-input:focus { border-color: var(--primary); }
+
+    /* Voice Recording Bar */
+    .voice-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: #fee2e2;
+      border: 1px solid #fca5a5;
+      padding: 8px 16px;
+      border-radius: 12px;
+      color: #991b1b;
+      font-size: 0.875rem;
+    }
+    .voice-bar.active { display: flex; }
+    .voice-rec-dot { width: 10px; height: 10px; background: #dc2626; border-radius: 50%; display: inline-block; animation: blink 1s infinite; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+    /* Call Modal */
+    .call-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.95);
+      z-index: 1000;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px;
+      color: white;
+    }
+    .call-overlay.active { display: flex; }
+    .call-header { text-align: center; margin-top: 20px; }
+    .call-title { font-size: 1.5rem; font-weight: 700; margin-bottom: 6px; }
+    .call-status { color: #94a3b8; font-size: 1rem; }
+    .call-avatar-large { width: 110px; height: 110px; border-radius: 50%; background: #3b82f6; font-size: 2.5rem; display: flex; align-items: center; justify-content: center; margin: 30px auto; border: 4px solid rgba(255,255,255,0.2); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+
+    .video-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      max-width: 900px;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+      margin: 20px 0;
+      display: none;
+    }
+    .video-viewport.active { display: block; }
+    #remoteVideo { width: 100%; height: 100%; object-fit: cover; }
+    #localVideo {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      width: 180px;
+      height: 120px;
+      border-radius: 8px;
+      border: 2px solid white;
+      object-fit: cover;
+      background: #334155;
+    }
+
+    .call-actions { display: flex; gap: 20px; margin-bottom: 30px; }
+    .call-btn { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; border: none; font-size: 1.25rem; transition: transform 0.15s; }
+    .call-btn:hover { transform: scale(1.1); }
+    .call-btn-accept { background: var(--success); color: white; }
+    .call-btn-decline { background: var(--danger); color: white; }
+    .call-btn-control { background: #334155; color: white; }
+    .call-btn-control.muted { background: var(--danger); }
+
+    /* Login Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-card { background: white; border-radius: 16px; padding: 24px; width: 400px; max-width: 90%; box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
+    .modal-card h2 { margin-bottom: 8px; }
+    .demo-users { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+    .demo-user-btn { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: #f8fafc; cursor: pointer; text-align: left; }
+    .demo-user-btn:hover { background: #e0f2fe; border-color: #38bdf8; }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="header-logo">
+      <span>ZOLO</span> Thành viên 5: Media & WebRTC Call
+    </div>
+    <div id="userHeader" class="user-profile">
+      <div id="currentUserAvatar" class="avatar">?</div>
+      <div>
+        <div id="currentUserName" style="font-weight: 600;">Chưa đăng nhập</div>
+        <div id="currentUserStatus" style="font-size: 0.75rem; color: var(--muted);">Offline</div>
+      </div>
+      <button id="switchUserBtn" class="btn btn-secondary" onclick="openLoginModal()">Đổi tài khoản</button>
+    </div>
+  </header>
+
+  <!-- Main App Layout -->
+  <div class="app-container">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Bạn bè & Cuộc hội thoại</div>
+        <input type="text" id="searchFriend" placeholder="Tìm bạn..." style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;">
+      </div>
+      <ul id="friendList" class="friend-list">
+        <!-- Friends injected by JS -->
+      </ul>
+      <div class="sidebar-section" style="border-top: 1px solid var(--border); margin-top: auto;">
+        <button class="btn btn-secondary" style="width: 100%;" onclick="openCallHistoryModal()">📋 Lịch sử cuộc gọi</button>
+      </div>
+    </div>
+
+    <!-- Main Chat & Call Area -->
+    <div class="main-chat">
+      <div id="chatHeader" class="chat-header">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div id="chatAvatar" class="avatar">?</div>
+          <div>
+            <div id="chatName" style="font-weight: 600;">Chọn bạn để bắt đầu</div>
+            <div id="chatSub" style="font-size: 0.8rem; color: var(--muted);">TV5: Voice message, Multimedia, WebRTC</div>
+          </div>
+        </div>
+        <div class="chat-header-actions" id="chatActions" style="display: none;">
+          <button class="btn btn-success" onclick="startCall('AUDIO')">📞 Gọi thoại</button>
+          <button class="btn btn-primary" onclick="startCall('VIDEO')">📹 Gọi Video</button>
+        </div>
+      </div>
+
+      <!-- Messages View -->
+      <div id="messageContainer" class="message-container">
+        <div style="text-align: center; color: var(--muted); margin-top: 50px;">
+          Hãy chọn một bạn bè bên danh sách để gửi ảnh, video, ghi âm giọng nói hoặc gọi video WebRTC!
+        </div>
+      </div>
+
+      <!-- Voice Recording Bar -->
+      <div id="voiceBar" class="voice-bar">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="voice-rec-dot"></span>
+          <span>Đang ghi âm tin nhắn thoại: <b id="recTimer">00:00</b></span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-secondary" onclick="cancelVoiceRecording()">Hủy</button>
+          <button class="btn btn-danger" onclick="stopAndSendVoice()">Dừng & Gửi</button>
+        </div>
+      </div>
+
+      <!-- Input Footer -->
+      <div id="chatFooter" class="chat-footer" style="display: none;">
+        <div class="input-row">
+          <!-- Hidden file input for multimedia -->
+          <input type="file" id="mediaFileInput" style="display: none;" onchange="handleFileSelected(event)">
+          <button class="btn btn-secondary btn-icon" title="Đính kèm Ảnh/Video/File" onclick="document.getElementById('mediaFileInput').click()">📎</button>
+          <button id="micBtn" class="btn btn-secondary btn-icon" title="Ghi âm giọng nói (Voice Message)" onclick="toggleVoiceRecording()">🎙️</button>
+          <input type="text" id="chatInput" class="chat-input" placeholder="Nhập tin nhắn..." onkeydown="if(event.key==='Enter') sendTextMessage()">
+          <button class="btn btn-primary" onclick="sendTextMessage()">Gửi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Modal -->
+  <div id="loginModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2>Chọn tài khoản Demo</h2>
+      <p style="color: var(--muted); font-size: 0.875rem;">Đăng nhập nhanh với mật khẩu mặc định <b>123456</b></p>
+      <div class="demo-users">
+        <button class="demo-user-btn" onclick="quickLogin('minh.nguyen@gmail.com')">
+          <div class="avatar" style="background:#2563eb;">MN</div>
+          <div>
+            <b>Minh Nguyễn</b>
+            <div style="font-size:0.75rem; color:var(--muted);">minh.nguyen@gmail.com</div>
+          </div>
+        </button>
+        <button class="demo-user-btn" onclick="quickLogin('bao.tran@gmail.com')">
+          <div class="avatar" style="background:#ec4899;">BT</div>
+          <div>
+            <b>Bảo Trân</b>
+            <div style="font-size:0.75rem; color:var(--muted);">bao.tran@gmail.com</div>
+          </div>
+        </button>
+        <button class="demo-user-btn" onclick="quickLogin('ha.linh@gmail.com')">
+          <div class="avatar" style="background:#8b5cf6;">HL</div>
+          <div>
+            <b>Hà Linh</b>
+            <div style="font-size:0.75rem; color:var(--muted);">ha.linh@gmail.com</div>
+          </div>
+        </button>
+      </div>
+      <div id="loginStatus" style="font-size:0.85rem; color:var(--primary); text-align:center;"></div>
+    </div>
+  </div>
+
+  <!-- Call History Modal -->
+  <div id="callHistoryModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card" style="width: 550px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h3>Lịch sử cuộc gọi (TV5)</h3>
+        <button class="btn btn-secondary btn-icon" onclick="document.getElementById('callHistoryModal').style.display='none'">✕</button>
+      </div>
+      <div id="callHistoryList" style="max-height: 380px; overflow-y: auto;">
+        <!-- Injected by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- WebRTC Call Screen Overlay -->
+  <div id="callOverlay" class="call-overlay">
+    <div class="call-header">
+      <div id="callPeerName" class="call-title">Cuộc gọi</div>
+      <div id="callStateText" class="call-status">Đang kết nối...</div>
+    </div>
+
+    <!-- Audio call avatar -->
+    <div id="callAvatarContainer">
+      <div id="callAvatar" class="call-avatar-large">👤</div>
+    </div>
+
+    <!-- Video viewport -->
+    <div id="videoViewport" class="video-viewport">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+
+    <!-- Call Control Buttons -->
+    <div class="call-actions">
+      <!-- Incoming Call Buttons -->
+      <div id="incomingActions" style="display: none; gap: 20px;">
+        <button class="call-btn call-btn-decline" title="Từ chối" onclick="declineCall()">✕</button>
+        <button class="call-btn call-btn-accept" title="Trả lời" onclick="acceptCall()">📞</button>
+      </div>
+
+      <!-- In-Call Controls -->
+      <div id="inCallActions" style="display: flex; gap: 16px;">
+        <button id="toggleMicBtn" class="call-btn call-btn-control" title="Tắt/Bật Mic" onclick="toggleMic()">🎤</button>
+        <button id="toggleCameraBtn" class="call-btn call-btn-control" title="Tắt/Bật Camera" onclick="toggleCamera()">📷</button>
+        <button class="call-btn call-btn-decline" title="Kết thúc cuộc gọi" onclick="endCall()">🔴</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // App State
+    let currentUser = null;
+    let accessToken = null;
+    let socket = null;
+    let activeFriend = null;
+    let activeConversation = null;
+
+    // WebRTC & Call State
+    let peerConnection = null;
+    let localStream = null;
+    let currentCall = null;
+    let callTimerInterval = null;
+    let callSeconds = 0;
+    let ringtoneAudio = null;
+
+    // Voice Recording State
+    let mediaRecorder = null;
+    let voiceChunks = [];
+    let recTimerInterval = null;
+    let recSeconds = 0;
+
+    const ICE_SERVERS = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // --- Authentication ---
+    function openLoginModal() {
+      document.getElementById('loginModal').style.display = 'flex';
+    }
+
+    async function quickLogin(account) {
+      const statusEl = document.getElementById('loginStatus');
+      statusEl.textContent = 'Đang đăng nhập...';
+      try {
+        const res = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            account,
+            password: '123456',
+            device: { deviceUid: 'web-' + Math.random().toString(36).substring(7), platform: 'WEB' }
+          })
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error?.message || 'Đăng nhập thất bại');
+
+        accessToken = data.data.accessToken;
+        currentUser = data.data.user;
+
+        document.getElementById('currentUserName').textContent = currentUser.displayName;
+        document.getElementById('currentUserAvatar').textContent = currentUser.displayName[0].toUpperCase();
+        document.getElementById('currentUserStatus').textContent = 'Online';
+        document.getElementById('loginModal').style.display = 'none';
+
+        initSocket();
+        loadFriends();
+      } catch (err) {
+        statusEl.textContent = 'Lỗi: ' + err.message;
+      }
+    }
+
+    // --- Socket.IO & Realtime Signaling ---
+    function initSocket() {
+      if (socket) socket.disconnect();
+      socket = io({
+        auth: { token: accessToken }
+      });
+
+      socket.on('connect', () => {
+        console.log('Socket connected:', socket.id);
+      });
+
+      socket.on('new_message', ({ message }) => {
+        if (activeConversation && message.conversationId === activeConversation.id) {
+          appendMessage(message);
+        }
+      });
+
+      // WebRTC Call Signaling Listeners
+      socket.on('call:incoming', handleIncomingCall);
+      socket.on('call:ringing', handleCallRinging);
+      socket.on('call:accepted', handleCallAccepted);
+      socket.on('call:declined', handleCallDeclined);
+      socket.on('call:signal', handleRemoteSignal);
+      socket.on('call:ended', handleCallEnded);
+      socket.on('call:error', (err) => alert(err.message));
+    }
+
+    // --- Friend List & Direct Conversation ---
+    async function loadFriends() {
+      try {
+        const res = await fetch('/api/v1/friends', {
+          headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const data = await res.json();
+        const listEl = document.getElementById('friendList');
+        listEl.innerHTML = '';
+
+        if (data.success && data.data) {
+          data.data.forEach(friend => {
+            const li = document.createElement('li');
+            li.className = 'friend-item';
+            li.innerHTML = `
+              <div class="avatar" style="background:#0284c7;">${friend.displayName[0].toUpperCase()}</div>
+              <div class="friend-info">
+                <div class="friend-name">${friend.displayName}</div>
+                <div class="friend-sub">@${friend.username}</div>
+              </div>
+            `;
+            li.onclick = () => selectFriend(friend);
+            listEl.appendChild(li);
+          });
+        }
+      } catch (err) {
+        console.error('Error loading friends:', err);
+      }
+    }
+
+    async function selectFriend(friend) {
+      activeFriend = friend;
+      document.querySelectorAll('.friend-item').forEach(el => el.classList.remove('active'));
+      document.getElementById('chatName').textContent = friend.displayName;
+      document.getElementById('chatSub').textContent = '@' + friend.username + ' • Đang sẵn sàng gọi';
+      document.getElementById('chatAvatar').textContent = friend.displayName[0].toUpperCase();
+      document.getElementById('chatActions').style.display = 'flex';
+      document.getElementById('chatFooter').style.display = 'flex';
+
+      // Get or create conversation with friend
+      const res = await fetch('/api/v1/conversations/direct', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ targetUserId: friend.id })
+      });
+      const data = await res.json();
+      if (data.success) {
+        activeConversation = data.data;
+        if (socket) {
+          socket.emit('join_conversation', { conversationId: activeConversation.id });
+        }
+        loadMessages(activeConversation.id);
+      }
+    }
+
+    async function loadMessages(convId) {
+      const container = document.getElementById('messageContainer');
+      container.innerHTML = '<div style="text-align:center; color:var(--muted);">Đang tải tin nhắn...</div>';
+      try {
+        const res = await fetch(`/api/v1/conversations/${convId}/messages`, {
+          headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const data = await res.json();
+        container.innerHTML = '';
+        if (data.success && data.data) {
+          data.data.forEach(msg => appendMessage(msg));
+        }
+        container.scrollTop = container.scrollHeight;
+      } catch (err) {
+        container.innerHTML = '<div style="color:red; text-align:center;">Lỗi tải tin nhắn</div>';
+      }
+    }
+
+    function appendMessage(msg) {
+      const container = document.getElementById('messageContainer');
+      const isMe = msg.senderId === currentUser.id;
+      const bubble = document.createElement('div');
+      bubble.className = `message-bubble ${isMe ? 'message-me' : 'message-other'}`;
+
+      let mediaHtml = '';
+      if (msg.type === 'IMAGE') {
+        mediaHtml = `<a href="${msg.content}" target="_blank"><img class="media-preview-img" src="${msg.content}" alt="Ảnh đính kèm"></a>`;
+      } else if (msg.type === 'VIDEO') {
+        mediaHtml = `<video class="media-video-player" src="${msg.content}" controls></video>`;
+      } else if (msg.type === 'AUDIO') {
+        mediaHtml = `
+          <div class="voice-player">
+            <span>🔊</span>
+            <audio controls src="${msg.content}" style="height:32px;"></audio>
+          </div>
+        `;
+      } else if (msg.type === 'FILE') {
+        mediaHtml = `<div>📎 <a href="${msg.content}" target="_blank" style="color:inherit; text-decoration:underline;">Tải tệp đính kèm</a></div>`;
+      }
+
+      const textHtml = (msg.type === 'TEXT' || !mediaHtml) ? `<div>${escapeHtml(msg.content)}</div>` : '';
+      bubble.innerHTML = `
+        ${textHtml}
+        ${mediaHtml}
+        <div class="message-time">${new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+      `;
+      container.appendChild(bubble);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return (str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[m]));
+    }
+
+    // --- Multimedia Upload (TV5) ---
+    async function handleFileSelected(event) {
+      const file = event.target.files[0];
+      if (!file || !activeConversation) return;
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const uploadRes = await fetch('/api/v1/media/upload', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${accessToken}` },
+          body: formData
+        });
+        const uploadData = await uploadRes.json();
+        if (!uploadData.success) throw new Error(uploadData.error?.message || 'Tải file thất bại');
+
+        const attachment = uploadData.data;
+
+        // Send message with attachment
+        socket.emit('send_message', {
+          conversationId: activeConversation.id,
+          content: attachment.publicUrl,
+          type: attachment.type,
+          attachmentId: attachment.id
+        });
+      } catch (err) {
+        alert('Lỗi upload file: ' + err.message);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function sendTextMessage() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text || !activeConversation) return;
+
+      socket.emit('send_message', {
+        conversationId: activeConversation.id,
+        content: text,
+        type: 'TEXT'
+      });
+      input.value = '';
+    }
+
+    // --- Voice Message Recording (TV5) ---
+    async function toggleVoiceRecording() {
+      const voiceBar = document.getElementById('voiceBar');
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        stopAndSendVoice();
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        voiceChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => voiceChunks.push(e.data);
+
+        mediaRecorder.start();
+        voiceBar.classList.add('active');
+        recSeconds = 0;
+        document.getElementById('recTimer').textContent = '00:00';
+        recTimerInterval = setInterval(() => {
+          recSeconds++;
+          const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+          const s = String(recSeconds % 60).padStart(2, '0');
+          document.getElementById('recTimer').textContent = `${m}:${s}`;
+        }, 1000);
+      } catch (err) {
+        alert('Không thể mở microphone: ' + err.message);
+      }
+    }
+
+    function cancelVoiceRecording() {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        mediaRecorder.stream.getTracks().forEach(t => t.stop());
+      }
+      clearInterval(recTimerInterval);
+      document.getElementById('voiceBar').classList.remove('active');
+    }
+
+    function stopAndSendVoice() {
+      if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+
+      mediaRecorder.onstop = async () => {
+        clearInterval(recTimerInterval);
+        document.getElementById('voiceBar').classList.remove('active');
+        const durationMs = recSeconds * 1000;
+        const blob = new Blob(voiceChunks, { type: 'audio/webm' });
+
+        const formData = new FormData();
+        formData.append('file', blob, `voice_${Date.now()}.webm`);
+        formData.append('durationMs', durationMs);
+        formData.append('type', 'AUDIO');
+
+        try {
+          const res = await fetch('/api/v1/media/upload', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${accessToken}` },
+            body: formData
+          });
+          const data = await res.json();
+          if (data.success && activeConversation) {
+            socket.emit('send_message', {
+              conversationId: activeConversation.id,
+              content: data.data.publicUrl,
+              type: 'AUDIO',
+              attachmentId: data.data.id
+            });
+          }
+        } catch (err) {
+          alert('Lỗi gửi tin nhắn thoại: ' + err.message);
+        }
+      };
+
+      mediaRecorder.stop();
+      mediaRecorder.stream.getTracks().forEach(t => t.stop());
+    }
+
+    // --- WebRTC Video & Audio Calls (TV5) ---
+    async function startCall(type) {
+      if (!activeFriend) return;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: type === 'VIDEO'
+        });
+
+        setupCallUI(activeFriend.displayName, 'Đang đổ chuông...', type, false);
+
+        socket.emit('call:initiate', {
+          conversationId: activeConversation?.id,
+          targetUserId: activeFriend.id,
+          type
+        });
+
+        socket.once('call:initiated', async ({ call }) => {
+          currentCall = call;
+          initPeerConnection(type, true);
+        });
+      } catch (err) {
+        alert('Không thể truy cập camera/micro: ' + err.message);
+      }
+    }
+
+    function handleIncomingCall({ call, caller }) {
+      currentCall = call;
+      playRingtone();
+      setupCallUI(caller.displayName, `Cuộc gọi ${call.type === 'VIDEO' ? 'Video' : 'Thoại'} đến...`, call.type, true);
+      socket.emit('call:ringing', { callId: call.id, signalingRoomId: call.signalingRoomId });
+    }
+
+    function handleCallRinging() {
+      document.getElementById('callStateText').textContent = 'Đang đổ chuông bên người nhận...';
+    }
+
+    async function acceptCall() {
+      stopRingtone();
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: currentCall.type === 'VIDEO'
+        });
+
+        setupCallUI(currentCall.starterName || 'Bạn bè', 'Đang kết nối...', currentCall.type, false);
+        socket.emit('call:accept', { callId: currentCall.id, signalingRoomId: currentCall.signalingRoomId });
+        initPeerConnection(currentCall.type, false);
+      } catch (err) {
+        alert('Không thể truy cập thiết bị nghe/nhìn: ' + err.message);
+        declineCall();
+      }
+    }
+
+    function handleCallAccepted() {
+      document.getElementById('callStateText').textContent = 'Đã kết nối';
+      startCallTimer();
+    }
+
+    function declineCall() {
+      stopRingtone();
+      if (currentCall) {
+        socket.emit('call:decline', { callId: currentCall.id, signalingRoomId: currentCall.signalingRoomId });
+      }
+      closeCallScreen();
+    }
+
+    function handleCallDeclined({ reason }) {
+      alert('Người nhận đã từ chối cuộc gọi');
+      closeCallScreen();
+    }
+
+    function endCall() {
+      if (currentCall) {
+        socket.emit('call:end', { callId: currentCall.id, signalingRoomId: currentCall.signalingRoomId });
+      }
+      closeCallScreen();
+    }
+
+    function handleCallEnded() {
+      closeCallScreen();
+    }
+
+    // WebRTC Peer Connection Setup
+    function initPeerConnection(type, isCaller) {
+      peerConnection = new RTCPeerConnection(ICE_SERVERS);
+
+      // Add local tracks to WebRTC
+      if (localStream) {
+        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+        const localVideo = document.getElementById('localVideo');
+        if (type === 'VIDEO') {
+          localVideo.srcObject = localStream;
+        }
+      }
+
+      // Receive remote tracks
+      peerConnection.ontrack = event => {
+        const remoteVideo = document.getElementById('remoteVideo');
+        if (event.streams && event.streams[0]) {
+          remoteVideo.srcObject = event.streams[0];
+        }
+      };
+
+      // Send ICE candidates to signaling room
+      peerConnection.onicecandidate = event => {
+        if (event.candidate) {
+          socket.emit('call:signal', {
+            signalingRoomId: currentCall.signalingRoomId,
+            signal: { type: 'candidate', candidate: event.candidate }
+          });
+        }
+      };
+
+      // If caller, create SDP Offer
+      if (isCaller) {
+        peerConnection.createOffer()
+          .then(offer => peerConnection.setLocalDescription(offer))
+          .then(() => {
+            socket.emit('call:signal', {
+              signalingRoomId: currentCall.signalingRoomId,
+              signal: peerConnection.localDescription
+            });
+          })
+          .catch(err => console.error('Error creating offer:', err));
+      }
+    }
+
+    async function handleRemoteSignal({ signal }) {
+      if (!peerConnection) return;
+
+      if (signal.type === 'offer') {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+        socket.emit('call:signal', {
+          signalingRoomId: currentCall.signalingRoomId,
+          signal: peerConnection.localDescription
+        });
+        startCallTimer();
+      } else if (signal.type === 'answer') {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
+        startCallTimer();
+      } else if (signal.candidate) {
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        } catch (e) {
+          console.error('Error adding ICE candidate:', e);
+        }
+      }
+    }
+
+    function setupCallUI(peerName, statusText, type, isIncoming) {
+      document.getElementById('callOverlay').classList.add('active');
+      document.getElementById('callPeerName').textContent = peerName;
+      document.getElementById('callStateText').textContent = statusText;
+
+      const isVideo = type === 'VIDEO';
+      document.getElementById('videoViewport').classList.toggle('active', isVideo);
+      document.getElementById('callAvatarContainer').style.display = isVideo ? 'none' : 'block';
+
+      if (isIncoming) {
+        document.getElementById('incomingActions').style.display = 'flex';
+        document.getElementById('inCallActions').style.display = 'none';
+      } else {
+        document.getElementById('incomingActions').style.display = 'none';
+        document.getElementById('inCallActions').style.display = 'flex';
+      }
+    }
+
+    function closeCallScreen() {
+      stopRingtone();
+      clearInterval(callTimerInterval);
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      if (peerConnection) {
+        peerConnection.close();
+        peerConnection = null;
+      }
+      currentCall = null;
+      document.getElementById('callOverlay').classList.remove('active');
+      document.getElementById('localVideo').srcObject = null;
+      document.getElementById('remoteVideo').srcObject = null;
+    }
+
+    function toggleMic() {
+      if (!localStream) return;
+      const audioTrack = localStream.getAudioTracks()[0];
+      if (audioTrack) {
+        audioTrack.enabled = !audioTrack.enabled;
+        document.getElementById('toggleMicBtn').classList.toggle('muted', !audioTrack.enabled);
+      }
+    }
+
+    function toggleCamera() {
+      if (!localStream) return;
+      const videoTrack = localStream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.enabled = !videoTrack.enabled;
+        document.getElementById('toggleCameraBtn').classList.toggle('muted', !videoTrack.enabled);
+      }
+    }
+
+    function startCallTimer() {
+      clearInterval(callTimerInterval);
+      callSeconds = 0;
+      callTimerInterval = setInterval(() => {
+        callSeconds++;
+        const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+        const s = String(callSeconds % 60).padStart(2, '0');
+        document.getElementById('callStateText').textContent = `Đang đàm thoại: ${m}:${s}`;
+      }, 1000);
+    }
+
+    // Synthesized Audio Ringtone using Web Audio API
+    function playRingtone() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        ringtoneAudio = { ctx: audioCtx, osc, gain };
+      } catch (e) {}
+    }
+
+    function stopRingtone() {
+      if (ringtoneAudio) {
+        try {
+          ringtoneAudio.osc.stop();
+          ringtoneAudio.ctx.close();
+        } catch (e) {}
+        ringtoneAudio = null;
+      }
+    }
+
+    // --- Call History (TV5) ---
+    async function openCallHistoryModal() {
+      const modal = document.getElementById('callHistoryModal');
+      const listEl = document.getElementById('callHistoryList');
+      modal.style.display = 'flex';
+      listEl.innerHTML = '<div style="text-align:center; color:var(--muted); padding:20px;">Đang tải lịch sử...</div>';
+
+      try {
+        const res = await fetch('/api/v1/calls/history', {
+          headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const data = await res.json();
+        listEl.innerHTML = '';
+        if (data.success && data.data && data.data.length > 0) {
+          data.data.forEach(call => {
+            const isCaller = call.isCaller;
+            const peer = call.peer || call.starter;
+            const time = new Date(call.startedAt).toLocaleString('vi-VN');
+            const item = document.createElement('div');
+            item.style.padding = '10px 0';
+            item.style.borderBottom = '1px solid var(--border)';
+            item.style.display = 'flex';
+            item.style.alignItems = 'center';
+            item.style.justifyContent = 'space-between';
+            item.innerHTML = `
+              <div>
+                <b>${call.type === 'VIDEO' ? '📹 Video Call' : '📞 Audio Call'}</b> (${call.status})
+                <div style="font-size:0.8rem; color:var(--muted);">${isCaller ? 'Gọi đi đến' : 'Gọi đến từ'} ${peer?.name || 'Bạn bè'} • ${time}</div>
+              </div>
+              <div style="font-weight:600; font-size:0.85rem; color:var(--primary);">
+                ${call.durationSeconds > 0 ? call.durationSeconds + 's' : ''}
+              </div>
+            `;
+            listEl.appendChild(item);
+          });
+        } else {
+          listEl.innerHTML = '<div style="text-align:center; color:var(--muted); padding:20px;">Chưa có lịch sử cuộc gọi nào.</div>';
+        }
+      } catch (err) {
+        listEl.innerHTML = '<div style="color:red; text-align:center; padding:20px;">Lỗi tải lịch sử</div>';
+      }
+    }
+
+    // Auto-prompt login on load
+    window.addEventListener('DOMContentLoaded', () => {
+      openLoginModal();
+    });
+  </script>
+</body>
+</html>

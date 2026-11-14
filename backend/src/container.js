@@ -12,6 +12,8 @@ import { MySqlSpaceRepository } from './repositories/mysql-space-repository.js';
 import { FcmProvider } from './providers/fcm-provider.js';
 import { NotificationService } from './services/notification-service.js';
 import { ChatService } from './services/chat-service.js';
+import { MediaService } from './services/media-service.js';
+import { CallService } from './services/call-service.js';
 
 export function createContainer(config, overrides = {}) {
   const repository = overrides.repository ?? (
@@ -25,6 +27,10 @@ export function createContainer(config, overrides = {}) {
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
   const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
   const notificationService = new NotificationService(repository, fcmProvider);
+  const chatService = repository.pool ? new ChatService(repository.pool) : null;
+  const mediaService = overrides.mediaService ?? new MediaService(repository.pool, repository);
+  const callService = overrides.callService ?? new CallService(repository.pool, repository, chatService);
+
   return {
     config,
     repository,
@@ -34,10 +40,11 @@ export function createContainer(config, overrides = {}) {
     friendService: new FriendService(repository, notificationService),
     notificationService,
     spaceService: new SpaceService(spaceRepository),
-    chatService: repository.pool ? new ChatService(repository.pool) : null,
+    chatService,
+    mediaService,
+    callService,
     collaboration: repository.pool ? new CollaborationRepository(repository.pool, {
       unispaceEnabled: config.collaboration.unispaceEnabled,
     }) : null,
   };
 }
-
