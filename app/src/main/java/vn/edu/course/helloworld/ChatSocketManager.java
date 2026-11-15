@@ -20,6 +20,8 @@ final class ChatSocketManager {
     private MessageListener messageListener;
     private TypingListener typingListener;
     private ReadListener readListener;
+    private CallListener callListener;
+    private Long currentConversationId = null;
 
     interface MessageListener {
         void onNewMessage(ChatApi.MessageDto message);
@@ -29,6 +31,9 @@ final class ChatSocketManager {
     }
     interface ReadListener {
         void onRead(long conversationId, long userId, long lastReadMessageId);
+    }
+    interface CallListener {
+        void onIncomingCall(JSONObject call, JSONObject caller);
     }
 
     ChatSocketManager(String apiBaseUrl, String accessToken) {
@@ -41,6 +46,7 @@ final class ChatSocketManager {
     void setMessageListener(MessageListener l) { this.messageListener = l; }
     void setTypingListener(TypingListener l) { this.typingListener = l; }
     void setReadListener(ReadListener l) { this.readListener = l; }
+    void setCallListener(CallListener l) { this.callListener = l; }
 
     void connect() {
         try {
@@ -50,7 +56,17 @@ final class ChatSocketManager {
                     .build();
             socket = IO.socket(URI.create(serverUrl), opts);
 
-            socket.on(Socket.EVENT_CONNECT, args -> Log.d(TAG, "Connected"));
+            socket.on(Socket.EVENT_CONNECT, args -> {
+                Log.d(TAG, "Connected to socket");
+                if (currentConversationId != null) {
+                    try {
+                        socket.emit("join_conversation", new JSONObject().put("conversationId", currentConversationId));
+                        Log.d(TAG, "Auto-joined conversation " + currentConversationId);
+                    } catch (JSONException e) {
+                        Log.e(TAG, "join error on connect", e);
+                    }
+                }
+            });
             socket.on(Socket.EVENT_DISCONNECT, args -> Log.d(TAG, "Disconnected"));
             socket.on(Socket.EVENT_CONNECT_ERROR, args -> Log.e(TAG, "Connect error: " + args[0]));
 
@@ -86,6 +102,18 @@ final class ChatSocketManager {
                 }
             });
 
+            socket.on("call:incoming", args -> {
+                if (callListener == null) return;
+                try {
+                    JSONObject data = (JSONObject) args[0];
+                    JSONObject call = data.getJSONObject("call");
+                    JSONObject caller = data.getJSONObject("caller");
+                    callListener.onIncomingCall(call, caller);
+                } catch (JSONException e) {
+                    Log.e(TAG, "call:incoming error", e);
+                }
+            });
+
             socket.connect();
         } catch (Exception e) {
             Log.e(TAG, "Invalid URL", e);
@@ -93,6 +121,7 @@ final class ChatSocketManager {
     }
 
     void joinConversation(long conversationId) {
+        this.currentConversationId = conversationId;
         if (socket == null || !socket.connected()) return;
         try {
             socket.emit("join_conversation", new JSONObject().put("conversationId", conversationId));
@@ -107,13 +136,19 @@ final class ChatSocketManager {
     }
 
     void sendMessage(long conversationId, String content, String clientMessageId, Long replyTo) {
+        sendMessage(conversationId, content, clientMessageId, replyTo, "TEXT", null);
+    }
+
+    void sendMessage(long conversationId, String content, String clientMessageId, Long replyTo, String type, Long attachmentId) {
         if (socket == null || !socket.connected()) return;
         try {
             JSONObject payload = new JSONObject()
                     .put("conversationId", conversationId)
                     .put("content", content)
-                    .put("clientMessageId", clientMessageId);
+                    .put("clientMessageId", clientMessageId)
+                    .put("type", type != null ? type : "TEXT");
             if (replyTo != null) payload.put("replyToMessageId", replyTo);
+            if (attachmentId != null) payload.put("attachmentId", attachmentId);
             socket.emit("send_message", payload);
         } catch (JSONException e) { Log.e(TAG, "send error", e); }
     }

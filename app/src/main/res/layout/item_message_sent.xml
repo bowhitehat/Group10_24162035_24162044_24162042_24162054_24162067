@@ -20,6 +20,41 @@
         android:paddingEnd="14dp"
         android:paddingBottom="9dp">
 
+        <ImageView
+            android:id="@+id/msgImage"
+            android:layout_width="220dp"
+            android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
+            android:maxHeight="220dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            android:layout_marginBottom="4dp" />
+
+        <LinearLayout
+            android:id="@+id/msgAudioContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginBottom="4dp">
+            <ImageButton
+                android:id="@+id/msgPlayBtn"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_circle_soft"
+                android:src="@drawable/ic_play"
+                android:padding="8dp" />
+            <TextView
+                android:id="@+id/msgAudioDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Tin nhắn thoại"
+                android:textColor="@color/white"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/msgContent"
             android:layout_width="wrap_content"

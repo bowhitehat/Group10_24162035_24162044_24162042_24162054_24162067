@@ -128,16 +128,25 @@ export function setupChatSocket(io, container) {
         // Notify caller
         socket.emit('call:initiated', { call });
 
-        // Notify callee in their personal room
-        if (targetUserId) {
-          io.to(`user:${targetUserId}`).emit('call:incoming', {
+        // Notify callee in their personal room and conversation room
+        const calleeId = targetUserId || (call.participants && call.participants.find(p => p.userId !== userId)?.userId);
+        const callerInfo = {
+          id: socket.user?.id || userId,
+          displayName: socket.user?.displayName || 'Người dùng',
+          username: socket.user?.username,
+          avatarUrl: socket.user?.avatarUrl,
+        };
+
+        if (calleeId) {
+          io.to(`user:${calleeId}`).emit('call:incoming', {
             call,
-            caller: {
-              id: socket.user?.id || userId,
-              displayName: socket.user?.displayName || 'Người dùng',
-              username: socket.user?.username,
-              avatarUrl: socket.user?.avatarUrl,
-            },
+            caller: callerInfo,
+          });
+        }
+        if (call.conversationId || conversationId) {
+          socket.to(`conversation:${call.conversationId || conversationId}`).emit('call:incoming', {
+            call,
+            caller: callerInfo,
           });
         }
       } catch (err) {

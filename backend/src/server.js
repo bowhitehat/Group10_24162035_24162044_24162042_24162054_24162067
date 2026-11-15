@@ -1,10 +1,17 @@
-import { createServer } from 'node:http';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Server as SocketIO } from 'socket.io';
 import { loadConfig } from './config.js';
 import { createContainer } from './container.js';
 import { createApp } from './app.js';
 import { seedDemo } from './services/demo-seed.js';
 import { setupChatSocket } from './chat-socket.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 const config = loadConfig();
 const container = createContainer(config);
@@ -13,22 +20,50 @@ if (config.env === 'development' && config.db.mode === 'memory'
   await seedDemo(container.repository);
 }
 const app = createApp(container);
-const server = createServer(app);
+const httpServer = createHttpServer(app);
 
-if (container.chatService || container.callService) {
-  const io = new SocketIO(server, { cors: { origin: '*' } });
-  setupChatSocket(io, container);
+// Check if self-signed SSL certs exist for HTTPS
+const certPath = resolve(__dirname, '..', 'certs', 'cert.pem');
+const keyPath = resolve(__dirname, '..', 'certs', 'key.pem');
+let httpsServer = null;
+
+if (existsSync(certPath) && existsSync(keyPath)) {
+  try {
+    httpsServer = createHttpsServer({
+      cert: readFileSync(certPath),
+      key: readFileSync(keyPath),
+    }, app);
+  } catch (err) {
+    console.warn('Could not initialize HTTPS server:', err.message);
+  }
 }
 
-server.listen(config.port, config.host, () => {
-  console.info(`Zolo API listening on http://${config.host}:${config.port}`);
-  console.info(`Web Client available on http://${config.host}:${config.port}/web`);
+if (container.chatService || container.callService) {
+  const io = new SocketIO(httpServer, { cors: { origin: '*' } });
+  setupChatSocket(io, container);
+
+  if (httpsServer) {
+    io.attach(httpsServer);
+  }
+}
+
+httpServer.listen(config.port, config.host, () => {
+  console.info(`Zolo HTTP API listening on http://${config.host}:${config.port}`);
+  console.info(`Zolo HTTP Web Client on http://${config.host}:${config.port}/web`);
   console.info(`Database mode: ${config.db.mode}`);
 });
 
+if (httpsServer) {
+  const httpsPort = 3443;
+  httpsServer.listen(httpsPort, config.host, () => {
+    console.info(`Zolo HTTPS Web Client on https://${config.host}:${httpsPort}/web (Dành cho điện thoại cấp quyền Camera/Micro WebRTC)`);
+  });
+}
+
 async function shutdown(signal) {
   console.info(`${signal} received, shutting down...`);
-  server.close(async () => {
+  httpServer.close(async () => {
+    if (httpsServer) httpsServer.close();
     await container.repository.close();
     process.exit(0);
   });
