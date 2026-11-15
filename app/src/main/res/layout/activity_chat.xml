@@ -53,6 +53,24 @@
                 android:textSize="12sp"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/chatAudioCallButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Gọi thoại"
+            android:padding="10dp"
+            android:src="@drawable/ic_call" />
+
+        <ImageButton
+            android:id="@+id/chatVideoCallButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Gọi video"
+            android:padding="10dp"
+            android:src="@drawable/ic_videocam" />
     </LinearLayout>
 
     <!-- Typing indicator -->
@@ -95,6 +113,16 @@
         android:paddingEnd="12dp"
         android:paddingBottom="8dp">
 
+        <ImageButton
+            android:id="@+id/chatAttachButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Đính kèm"
+            android:padding="8dp"
+            android:src="@drawable/ic_attach_file" />
+
         <EditText
             android:id="@+id/chatInput"
             android:layout_width="0dp"
@@ -113,10 +141,31 @@
             android:textSize="15sp" />
 
         <ImageButton
+            android:id="@+id/chatVoiceCancelButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Hủy ghi âm"
+            android:padding="8dp"
+            android:src="@drawable/ic_delete"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/chatVoiceButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Ghi âm"
+            android:padding="8dp"
+            android:src="@drawable/ic_mic" />
+
+        <ImageButton
             android:id="@+id/chatSendButton"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_circle_primary"
             android:contentDescription="Gửi"
             android:padding="10dp"

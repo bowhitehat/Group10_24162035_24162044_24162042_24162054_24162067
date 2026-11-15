@@ -3,21 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Zolo Web - Thành viên 5: Multimedia, Voice & WebRTC Call</title>
+  <title>Zolo</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
     :root {
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --success: #16a34a;
-      --danger: #dc2626;
-      --bg: #f8fafc;
-      --panel: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --bubble-me: #2563eb;
-      --bubble-other: #e2e8f0;
+      --primary: #5856D6;
+      --primary-hover: #4338CA;
+      --primary-soft: #EEEDFF;
+      --success: #22A874;
+      --danger: #FF6B6B;
+      --bg: #F7F8FC;
+      --panel: #FFFFFF;
+      --text: #191A2B;
+      --muted: #707287;
+      --border: #E7E8F1;
+      --bubble-me: #5856D6;
+      --bubble-other: #FFFFFF;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -214,10 +215,46 @@
       outline: none;
     }
 
+    /* Android Studio Native Zolo Matching Styles */
+    .summary-card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      margin: 12px 14px 10px 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.02);
+    }
+    .summary-title { font-size: 0.775rem; color: var(--muted); }
+    .summary-header { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+    .summary-count { font-size: 1.25rem; font-weight: 700; color: var(--text); }
+    .badge-online { background: var(--primary-soft); color: var(--primary); font-size: 0.75rem; font-weight: 600; padding: 3px 10px; border-radius: 20px; }
+    .action-grid { display: flex; gap: 8px; margin-top: 12px; }
+    .action-card {
+      flex: 1; background: #F8F9FE; border-radius: 12px; padding: 8px 4px;
+      text-align: center; cursor: pointer; font-size: 0.725rem; font-weight: 600;
+      color: var(--text); border: 1px solid #ECEEF8; transition: all 0.15s;
+    }
+    .action-card:hover { background: #EEEDFF; }
+    .chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 4px 14px 10px 14px; }
+    .chip {
+      border-radius: 20px; padding: 5px 12px; font-size: 0.75rem; font-weight: 500;
+      background: #FFFFFF; border: 1px solid var(--border); color: var(--muted);
+      white-space: nowrap; cursor: pointer;
+    }
+    .chip.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+    .bottom-nav {
+      display: flex; background: #FFFFFF; border-top: 1px solid var(--border);
+      height: 54px; align-items: center; justify-content: space-around; z-index: 25; flex-shrink: 0;
+    }
+    .nav-item {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      color: var(--muted); font-size: 0.7rem; font-weight: 500; cursor: pointer;
+      padding: 4px 12px; border-radius: 12px; transition: color 0.15s;
+    }
+    .nav-item.active { color: var(--primary); font-weight: 700; }
+
     /* Mobile Responsive */
     @media (max-width: 768px) {
-      .header-logo span { display: none; }
-      .header-logo { font-size: 1rem; }
       .sidebar {
         position: absolute;
         inset: 0;
@@ -234,34 +271,98 @@
 </head>
 <body>
 
-  <!-- Header -->
+  <!-- Header (Android Studio style) -->
   <header>
-    <div class="header-logo">
-      <span>ZOLO</span> Zolo Web TV5
-    </div>
-    <div id="userHeader" class="user-profile">
-      <div id="currentUserAvatar" class="avatar">?</div>
-      <div>
-        <div id="currentUserName" style="font-weight: 600; font-size: 0.9rem;">Chưa đăng nhập</div>
-        <div id="currentUserStatus" style="font-size: 0.725rem; color: var(--muted);">Offline</div>
+    <div style="font-size: 1.3rem; font-weight: 700; color: var(--text);">Danh bạ</div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button class="btn btn-secondary btn-icon" title="Quét mã QR" onclick="alert('Quét mã QR hồ sơ Zolo')">🔳</button>
+      <button class="btn btn-secondary btn-icon" title="Thông báo" onclick="alert('Chưa có thông báo mới')">🔔</button>
+      <div id="userHeader" class="user-profile" style="cursor: pointer;" onclick="openLoginModal()">
+        <div id="currentUserAvatar" class="avatar" style="width: 34px; height: 34px; font-size: 0.85rem; background: var(--primary);">?</div>
+        <div style="display: none;">
+          <div id="currentUserName">Chưa đăng nhập</div>
+          <div id="currentUserStatus">Offline</div>
+        </div>
       </div>
-      <button id="switchUserBtn" class="btn btn-secondary" style="font-size: 0.775rem; padding: 6px 10px;" onclick="openLoginModal()">Đổi tài khoản</button>
     </div>
   </header>
 
+  <!-- HTTPS Notification Banner for Mobile LAN -->
+  <div id="httpsBanner" style="display: none; background: #e0f2fe; border-bottom: 1px solid #bae6fd; color: #0369a1; padding: 8px 14px; font-size: 0.825rem; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; z-index: 9;">
+    <div>
+      ⚡ <b>Chế độ gọi & ghi âm:</b> Trình duyệt di động cần kết nối HTTPS để mở Micrô và Camera.
+    </div>
+    <button class="btn btn-primary" style="padding: 4px 10px; font-size: 0.775rem;" onclick="switchToHttps()">
+      🔒 Chuyển sang HTTPS (Port 3443)
+    </button>
+  </div>
+
   <!-- Main App Layout -->
   <div class="app-container">
-    <!-- Sidebar (Friend List) -->
+    <!-- Sidebar / Contacts Screen (Android Studio Style) -->
     <div id="sidebarPanel" class="sidebar">
-      <div class="sidebar-section">
-        <div class="sidebar-title">Bạn bè & Hội thoại</div>
-        <input type="text" id="searchFriend" placeholder="Tìm kiếm bạn bè..." style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem;">
+      <!-- Summary Card -->
+      <div class="summary-card">
+        <div class="summary-title">Kết nối của bạn</div>
+        <div class="summary-header">
+          <div id="friendSummaryCount" class="summary-count">2 bạn bè</div>
+          <div class="badge-online">0 đang online</div>
+        </div>
+        <div class="action-grid">
+          <div class="action-card" onclick="alert('Quét mã QR hồ sơ Zolo')">
+            <div style="font-size: 1.25rem; margin-bottom: 3px;">🔳</div>
+            <div>Quét QR</div>
+          </div>
+          <div class="action-card" onclick="alert('Tìm qua số điện thoại')">
+            <div style="font-size: 1.25rem; margin-bottom: 3px;">☎️</div>
+            <div>Số điện thoại</div>
+          </div>
+          <div class="action-card" onclick="alert('Chia sẻ link mời bạn cài Zolo')">
+            <div style="font-size: 1.25rem; margin-bottom: 3px;">👤+</div>
+            <div>Mời bạn</div>
+          </div>
+        </div>
       </div>
+
+      <!-- Search Input -->
+      <div style="padding: 0 14px 6px 14px;">
+        <input type="text" id="searchFriend" placeholder="🔍 Tìm bạn bè trên Zolo" style="width: 100%; padding: 10px 14px; border: none; background: #EEF0F8; border-radius: 12px; font-size: 0.875rem; outline: none;">
+      </div>
+
+      <!-- Filter Chips -->
+      <div class="chip-row">
+        <div class="chip active">✓ Tất cả</div>
+        <div class="chip">★ Yêu thích</div>
+        <div class="chip">Gia đình</div>
+        <div class="chip">Bạn học</div>
+      </div>
+
+      <div style="padding: 6px 16px; font-size: 0.825rem; font-weight: 700; color: var(--text); border-top: 1px solid var(--border); margin-top: 4px;">
+        Danh sách bạn bè
+      </div>
+
       <ul id="friendList" class="friend-list">
         <!-- Friends injected by JS -->
       </ul>
-      <div class="sidebar-section" style="border-top: 1px solid var(--border); margin-top: auto;">
-        <button class="btn btn-secondary" style="width: 100%;" onclick="openCallHistoryModal()">📋 Lịch sử cuộc gọi</button>
+
+      <!-- Bottom Navigation Bar (Android Studio Style) -->
+      <div class="bottom-nav">
+        <div class="nav-item">
+          <div style="font-size: 1.15rem;">💬</div>
+          <div>Tin nhắn</div>
+        </div>
+        <div class="nav-item active">
+          <div style="font-size: 1.15rem;">👥</div>
+          <div>Danh bạ</div>
+        </div>
+        <div class="nav-item" onclick="openCallHistoryModal()">
+          <div style="font-size: 1.15rem;">📋</div>
+          <div>Lịch sử gọi</div>
+        </div>
+        <div class="nav-item" onclick="openLoginModal()">
+          <div style="font-size: 1.15rem;">👤</div>
+          <div>Cá nhân</div>
+        </div>
       </div>
     </div>
 
@@ -273,7 +374,7 @@
           <div id="chatAvatar" class="avatar">?</div>
           <div style="min-width: 0;">
             <div id="chatName" style="font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Chọn bạn để bắt đầu</div>
-            <div id="chatSub" style="font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Voice message, Multimedia, WebRTC</div>
+            <div id="chatSub" style="font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Tin nhắn, hình ảnh & cuộc gọi trực tuyến</div>
           </div>
         </div>
         <div class="chat-header-actions" id="chatActions" style="display: none;">
@@ -380,11 +481,40 @@
   <div id="callHistoryModal" class="modal-backdrop" style="display: none;">
     <div class="modal-card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h3>Lịch sử cuộc gọi (TV5)</h3>
+        <h3>Lịch sử cuộc gọi</h3>
         <button class="btn btn-secondary btn-icon" onclick="document.getElementById('callHistoryModal').style.display='none'">✕</button>
       </div>
       <div id="callHistoryList" style="max-height: 380px; overflow-y: auto;">
         <!-- Injected by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- HTTPS Permission Guide Modal for Mobile -->
+  <div id="httpsGuideModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card" style="max-width: 440px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <h3 style="display: flex; align-items: center; gap: 8px; font-size: 1.05rem;">
+          🔒 Cần kết nối bảo mật HTTPS
+        </h3>
+        <button class="btn btn-secondary btn-icon" onclick="closeHttpsGuideModal()">✕</button>
+      </div>
+      <div style="font-size: 0.875rem; color: #334155; line-height: 1.5;">
+        <p style="margin-bottom: 12px;">
+          Trình duyệt Chrome trên điện thoại chặn quyền truy cập <b>Micrô (ghi âm giọng nói)</b> và <b>Camera (gọi video)</b> khi kết nối bằng HTTP thông thường.
+        </p>
+        <div style="background: #f1f5f9; padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.825rem;">
+          <div style="font-weight: 600; margin-bottom: 6px; color: var(--primary);">Cách kích hoạt (nhanh nhất):</div>
+          <ol style="padding-left: 18px; margin-bottom: 0;">
+            <li style="margin-bottom: 4px;">Bấm nút <b>Chuyển sang HTTPS</b> bên dưới.</li>
+            <li style="margin-bottom: 4px;">Khi màn hình báo <i>"Kết nối của bạn không phải là kết nối riêng tư"</i>, bấm nút <b>Nâng cao</b> (Advanced).</li>
+            <li>Bấm <b>Tiếp tục truy cập (không an toàn)</b> là xong!</li>
+          </ol>
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; justify-content: flex-end;">
+        <button class="btn btn-secondary" onclick="closeHttpsGuideModal()">Để sau</button>
+        <button class="btn btn-primary" onclick="switchToHttps()">🔒 Chuyển sang HTTPS ngay</button>
       </div>
     </div>
   </div>
@@ -406,6 +536,9 @@
       <video id="remoteVideo" autoplay playsinline></video>
       <video id="localVideo" autoplay playsinline muted></video>
     </div>
+
+    <!-- Dedicated audio element for voice playback -->
+    <audio id="remoteAudio" autoplay playsinline></audio>
 
     <!-- Call Control Buttons -->
     <div class="call-actions">
@@ -469,6 +602,32 @@
       }
     }
 
+    // HTTPS & Secure Context Helpers
+    function isSecureContextOrLocalhost() {
+      return Boolean(window.isSecureContext) || 
+        location.hostname === 'localhost' || 
+        location.hostname === '127.0.0.1';
+    }
+
+    function openHttpsGuideModal() {
+      const modal = document.getElementById('httpsGuideModal');
+      if (modal) modal.style.display = 'flex';
+    }
+
+    function closeHttpsGuideModal() {
+      const modal = document.getElementById('httpsGuideModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function switchToHttps() {
+      const httpsPort = 3443;
+      let target = `https://${location.hostname}:${httpsPort}/web/`;
+      if (accessToken && currentUser) {
+        target += `?auth_token=${encodeURIComponent(accessToken)}&user=${encodeURIComponent(JSON.stringify(currentUser))}`;
+      }
+      window.location.href = target;
+    }
+
     // --- Authentication & Session Storage ---
     function openLoginModal() {
       document.getElementById('loginModal').style.display = 'flex';
@@ -476,6 +635,14 @@
     }
 
     async function checkSavedSession() {
+      // Transfer session if redirected from HTTP with token
+      const urlParams = new URLSearchParams(window.location.search);
+      const paramToken = urlParams.get('auth_token');
+      if (paramToken) {
+        localStorage.setItem('zolo_web_token', paramToken);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
       const savedToken = localStorage.getItem('zolo_web_token');
       if (!savedToken) {
         openLoginModal();
@@ -724,14 +891,22 @@
         listEl.innerHTML = '';
 
         if (data.success && data.data && data.data.length > 0) {
+          const countEl = document.getElementById('friendSummaryCount');
+          if (countEl) countEl.textContent = `${data.data.length} bạn bè`;
+
           data.data.forEach(friend => {
             const li = document.createElement('li');
             li.className = 'friend-item';
+            const initial = (friend.displayName || friend.username)[0].toUpperCase();
             li.innerHTML = `
-              <div class="avatar" style="background:#0284c7;">${(friend.displayName || friend.username)[0].toUpperCase()}</div>
+              <div class="avatar" style="background:var(--primary);">${initial}</div>
               <div class="friend-info">
                 <div class="friend-name">${friend.displayName || friend.username}</div>
-                <div class="friend-sub">@${friend.username}</div>
+                <div class="friend-sub" style="color:var(--success); font-size:0.75rem;">● Sẵn sàng trò chuyện</div>
+              </div>
+              <div style="display: flex; gap: 4px;" onclick="event.stopPropagation()">
+                <button class="btn btn-secondary btn-icon" style="width:34px; height:34px; color:var(--success);" title="Gọi thoại" onclick="startDirectCall('${friend.id}', '${escapeHtml(friend.displayName || friend.username)}', 'AUDIO')">📞</button>
+                <button class="btn btn-secondary btn-icon" style="width:34px; height:34px; color:var(--primary);" title="Gọi video" onclick="startDirectCall('${friend.id}', '${escapeHtml(friend.displayName || friend.username)}', 'VIDEO')">📹</button>
               </div>
             `;
             li.onclick = () => selectFriend(friend);
@@ -829,7 +1004,7 @@
       return (str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[m]));
     }
 
-    // --- Multimedia Upload (TV5) ---
+    // --- Multimedia Upload ---
     async function handleFileSelected(event) {
       const file = event.target.files[0];
       if (!file || !activeConversation) return;
@@ -875,7 +1050,7 @@
       input.value = '';
     }
 
-    // --- Voice Message Recording (TV5) ---
+    // --- Voice Message Recording ---
     async function toggleVoiceRecording() {
       const voiceBar = document.getElementById('voiceBar');
       if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -884,7 +1059,11 @@
       }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Trình duyệt trên điện thoại của bạn yêu cầu kết nối HTTPS hoặc bật cờ bảo mật để cấp quyền micro.');
+        if (!isSecureContextOrLocalhost()) {
+          openHttpsGuideModal();
+        } else {
+          alert('Trình duyệt chưa được cấp quyền micro hoặc không hỗ trợ thiết bị ghi âm.');
+        }
         return;
       }
 
@@ -956,12 +1135,16 @@
       mediaRecorder.stream.getTracks().forEach(t => t.stop());
     }
 
-    // --- WebRTC Video & Audio Calls (TV5) ---
+    // --- WebRTC Video & Audio Calls ---
     async function startCall(type) {
       if (!activeFriend) return;
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Trình duyệt trên điện thoại của bạn yêu cầu kết nối bảo mật HTTPS (hoặc localhost) để cấp quyền truy cập Camera/Micro WebRTC.');
+        if (!isSecureContextOrLocalhost()) {
+          openHttpsGuideModal();
+        } else {
+          alert('Trình duyệt chưa được cấp quyền Camera/Micro hoặc không hỗ trợ WebRTC.');
+        }
         return;
       }
 
@@ -971,6 +1154,7 @@
           video: type === 'VIDEO'
         });
 
+        isCurrentCaller = true;
         setupCallUI(activeFriend.displayName || activeFriend.username, 'Đang đổ chuông...', type, false);
 
         socket.emit('call:initiate', {
@@ -989,11 +1173,15 @@
     }
 
     function handleIncomingCall({ call, caller }) {
+      isCurrentCaller = false;
       currentCall = call;
       playRingtone();
       setupCallUI(caller.displayName || caller.username, `Cuộc gọi ${call.type === 'VIDEO' ? 'Video' : 'Thoại'} đến...`, call.type, true);
       socket.emit('call:ringing', { callId: call.id, signalingRoomId: call.signalingRoomId });
     }
+
+    let isCurrentCaller = false;
+    let pendingWebCandidates = [];
 
     function handleCallRinging() {
       document.getElementById('callStateText').textContent = 'Đang đổ chuông bên người nhận...';
@@ -1001,6 +1189,17 @@
 
     async function acceptCall() {
       stopRingtone();
+      const remoteAudio = document.getElementById('remoteAudio');
+      if (remoteAudio) remoteAudio.play().catch(() => {});
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (!isSecureContextOrLocalhost()) {
+          openHttpsGuideModal();
+        } else {
+          alert('Trình duyệt chưa được cấp quyền Camera/Micro.');
+        }
+        declineCall();
+        return;
+      }
       try {
         localStream = await navigator.mediaDevices.getUserMedia({
           audio: true,
@@ -1019,6 +1218,20 @@
     function handleCallAccepted() {
       document.getElementById('callStateText').textContent = 'Đã kết nối';
       startCallTimer();
+      if (isCurrentCaller && peerConnection) {
+        peerConnection.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: currentCall && currentCall.type === 'VIDEO'
+        })
+          .then(offer => peerConnection.setLocalDescription(offer))
+          .then(() => {
+            socket.emit('call:signal', {
+              signalingRoomId: currentCall.signalingRoomId,
+              signal: peerConnection.localDescription
+            });
+          })
+          .catch(err => console.error('Error creating offer on accepted:', err));
+      }
     }
 
     function declineCall() {
@@ -1059,31 +1272,30 @@
 
       peerConnection.ontrack = event => {
         const remoteVideo = document.getElementById('remoteVideo');
+        const remoteAudio = document.getElementById('remoteAudio');
         if (event.streams && event.streams[0]) {
-          remoteVideo.srcObject = event.streams[0];
+          const stream = event.streams[0];
+          if (remoteVideo) {
+            remoteVideo.srcObject = stream;
+            remoteVideo.muted = true;
+            remoteVideo.play().catch(e => console.warn('remoteVideo play:', e));
+          }
+          if (remoteAudio) {
+            remoteAudio.srcObject = stream;
+            remoteAudio.muted = false;
+            remoteAudio.play().catch(e => console.warn('remoteAudio play:', e));
+          }
         }
       };
 
       peerConnection.onicecandidate = event => {
-        if (event.candidate) {
+        if (event.candidate && currentCall) {
           socket.emit('call:signal', {
             signalingRoomId: currentCall.signalingRoomId,
             signal: { type: 'candidate', candidate: event.candidate }
           });
         }
       };
-
-      if (isCaller) {
-        peerConnection.createOffer()
-          .then(offer => peerConnection.setLocalDescription(offer))
-          .then(() => {
-            socket.emit('call:signal', {
-              signalingRoomId: currentCall.signalingRoomId,
-              signal: peerConnection.localDescription
-            });
-          })
-          .catch(err => console.error('Error creating offer:', err));
-      }
     }
 
     async function handleRemoteSignal({ signal }) {
@@ -1091,7 +1303,14 @@
 
       if (signal.type === 'offer') {
         await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
-        const answer = await peerConnection.createAnswer();
+        while (pendingWebCandidates.length > 0) {
+          const c = pendingWebCandidates.shift();
+          try { await peerConnection.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+        }
+        const answer = await peerConnection.createAnswer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: currentCall.type === 'VIDEO'
+        });
         await peerConnection.setLocalDescription(answer);
         socket.emit('call:signal', {
           signalingRoomId: currentCall.signalingRoomId,
@@ -1100,12 +1319,20 @@
         startCallTimer();
       } else if (signal.type === 'answer') {
         await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
+        while (pendingWebCandidates.length > 0) {
+          const c = pendingWebCandidates.shift();
+          try { await peerConnection.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+        }
         startCallTimer();
       } else if (signal.candidate) {
-        try {
-          await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
-        } catch (e) {
-          console.error('Error adding ICE candidate:', e);
+        if (peerConnection.remoteDescription) {
+          try {
+            await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
+          } catch (e) {
+            console.error('Error adding ICE candidate:', e);
+          }
+        } else {
+          pendingWebCandidates.push(signal.candidate);
         }
       }
     }
@@ -1143,6 +1370,8 @@
       document.getElementById('callOverlay').classList.remove('active');
       document.getElementById('localVideo').srcObject = null;
       document.getElementById('remoteVideo').srcObject = null;
+      const remoteAudio = document.getElementById('remoteAudio');
+      if (remoteAudio) remoteAudio.srcObject = null;
     }
 
     function toggleMic() {
@@ -1200,7 +1429,7 @@
       }
     }
 
-    // --- Call History (TV5) ---
+    // --- Call History ---
     async function openCallHistoryModal() {
       const modal = document.getElementById('callHistoryModal');
       const listEl = document.getElementById('callHistoryList');
@@ -1243,8 +1472,12 @@
       }
     }
 
-    // Check saved session on load
+    // Check saved session & HTTPS on load
     window.addEventListener('DOMContentLoaded', () => {
+      if (!isSecureContextOrLocalhost()) {
+        const banner = document.getElementById('httpsBanner');
+        if (banner) banner.style.display = 'flex';
+      }
       checkSavedSession();
     });
   </script>

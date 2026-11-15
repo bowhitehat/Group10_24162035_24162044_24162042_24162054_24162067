@@ -51,12 +51,43 @@ final class ChatApi {
 
     MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo)
             throws IOException, JSONException {
+        return sendMessage(convId, content, clientMessageId, replyTo, "TEXT", null);
+    }
+
+    MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo, String type, Long attachmentId)
+            throws IOException, JSONException {
         JSONObject body = new JSONObject()
                 .put("content", content)
-                .put("clientMessageId", clientMessageId);
+                .put("clientMessageId", clientMessageId)
+                .put("type", type != null ? type : "TEXT");
         if (replyTo != null) body.put("replyToMessageId", replyTo);
+        if (attachmentId != null) body.put("attachmentId", attachmentId);
         JSONObject resp = post("/conversations/" + convId + "/messages", body);
         return MessageDto.from(resp.getJSONObject("data"));
+    }
+
+    JSONObject uploadMedia(java.io.File file, String type) throws IOException, JSONException {
+        okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse("application/octet-stream"));
+        okhttp3.MultipartBody requestBody = new okhttp3.MultipartBody.Builder()
+                .setType(okhttp3.MultipartBody.FORM)
+                .addFormDataPart("file", file.getName(), fileBody)
+                .addFormDataPart("type", type != null ? type : "FILE")
+                .build();
+        Request request = new Request.Builder()
+                .url(baseUrl + "/media/upload")
+                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .post(requestBody)
+                .build();
+        try (Response response = http.newCall(request).execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!json.optBoolean("success")) {
+                throw new IOException(json.optJSONObject("error") != null
+                        ? json.getJSONObject("error").optString("message", "Upload thất bại")
+                        : "Lỗi " + response.code());
+            }
+            return json.getJSONObject("data");
+        }
     }
 
     void markRead(long convId, long lastReadMessageId) throws IOException, JSONException {
@@ -174,6 +205,8 @@ final class ChatApi {
         boolean deleted;
         String clientMessageId;
         Long replyToMessageId;
+        String type;
+        Long attachmentId;
         String createdAt;
 
         static MessageDto from(JSONObject j) throws JSONException {
@@ -187,6 +220,8 @@ final class ChatApi {
             m.deleted = j.optBoolean("deleted", false);
             m.clientMessageId = j.optString("clientMessageId", null);
             m.replyToMessageId = j.isNull("replyToMessageId") ? null : j.optLong("replyToMessageId", 0);
+            m.type = j.optString("type", "TEXT");
+            m.attachmentId = j.isNull("attachmentId") ? null : j.optLong("attachmentId", 0);
             m.createdAt = j.optString("createdAt", null);
             return m;
         }

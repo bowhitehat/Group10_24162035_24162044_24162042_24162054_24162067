@@ -52,6 +52,20 @@ export class CallService {
     const signalingRoomId = `call_${randomUUID().replace(/-/g, '')}`;
 
     if (this.pool) {
+      if (!targetUserId && resolvedConvId) {
+        try {
+          const [members] = await this.pool.query(
+            'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1',
+            [resolvedConvId, startedBy]
+          );
+          if (members && members.length > 0) {
+            targetUserId = members[0].user_id;
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+
       const [result] = await this.pool.query(
         `INSERT INTO calls (conversation_id, started_by, type, status, signaling_room_id, started_at)
          VALUES (?, ?, ?, 'RINGING', ?, NOW(3))`,
