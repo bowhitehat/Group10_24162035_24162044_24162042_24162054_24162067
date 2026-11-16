@@ -541,7 +541,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void runWithLocalNetworkPermission(Runnable action) {
-        if (UiUtils.requiresLocalNetworkPermission(getString(R.string.zolo_api_url))
+        if (UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
                 != PackageManager.PERMISSION_GRANTED) {
             pendingNetworkAction = action;
