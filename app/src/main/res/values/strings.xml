@@ -1,33 +1,31 @@
-
 <resources>
-    <string name="open_chat_list">Mở danh sách hội thoại</string>
-    <string name="nav_collaboration">Cá»™ng tÃ¡c</string>
     <string name="app_name">Zolo</string>
-    <string name="nav_messages">Tin nháº¯n</string>
-    <string name="nav_contacts">Danh báº¡</string>
-    <string name="nav_profile">CÃ¡ nhÃ¢n</string>
-    <string name="content_back">Quay láº¡i</string>
-    <string name="content_notifications">ThÃ´ng bÃ¡o</string>
-    <string name="content_qr">MÃ£ QR</string>
-    <string name="content_edit">Chá»‰nh sá»­a</string>
-    <string name="friend_count">%1$d báº¡n bÃ¨</string>
-    <string name="online_friend_count">%1$d Ä‘ang online</string>
-    <string name="friend_request_count">%1$d lá»i má»i</string>
-    <string name="friend_summary">Báº¡n Ä‘Ã£ káº¿t ná»‘i vá»›i %1$d ngÆ°á»i báº¡n trÃªn Zolo.</string>
-    <string name="friend_online">Äang hoáº¡t Ä‘á»™ng</string>
-    <string name="friend_from_database">Báº¡n bÃ¨ trÃªn Zolo</string>
-    <string name="friend_request_default_message">Muá»‘n káº¿t báº¡n vá»›i báº¡n</string>
-    <string name="content_message_friend">Nháº¯n tin vá»›i báº¡n bÃ¨</string>
-    <string name="content_accept_friend">Cháº¥p nháº­n lá»i má»i káº¿t báº¡n</string>
-    <string name="content_decline_friend">Tá»« chá»‘i lá»i má»i káº¿t báº¡n</string>
-    <string name="friends_empty">ChÆ°a cÃ³ báº¡n bÃ¨</string>
-    <string name="friend_requests_empty">KhÃ´ng cÃ³ lá»i má»i káº¿t báº¡n má»›i</string>
-    <string name="friends_load_failed">KhÃ´ng táº£i Ä‘Æ°á»£c danh báº¡ tá»« backend</string>
-    <string name="backend_unavailable">KhÃ´ng káº¿t ná»‘i Ä‘Æ°á»£c backend. HÃ£y cháº¡y server cá»•ng 3000.</string>
+    <string name="open_chat_list">Mở danh sách hội thoại</string>
+    <string name="nav_messages">Tin nhắn</string>
+    <string name="nav_contacts">Danh bạ</string>
+    <string name="nav_collaboration">Cộng tác</string>
+    <string name="nav_profile">Cá nhân</string>
+    <string name="content_back">Quay lại</string>
+    <string name="content_notifications">Thông báo</string>
+    <string name="content_qr">Mã QR</string>
+    <string name="content_edit">Chỉnh sửa</string>
+    <string name="friend_count">%1$d bạn bè</string>
+    <string name="online_friend_count">%1$d đang online</string>
+    <string name="friend_request_count">%1$d lời mời</string>
+    <string name="friend_summary">Bạn đã kết nối với %1$d người bạn trên Zolo.</string>
+    <string name="friend_online">Đang hoạt động</string>
+    <string name="friend_from_database">Bạn bè trên Zolo</string>
+    <string name="friend_request_default_message">Muốn kết bạn với bạn</string>
+    <string name="content_message_friend">Nhắn tin với bạn bè</string>
+    <string name="content_accept_friend">Chấp nhận lời mời kết bạn</string>
+    <string name="content_decline_friend">Từ chối lời mời kết bạn</string>
+    <string name="friends_empty">Chưa có bạn bè</string>
+    <string name="friend_requests_empty">Không có lời mời kết bạn mới</string>
+    <string name="friends_load_failed">Không tải được danh bạ từ backend</string>
+    <string name="backend_unavailable">Không kết nối được backend. Hãy chạy server cổng 3000.</string>
     <string name="chat_no_messages">Chưa có tin nhắn nào</string>
     <string name="chat_send">Gửi</string>
     <string name="chat_input_hint">Nhập tin nhắn...</string>
     <string name="chat_typing">Đang nhập...</string>
     <string name="conversations_empty">Chưa có hội thoại nào</string>
 </resources>
-

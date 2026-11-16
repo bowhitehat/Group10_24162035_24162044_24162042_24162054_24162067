@@ -93,7 +93,16 @@ Trong Android Emulator, vào **Cộng tác** từ màn hình chính và đăng n
 Hai tài khoản demo `minh.nguyen@gmail.com` / `0912345678` và `bao.tran@gmail.com` / `0987654321` có mật khẩu `123456` và đã kết bạn.
 Minh có thể tạo nhóm rồi thêm Bảo Trân. Khi đăng nhập bằng tài khoản Bảo Trân, tải lại danh sách để thấy nhóm và thử bỏ phiếu hoặc cập nhật công việc được giao.
 
-Địa chỉ mặc định của bản debug là `http://10.0.2.2:3000/api/v1`. Có thể đổi địa chỉ khi build bằng
-`-PzoloApiUrl=https://may-chu-cua-ban/api/v1`. HTTP chỉ dùng cho bản debug.
+Địa chỉ mặc định của bản debug là `http://10.0.2.2:3000/api/v1`, chỉ phù hợp với Android Emulator.
+Khi chạy trên điện thoại thật, máy tính và điện thoại phải cùng mạng Wi-Fi. Thêm URL dùng địa chỉ IPv4
+của máy tính vào file `local.properties` (file này không được commit):
+
+```properties
+zoloApiUrl=http://192.168.1.10:3000/api/v1
+```
+
+Sau đó **Sync Project** và Run lại app. Android Studio sẽ tự dùng URL này ở mọi lần Run; mỗi thành viên
+đặt IP máy mình trong `local.properties`. Tham số dòng lệnh `-PzoloApiUrl=...` vẫn được ưu tiên nếu cần
+ghi đè tạm thời. HTTP chỉ dùng cho bản debug.
 TV1 và các module Cộng tác/UniSpace dùng chung backend và token đăng nhập.
 Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).

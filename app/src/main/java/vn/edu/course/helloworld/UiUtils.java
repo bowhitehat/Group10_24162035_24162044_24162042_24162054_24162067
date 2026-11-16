@@ -1,5 +1,8 @@
 package vn.edu.course.helloworld;
 
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.net.InetAddresses;
 import android.net.Uri;
 import android.os.Build;
@@ -28,8 +31,15 @@ final class UiUtils {
         });
     }
 
-    static boolean requiresLocalNetworkPermission(String apiUrl) {
+    static boolean requiresLocalNetworkPermission(Context context, String apiUrl) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) return false;
+        try {
+            context.getPackageManager().getPermissionInfo(
+                    Manifest.permission.ACCESS_LOCAL_NETWORK, 0);
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Một số ROM báo API 36 nhưng chưa triển khai quyền mạng cục bộ.
+            return false;
+        }
         String host = Uri.parse(apiUrl).getHost();
         if (host == null) return false;
         if (host.toLowerCase(Locale.ROOT).endsWith(".local")) return true;
