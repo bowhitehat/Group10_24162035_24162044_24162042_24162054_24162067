@@ -497,7 +497,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void run(Request request, Result onSuccess) {
         if (busy || afterLocalNetworkPermission != null) return;
-        if (UiUtils.requiresLocalNetworkPermission(getString(R.string.zolo_api_url))
+        if (UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         != PackageManager.PERMISSION_GRANTED) {
             afterLocalNetworkPermission = () -> run(request, onSuccess);

@@ -2,6 +2,17 @@
     alias(libs.plugins.android.application)
 }
 
+val localApiUrl = rootProject.file("local.properties")
+    .takeIf { it.exists() }
+    ?.readLines()
+    ?.firstOrNull { it.trim().startsWith("zoloApiUrl=") }
+    ?.substringAfter('=')
+    ?.trim()
+
+val zoloApiUrl = providers.gradleProperty("zoloApiUrl").orNull
+    ?: localApiUrl
+    ?: "http://10.0.2.2:3000/api/v1"
+
 if (file("google-services.json").exists()) {
     pluginManager.apply("com.google.gms.google-services")
 }
@@ -21,8 +32,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        resValue("string", "zolo_api_url",
-            providers.gradleProperty("zoloApiUrl").getOrElse("http://10.0.2.2:3000/api/v1"))
+        resValue("string", "zolo_api_url", zoloApiUrl)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

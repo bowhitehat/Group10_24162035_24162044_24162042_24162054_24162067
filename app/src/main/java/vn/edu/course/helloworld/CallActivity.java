@@ -156,9 +156,6 @@ public class CallActivity extends AppCompatActivity {
         ZoloApi zoloApi = ZoloApi.get(this);
         String token = zoloApi.getAccessToken();
         String baseUrl = getString(R.string.zolo_api_url);
-        if (!isEmulator() && baseUrl.contains("10.0.2.2")) {
-            baseUrl = baseUrl.replace("10.0.2.2", "192.168.153.205");
-        }
         String hostUrl = baseUrl.replaceAll("/api/v1.*$", "");
         String callHostUrl = hostUrl;
         if (callHostUrl.startsWith("http://")) {
@@ -190,17 +187,6 @@ public class CallActivity extends AppCompatActivity {
                 + "&signalingRoomId=" + (signalingRoomId != null ? signalingRoomId : "");
 
         webView.loadUrl(callUrl);
-    }
-
-    public static boolean isEmulator() {
-        return android.os.Build.FINGERPRINT.startsWith("generic")
-                || android.os.Build.FINGERPRINT.startsWith("unknown")
-                || android.os.Build.MODEL.contains("google_sdk")
-                || android.os.Build.MODEL.contains("Emulator")
-                || android.os.Build.MODEL.contains("Android SDK built for x86")
-                || android.os.Build.MANUFACTURER.contains("Genymotion")
-                || (android.os.Build.BRAND.startsWith("generic") && android.os.Build.DEVICE.startsWith("generic"))
-                || "google_sdk".equals(android.os.Build.PRODUCT);
     }
 
     @Override
