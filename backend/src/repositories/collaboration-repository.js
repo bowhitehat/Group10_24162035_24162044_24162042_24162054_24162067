@@ -44,7 +44,9 @@ export class CollaborationRepository {
   }
 
   capabilities() {
-    return { unispaceEnabled: this.unispaceEnabled };
+    return this.publishChange
+      ? { unispaceEnabled: this.unispaceEnabled, realtimeEnabled: true }
+      : { unispaceEnabled: this.unispaceEnabled };
   }
 
   async transaction(action) {

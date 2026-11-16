@@ -202,6 +202,7 @@ describe.skipIf(!testUrl)('TV4 Poll/Task with MySQL', () => {
     const outsiderChanges = [];
     const observed = (count) => vi.waitFor(() => expect(changes).toHaveLength(count));
     try {
+      expect(await send(owner, 'get', '/capabilities', undefined, 200)).toMatchObject({ realtimeEnabled: true });
       const viewer = await connect(member);
       const denied = await connect(outsider);
       viewer.on('collaboration_changed', (event) => changes.push(event));

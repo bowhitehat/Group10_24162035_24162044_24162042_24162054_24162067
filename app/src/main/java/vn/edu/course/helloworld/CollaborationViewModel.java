@@ -32,11 +32,13 @@ public final class CollaborationViewModel extends ViewModel {
     private long requestedSpaceId;
     private long messageSpaceId;
     private long requestedMessageId;
+    private long pendingRealtimeSpaceId;
     final MutableLiveData<JSONObject> sourceToView = new MutableLiveData<>();
     JSONObject taskSource;
     String taskRequestId;
     boolean signedIn;
     boolean unispaceEnabled;
+    boolean realtimeEnabled;
     String groupsError;
     JSONObject challenge;
     JSONArray groups = new JSONArray();
@@ -109,6 +111,8 @@ public final class CollaborationViewModel extends ViewModel {
         signedIn = false;
         challenge = null;
         unispaceEnabled = false;
+        realtimeEnabled = false;
+        cancelRealtimeRefresh();
         groupsError = null;
         groups = new JSONArray();
         group = null;
@@ -120,10 +124,11 @@ public final class CollaborationViewModel extends ViewModel {
         groupsError = null;
         run(() -> {
             try {
-                boolean integrated = hasUniSpaceIntegration();
+                JSONObject capabilities = readCapabilities();
                 JSONArray result = (JSONArray) transport.send("GET", GROUPS, null);
                 return () -> {
-                    unispaceEnabled = integrated;
+                    unispaceEnabled = capabilities.optBoolean("unispaceEnabled");
+                    realtimeEnabled = capabilities.optBoolean("realtimeEnabled");
                     groups = result;
                     group = null;
                     openRequestedSpace();
@@ -137,12 +142,11 @@ public final class CollaborationViewModel extends ViewModel {
         }, true);
     }
 
-    private boolean hasUniSpaceIntegration() throws IOException, JSONException {
+    private JSONObject readCapabilities() throws IOException, JSONException {
         try {
-            JSONObject capabilities = (JSONObject) transport.send("GET", GROUPS + "/capabilities", null);
-            return capabilities.optBoolean("unispaceEnabled");
+            return (JSONObject) transport.send("GET", GROUPS + "/capabilities", null);
         } catch (CollaborationApi.ApiException error) {
-            if (error.status == 404 || error.status == 422) return false;
+            if (error.status == 404 || error.status == 422) return new JSONObject();
             throw error;
         }
     }
@@ -177,6 +181,36 @@ public final class CollaborationViewModel extends ViewModel {
 
     void openGroup(long id) {
         run(() -> groupScreen(id), true);
+    }
+
+    void refreshRealtimeGroup(long id) {
+        if (!signedIn || !realtimeEnabled || group == null || group.optLong("id") != id) return;
+        pendingRealtimeSpaceId = id;
+        drainRealtimeRefresh();
+    }
+
+    void cancelRealtimeRefresh() {
+        pendingRealtimeSpaceId = 0;
+    }
+
+    private void drainRealtimeRefresh() {
+        if (pendingRealtimeSpaceId == 0 || Boolean.TRUE.equals(busy.getValue())) return;
+        long id = pendingRealtimeSpaceId;
+        cancelRealtimeRefresh();
+        if (!signedIn || !realtimeEnabled || group == null || group.optLong("id") != id) return;
+        run(() -> {
+            try {
+                return groupScreen(id);
+            } catch (CollaborationApi.ApiException error) {
+                if (error.status != 403 && error.status != 404) throw error;
+                return () -> {
+                    clearTaskSource();
+                    group = null;
+                    message.setValue(error.getMessage());
+                    loadGroups();
+                };
+            }
+        }, true);
     }
 
     void enableGroup(long id) {
@@ -323,6 +357,7 @@ public final class CollaborationViewModel extends ViewModel {
             if (cleared) return;
             busy.setValue(false);
             update.run();
+            drainRealtimeRefresh();
         });
     }
 
