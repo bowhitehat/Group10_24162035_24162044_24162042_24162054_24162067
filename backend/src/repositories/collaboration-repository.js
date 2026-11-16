@@ -36,7 +36,10 @@ function validateTaskDueDate(dueDate, previousDate = null) {
 }
 
 export class CollaborationRepository {
-  constructor(pool, { unispaceEnabled = false, spaceRepository = (db) => new MySqlSpaceRepository(db) } = {}) {
+  constructor(pool, {
+    unispaceEnabled = false,
+    spaceRepository = (db) => new MySqlSpaceRepository(db, { includeCollaborationGroups: unispaceEnabled }),
+  } = {}) {
     this.pool = pool;
     this.unispaceEnabled = unispaceEnabled;
     this.spaceRepository = spaceRepository;
@@ -139,7 +142,7 @@ export class CollaborationRepository {
         assert(channel, 409, 'NO_ACTIVE_CHANNEL', 'UniSpace cần có kênh chữ đang hoạt động');
         await db.execute('INSERT INTO collaboration_groups (space_id, channel_id) VALUES (?, ?)', [id, channel.id]);
       }
-      // Read through TV3 inside this transaction. Its old scope filter triggers rollback.
+      // Roll back the mapping if TV3 cannot open or list the shared space.
       await this.requireTv3Visibility(db, id, userId, true);
       return { id, enabled: true };
     }, true);
