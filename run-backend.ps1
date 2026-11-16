@@ -93,6 +93,8 @@ try {
         Write-Host 'Đang áp dụng schema chung database/zolo_mysql.sql...'
         & $nodeExecutable scripts/migrate.js
         if ($LASTEXITCODE -ne 0) { throw 'Migration MySQL thất bại.' }
+        & $nodeExecutable scripts/migrate-collaboration.js
+        if ($LASTEXITCODE -ne 0) { throw 'Migration vai trò Cộng tác thất bại.' }
     }
 
     if ($Seed -and -not $Memory) {

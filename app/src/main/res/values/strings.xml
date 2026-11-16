@@ -1,9 +1,9 @@
-
 <resources>
-    <string name="nav_collaboration">Cộng tác</string>
     <string name="app_name">Zolo</string>
+    <string name="open_chat_list">Mở danh sách hội thoại</string>
     <string name="nav_messages">Tin nhắn</string>
     <string name="nav_contacts">Danh bạ</string>
+    <string name="nav_collaboration">Cộng tác</string>
     <string name="nav_profile">Cá nhân</string>
     <string name="content_back">Quay lại</string>
     <string name="content_notifications">Thông báo</string>
@@ -23,4 +23,9 @@
     <string name="friend_requests_empty">Không có lời mời kết bạn mới</string>
     <string name="friends_load_failed">Không tải được danh bạ từ backend</string>
     <string name="backend_unavailable">Không kết nối được backend. Hãy chạy server cổng 3000.</string>
+    <string name="chat_no_messages">Chưa có tin nhắn nào</string>
+    <string name="chat_send">Gửi</string>
+    <string name="chat_input_hint">Nhập tin nhắn...</string>
+    <string name="chat_typing">Đang nhập...</string>
+    <string name="conversations_empty">Chưa có hội thoại nào</string>
 </resources>

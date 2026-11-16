@@ -1,6 +1,7 @@
 package vn.edu.course.helloworld;
 
 import org.json.JSONException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -12,6 +13,11 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 final class CollaborationApi {
+    @FunctionalInterface
+    interface AuthenticatedTransport {
+        Object send(String method, String path, JSONObject body) throws IOException, JSONException;
+    }
+
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private final OkHttpClient http = new OkHttpClient.Builder().followRedirects(false).build();
     private final String baseUrl;
@@ -74,13 +80,21 @@ final class CollaborationApi {
             String text = response.body() == null ? "" : response.body().string();
             if (!response.isSuccessful()) {
                 String message = "Máy chủ trả về lỗi " + response.code();
+                String validationMessage = null;
                 try {
                     JSONObject error = new JSONObject(text).optJSONObject("error");
-                    if (error != null) message = error.optString("message", message);
+                    if (error != null) {
+                        message = error.optString("message", message);
+                        JSONArray details = error.optJSONArray("details");
+                        if ("VALIDATION_ERROR".equals(error.optString("code")) && details != null) {
+                            JSONObject issue = details.optJSONObject(0);
+                            if (issue != null) validationMessage = issue.optString("message", message);
+                        }
+                    }
                 } catch (JSONException ignored) {
                     // Proxies may return a plain text error page.
                 }
-                throw new ApiException(response.code(), message);
+                throw new ApiException(response.code(), message, validationMessage);
             }
             return new JSONObject(text).get("data");
         }
@@ -88,10 +102,12 @@ final class CollaborationApi {
 
     static final class ApiException extends IOException {
         final int status;
+        final String validationMessage;
 
-        ApiException(int status, String message) {
+        ApiException(int status, String message, String validationMessage) {
             super(message);
             this.status = status;
+            this.validationMessage = validationMessage;
         }
     }
 }

@@ -53,6 +53,9 @@ final class ZoloApi {
         credentials = sessionStore.load();
         deviceUid = DeviceIds.get(context);
         String baseUrl = context.getString(R.string.zolo_api_url);
+        if (!CallActivity.isEmulator() && baseUrl.contains("10.0.2.2")) {
+            baseUrl = baseUrl.replace("10.0.2.2", "192.168.153.205");
+        }
         if (!baseUrl.endsWith("/")) baseUrl += "/";
 
         OkHttpClient client = new OkHttpClient.Builder()
@@ -76,6 +79,11 @@ final class ZoloApi {
 
     boolean hasSession() {
         return credentials != null;
+    }
+
+    String getAccessToken() {
+        SecureSessionStore.Credentials c = credentials;
+        return c != null ? c.accessToken : null;
     }
 
     OtpResult requestRegistrationOtp(String account) throws IOException {
