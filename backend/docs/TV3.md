@@ -18,7 +18,7 @@ Mở thư mục gốc bằng Android Studio và chạy cấu hình **app** trên
 
 APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Bản debug trên emulator mặc định gọi `http://10.0.2.2:3000/api/v1`. Tham số Gradle `-PzoloApiUrl=https://may-chu-cua-ban/api/v1` cấu hình địa chỉ backend dùng chung cho UniSpace và Cộng tác.
 
-1. Ở màn hình TV1, nhập email demo `minh.nguyen@gmail.com`, mật khẩu `123456` và OTP prototype `482615`.
+1. Ở màn hình TV1, nhập email demo `minh.nguyen@gmail.com`, mật khẩu `123456` và OTP do backend hiển thị ở chế độ demo nếu tài khoản yêu cầu OTP.
 2. Vào **Tin nhắn → Mở UniSpace**. Đăng nhập bằng email và mật khẩu trên. Trên Android 17, chọn **Cho phép** khi bản debug hỏi quyền truy cập mạng nội bộ. Nhập mã OTP backend được hiển thị trên màn hình UniSpace khi chạy local.
 3. Tạo UniSpace. Kiểm tra kênh **# chung** và vai trò **Owner**. Mở kênh để xem hoặc sao chép ID hội thoại.
 4. Tạo kênh **android** và thêm thành viên theo username `bao.tran`. Quay lại danh sách UniSpace, chọn **Đổi tài khoản UniSpace**, rồi đăng nhập `bao.tran@gmail.com` (mật khẩu `123456`). Với quyền **Member**, Bảo Trân thấy kênh nhưng không có nút tạo kênh hoặc thêm thành viên.
@@ -35,9 +35,28 @@ Dùng schema chung `database/zolo_mysql.sql` của nhóm. Đặt biến `ZOLO_DB
 .\run-backend.ps1 -Migrate -Seed
 ```
 
-Các lần sau chạy `.\run-backend.ps1`. MySQL lưu lại UniSpace khi khởi động lại backend. UniSpace quản lý nhóm của TV3, còn nhóm Cộng tác của TV4 tiếp tục được quản lý trong tab Cộng tác.
+Các lần sau chạy `.\run-backend.ps1`. MySQL lưu UniSpace qua các lần khởi động backend.
 
-Đề xuất dùng chung ID nhóm và quyền thành viên nằm trong [tài liệu phối hợp TV3 và TV4](TV3-TV4.md).
+## Test UniSpace dùng chung với TV4
+
+Dừng backend cũ ở cổng 3000. Dùng MySQL 8 và chạy từ thư mục gốc của project trong PowerShell.
+
+```powershell
+$env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+$env:COLLABORATION_UNISPACE_ENABLED = "true"
+.\run-backend.ps1 -Migrate -Seed
+```
+
+Dùng cùng tài khoản `minh.nguyen@gmail.com`, mật khẩu demo `123456` cho các màn hình đăng nhập. Khi chạy local, nhập OTP backend hiển thị trên từng màn hình nếu được yêu cầu.
+
+1. Mở **Tin nhắn → Mở UniSpace** và tạo nhóm `Test dùng chung TV3 TV4`. Kiểm tra nhóm có kênh **# chung**.
+2. Mở tab **Cộng tác** và bấm **Bật Cộng tác · Test dùng chung TV3 TV4**. Vào nhóm, tạo một bình chọn và một công việc.
+3. Quay lại **UniSpace** và bấm **Làm mới**. Nhóm xuất hiện một lần. Kiểm tra vẫn mở được chi tiết và thấy kênh **# chung**.
+4. Đổi tên nhóm trong UniSpace rồi mở lại **Cộng tác**. Tên mới xuất hiện cùng bình chọn và công việc đã tạo.
+5. Thêm `bao.tran` trong UniSpace. Đăng nhập `bao.tran@gmail.com` ở Cộng tác để kiểm tra thành viên thấy nhóm và có thể bỏ phiếu. Xóa Bảo Trân từ UniSpace bằng tài khoản Minh, rồi kiểm tra nhóm biến mất khi Bảo Trân mở lại cả hai danh sách.
+6. Nếu MySQL đã có nhóm Cộng tác từ trước, mở nhóm đó trong cả hai màn hình. Kiểm tra bình chọn, số phiếu, công việc và người được giao vẫn khớp với dữ liệu cũ.
+
+Backend dùng cùng `spaces.id` ở hai màn hình. Cộng tác gắn vào kênh đang có và dùng `space_members` cho quyền truy cập. Xem [hợp đồng tích hợp TV3 và TV4](TV3-TV4.md).
 
 ## API cho các module
 
@@ -71,3 +90,12 @@ pnpm test
 ```
 
 Bộ test TV3 kiểm tra xác thực, phân quyền, chặn thao tác nhầm UniSpace và đồng bộ quyền truy cập hội thoại.
+
+Để chạy thêm test tích hợp bằng MySQL thật, dùng tài khoản MySQL kiểm thử có quyền tạo và xóa schema tạm. URL trỏ tới máy chủ MySQL và để trống tên database. Mã hóa URL cho ký tự đặc biệt trong mật khẩu.
+
+```powershell
+$env:ZOLO_TEST_MYSQL_URL = "mysql://tai_khoan_test:mat_khau_test@127.0.0.1:3306"
+pnpm test --testTimeout=20000
+```
+
+Bộ test `collaboration-unispace-mysql.test.js` dùng repository mặc định của backend để kiểm tra cùng `spaceId`, nhóm TV4 cũ đã migration, quyền thành viên và thao tác bật Cộng tác đồng thời.

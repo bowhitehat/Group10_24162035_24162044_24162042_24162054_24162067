@@ -1,6 +1,6 @@
 import { ApiError } from '../utils/api-error.js';
 
-const uniSpaceScope = 'NOT EXISTS (SELECT 1 FROM collaboration_groups g WHERE g.space_id = s.id)';
+const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WHERE g.space_id = s.id))';
 
 const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility';
 const roleFields = 'id, name, position, permissions, is_default AS isDefault';
@@ -13,15 +13,19 @@ function mapRole(row) {
 }
 
 export class MySqlSpaceRepository {
-  constructor(db) {
+  constructor(db, { includeCollaborationGroups = false } = {}) {
     this.db = db;
+    this.includeCollaborationGroups = includeCollaborationGroups;
   }
 
   async transaction(action) {
     const connection = await this.db.getConnection();
     try {
       await connection.beginTransaction();
-      const result = await action(new MySqlSpaceRepository(connection));
+      const tx = new MySqlSpaceRepository(connection, {
+        includeCollaborationGroups: this.includeCollaborationGroups,
+      });
+      const result = await action(tx);
       await connection.commit();
       return result;
     } catch (error) {
@@ -44,12 +48,12 @@ export class MySqlSpaceRepository {
     return this.rows(`SELECT ${spaceFields} FROM spaces s
       JOIN space_members m ON m.space_id = s.id
       WHERE m.user_id = ? AND m.left_at IS NULL AND s.deleted_at IS NULL AND ${uniSpaceScope}
-      ORDER BY s.id DESC`, [userId]);
+      ORDER BY s.id DESC`, [userId, this.includeCollaborationGroups]);
   }
 
   async findSpaceForUpdate(spaceId) {
     const rows = await this.rows(`SELECT ${spaceFields} FROM spaces s
-      WHERE s.id = ? AND s.deleted_at IS NULL AND ${uniSpaceScope} FOR UPDATE`, [spaceId]);
+      WHERE s.id = ? AND s.deleted_at IS NULL AND ${uniSpaceScope} FOR UPDATE`, [spaceId, this.includeCollaborationGroups]);
     return rows[0];
   }
 
