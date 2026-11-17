@@ -23,7 +23,9 @@ export function createContainer(config, overrides = {}) {
   );
   const spaceRepository = overrides.spaceRepository ?? (config.db.mode === 'memory'
     ? new MemorySpaceRepository(repository)
-    : new MySqlSpaceRepository(repository.pool));
+    : new MySqlSpaceRepository(repository.pool, {
+      includeCollaborationGroups: config.collaboration.unispaceEnabled,
+    }));
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
   const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
   const notificationService = new NotificationService(repository, fcmProvider);

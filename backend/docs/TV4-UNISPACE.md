@@ -22,7 +22,7 @@ Kênh đã lưu trữ giữ ánh xạ và lịch sử. API trả `409 CHANNEL_AR
 
 Chạy `run-backend.ps1 -Migrate` trên cấu hình MySQL để áp dụng schema chung và migration vai trò. Có thể chạy riêng `node scripts/migrate-collaboration.js` từ `backend` với cấu hình MySQL đã nạp. Migration bổ sung Owner/Admin/Member và gán các liên kết vai trò còn trống. Chỉ nhóm cũ chưa có vai trò mới lấy Admin lịch sử từ hội thoại. Giao dịch rollback nếu phát hiện ánh xạ kênh sai Space. Các ID và lịch sử Poll, Task, Vote, Assignment, Conversation được giữ.
 
-`COLLABORATION_UNISPACE_ENABLED` mặc định là `false`. Trước khi bật, TV3 cần cập nhật list và detail để hiện Space đã có ánh xạ `collaboration_groups`, gồm nhóm TV4 đã chạy migration. Việc thêm, xóa, đổi vai trò và lưu trữ kênh tiếp tục khóa cùng hàng `spaces`. Khi bật một Space, TV4 kiểm tra list và detail của repository TV3 trong cùng giao dịch. Bộ lọc cũ làm thao tác trả `503 TV3_COMPATIBILITY_REQUIRED` và rollback ánh xạ.
+`COLLABORATION_UNISPACE_ENABLED` mặc định là `false`. Khi bật, danh sách và chi tiết UniSpace bao gồm cả Space đã có ánh xạ `collaboration_groups`, kể cả nhóm TV4 cũ sau migration. Việc thêm, xóa, đổi vai trò và lưu trữ kênh tiếp tục khóa cùng hàng `spaces`. Khi bật một Space, TV4 kiểm tra list và detail của repository TV3 trong cùng giao dịch. Thao tác trả `503 TV3_COMPATIBILITY_REQUIRED` và rollback ánh xạ nếu repository TV3 được cấu hình để ẩn nhóm đã bật Cộng tác.
 
 Android có điểm mở `CollaborationActivity.forSpace(context, spaceId)` để TV3 nối từ chi tiết UniSpace. Tab Cộng tác cũng chọn Space từ cùng một danh sách. Hành vi nhóm Cộng tác cũ tiếp tục dùng được khi cờ tích hợp tắt.
 
@@ -32,4 +32,4 @@ Android có điểm mở `CollaborationActivity.forSpace(context, spaceId)` đ�
 
 ## Kiểm thử
 
-Đặt `ZOLO_TEST_MYSQL_URL` trỏ tới máy chủ MySQL kiểm thử rồi chạy `pnpm test` từ thư mục `backend`. Bộ test UniSpace dùng schema tạm và kiểm tra rollback, vai trò, lưu trữ kênh, phiếu đồng thời và dữ liệu nhóm cũ. Nhánh TV3 tương thích được mô phỏng bằng repository kiểm thử thay bộ lọc list/detail, còn các thao tác chạy qua SpaceService thật trên MySQL. Cần nghiệm thu lại với code TV3 và phiên dùng chung của TV1 trước khi bật tích hợp cho nhóm.
+Đặt `ZOLO_TEST_MYSQL_URL` trỏ tới máy chủ MySQL kiểm thử rồi chạy `pnpm test` từ thư mục `backend`. Bộ test UniSpace dùng schema tạm và kiểm tra rollback, vai trò, lưu trữ kênh, phiếu đồng thời và dữ liệu nhóm cũ. Các ca bật Cộng tác thành công chạy qua `createContainer` và các repository mặc định trên MySQL. Ca kiểm tra rollback cấu hình repository TV3 ở chế độ cũ để kiểm tra xử lý khi bật hai phần không đồng bộ.

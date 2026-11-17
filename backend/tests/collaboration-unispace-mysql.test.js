@@ -22,42 +22,12 @@ let admin;
 let pool;
 let legacyApi;
 let guardedApi;
-let detailOnlyApi;
-let compatibleApi;
-let compatibleCollaboration;
+let sharedApi;
+let sharedCollaboration;
 let owner;
 let member;
 let custom;
 let outsider;
-
-// Test fixture for TV3 after it removes the current collaboration_groups exclusion.
-// Production SpaceService and every mutation still run on MySQL.
-class CompatibleSpaceRepository extends MySqlSpaceRepository {
-  transaction(action) {
-    return super.transaction((tx) => action(new CompatibleSpaceRepository(tx.db)));
-  }
-
-  list(userId) {
-    return this.rows(
-      `SELECT s.id, s.name FROM spaces s JOIN space_members sm ON sm.space_id = s.id
-       WHERE sm.user_id = ? AND sm.left_at IS NULL AND s.deleted_at IS NULL`, [userId],
-    );
-  }
-
-  async findSpaceForUpdate(id) {
-    const [space] = await this.rows(
-      `SELECT id, owner_id AS ownerId, name, description, visibility FROM spaces
-       WHERE id = ? AND deleted_at IS NULL FOR UPDATE`, [id],
-    );
-    return space;
-  }
-}
-
-class DetailOnlySpaceRepository extends CompatibleSpaceRepository {
-  list(userId) {
-    return MySqlSpaceRepository.prototype.list.call(this, userId);
-  }
-}
 
 async function send(api, actor, method, path, expected, body) {
   const pending = api[method]('/api/v1' + path).set('Authorization', 'Bearer ' + actor.accessToken);
@@ -110,21 +80,15 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       { repository, otpProvider });
     const enabled = testConfig({ DB_MODE: 'mysql', COLLABORATION_UNISPACE_ENABLED: 'true' });
     legacyApi = request(createApp(legacy));
-    guardedApi = request(createApp(createContainer(enabled, { repository, otpProvider })));
-    const compatible = createContainer(enabled, {
-      repository, otpProvider, spaceRepository: new CompatibleSpaceRepository(pool),
-    });
-    detailOnlyApi = request(createApp({
-      ...compatible,
+    const shared = createContainer(enabled, { repository, otpProvider });
+    sharedApi = request(createApp(shared));
+    sharedCollaboration = shared.collaboration;
+    guardedApi = request(createApp({
+      ...shared,
       collaboration: new CollaborationRepository(pool, {
-        unispaceEnabled: true, spaceRepository: (db) => new DetailOnlySpaceRepository(db),
+        unispaceEnabled: true, spaceRepository: (db) => new MySqlSpaceRepository(db),
       }),
     }));
-    compatible.collaboration = new CollaborationRepository(pool, {
-      unispaceEnabled: true, spaceRepository: (db) => new CompatibleSpaceRepository(db),
-    });
-    compatibleCollaboration = compatible.collaboration;
-    compatibleApi = request(createApp(compatible));
     await seedDemo(repository);
     await repository.createUser({
       username: 'tv4.outsider', email: 'tv4.outsider@example.test', phoneE164: null,
@@ -161,17 +125,16 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     }
   });
 
-  it('rolls back a new mapping with current TV3 and leaves the UniSpace visible', async () => {
+  it('keeps legacy mode and rolls back if the TV3 repository still excludes mapped spaces', async () => {
     const space = await send(legacyApi, owner, 'post', '/spaces', 201, { name: 'UniSpace hiện tại' });
     const path = groups + '/' + space.id;
     expect(await send(legacyApi, owner, 'get', groups + '/capabilities', 200)).toEqual({ unispaceEnabled: false });
     expect(await send(legacyApi, owner, 'post', path + '/enable', 503)).toMatchObject({ code: 'UNISPACE_INTEGRATION_DISABLED' });
-    expect(await send(guardedApi, outsider, 'post', path + '/enable', 404)).toMatchObject({ code: 'GROUP_NOT_FOUND' });
-    expect(await send(guardedApi, owner, 'post', path + '/tasks', 409,
+    expect(await send(sharedApi, outsider, 'post', path + '/enable', 404)).toMatchObject({ code: 'GROUP_NOT_FOUND' });
+    expect(await send(sharedApi, owner, 'post', path + '/tasks', 409,
       { title: 'Chưa bật', description: null, assigneeId: null, dueDate: null }))
       .toMatchObject({ code: 'COLLABORATION_NOT_ENABLED' });
     expect(await send(guardedApi, owner, 'post', path + '/enable', 503)).toMatchObject({ code: 'TV3_COMPATIBILITY_REQUIRED' });
-    expect(await send(detailOnlyApi, owner, 'post', path + '/enable', 503)).toMatchObject({ code: 'TV3_COMPATIBILITY_REQUIRED' });
     const [rows] = await pool.execute('SELECT space_id FROM collaboration_groups WHERE space_id = ?', [space.id]);
     expect(rows).toEqual([]);
     expect(await send(legacyApi, owner, 'get', '/spaces/' + space.id, 200)).toMatchObject({ id: space.id });
@@ -180,7 +143,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
   });
 
   it('uses one Space and enforces membership, role, poll scope and archived channels', async () => {
-    const api = compatibleApi;
+    const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Nhóm dùng chung' });
     const spacePath = '/spaces/' + space.id;
     const path = groups + '/' + space.id;
@@ -193,7 +156,10 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await Promise.all([send(api, owner, 'post', path + '/enable', 200), send(api, owner, 'post', path + '/enable', 200)]);
     const detail = await send(api, owner, 'get', spacePath, 200);
     expect(detail.channels).toEqual([original]);
-    expect((await send(api, owner, 'get', groups, 200)).filter((group) => group.id === space.id)).toHaveLength(1);
+    expect((await send(api, member, 'get', '/spaces', 200)).filter((group) => group.id === space.id))
+      .toEqual([expect.objectContaining({ name: 'Nhóm dùng chung' })]);
+    expect((await send(api, member, 'get', groups, 200)).filter((group) => group.id === space.id))
+      .toEqual([expect.objectContaining({ enabled: true, channelId: original.id })]);
     expect(await send(api, member, 'get', path, 200)).toMatchObject({
       id: space.id, channelId: original.id, conversationId: original.conversationId,
       role: 'MEMBER', canCreatePoll: false, canCreateTask: false, legacyManagement: false,
@@ -203,6 +169,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     const taskInput = { title: 'Viết báo cáo', description: null, assigneeId: member.user.id, dueDate: null };
     await send(api, owner, 'patch', path, 409, { name: 'Tên khác' });
     await send(api, owner, 'post', groups, 409, { name: 'Nhóm trùng' });
+    await send(api, owner, 'patch', spacePath, 200, { name: 'Đổi tên trong UniSpace' });
+    expect(await send(api, member, 'get', path, 200))
+      .toMatchObject({ id: space.id, name: 'Đổi tên trong UniSpace' });
     await send(api, member, 'post', path + '/polls', 403, pollInput);
     await send(api, member, 'post', path + '/tasks', 403, taskInput);
     const adminRole = roles.find((role) => role.name === 'Admin');
@@ -239,6 +208,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await send(api, member, 'patch', path + '/tasks/' + task.id + '/status', 200, { status: 'DONE' });
     await send(api, member, 'post', path + '/polls/' + poll.id + '/close', 200);
     await send(api, owner, 'delete', spacePath + '/members/' + member.user.id, 200);
+    await send(api, member, 'get', spacePath, 404);
+    expect((await send(api, member, 'get', '/spaces', 200)).some((group) => group.id === space.id)).toBe(false);
+    expect((await send(api, member, 'get', groups, 200)).some((group) => group.id === space.id)).toBe(false);
     await send(api, member, 'get', path, 404);
     await send(api, member, 'put', vote, 404, { optionId: first.id });
     await send(api, member, 'patch', path + '/tasks/' + task.id + '/status', 404, { status: 'TODO' });
@@ -277,7 +249,16 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await migrateCollaborationRoles(pool);
     const roles = await roleRows();
     expect(roles.map((role) => role.name)).toEqual(['Owner', 'Admin', 'Member']);
-    const before = await send(compatibleApi, member, 'get', path, 200);
+    const spacePath = '/spaces/' + old.spaceId;
+    await send(legacyApi, member, 'get', spacePath, 404);
+    expect((await send(legacyApi, member, 'get', '/spaces', 200)).some((space) => space.id === old.spaceId)).toBe(false);
+    expect((await send(sharedApi, member, 'get', '/spaces', 200)).filter((space) => space.id === old.spaceId))
+      .toEqual([expect.objectContaining({ name: 'Nhóm TV4 cũ' })]);
+    expect(await send(sharedApi, member, 'get', spacePath, 200)).toMatchObject({
+      id: old.spaceId, access: { role: { name: 'Admin' } },
+      channels: [expect.objectContaining({ id: old.channelId, conversationId: old.conversationId })],
+    });
+    const before = await send(sharedApi, member, 'get', path, 200);
     expect(before).toMatchObject({
       id: old.spaceId, channelId: old.channelId, conversationId: old.conversationId, role: 'ADMIN',
       tasks: [expect.objectContaining({ id: task.id, assigneeId: member.user.id })],
@@ -287,11 +268,11 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     });
     await migrateCollaborationRoles(pool);
     expect(await roleRows()).toEqual(roles);
-    expect(await send(compatibleApi, member, 'get', path, 200)).toEqual(before);
+    expect(await send(sharedApi, member, 'get', path, 200)).toEqual(before);
   }, 20_000);
 
   it('creates one linked task from a readable message and rejects cross-space or unauthorized requests', async () => {
-    const api = compatibleApi;
+    const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Smart Action' });
     const spacePath = '/spaces/' + space.id;
     const path = groups + '/' + space.id;
@@ -348,9 +329,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     expect((await send(api, owner, 'get', path, 200)).tasks).toEqual(detail.tasks);
 
     // This assertion is enabled when the independent realtime branch is present.
-    if (typeof compatibleCollaboration.withRealtimeAccess === 'function') {
+    if (typeof sharedCollaboration.withRealtimeAccess === 'function') {
       const changes = [];
-      compatibleCollaboration.publishChange = (event) => changes.push(event);
+      sharedCollaboration.publishChange = (event) => changes.push(event);
       try {
         const request = { ...form, requestId: randomUUID() };
         const result = await send(api, owner, 'post', action, 201, request);
@@ -359,7 +340,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
           type: 'task_created', spaceId: space.id, resourceId: result.id,
         })]);
       } finally {
-        compatibleCollaboration.publishChange = null;
+        sharedCollaboration.publishChange = null;
       }
     }
   }, 30_000);

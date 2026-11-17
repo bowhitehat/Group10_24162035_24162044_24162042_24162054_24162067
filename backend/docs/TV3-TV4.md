@@ -27,7 +27,7 @@
 
 ## 3. Phụ thuộc quan trọng – không gây mất nhóm
 
-**Lỗi tích hợp phải xử lý trước khi gắn ánh xạ mới:** `backend/src/repositories/mysql-space-repository.js` của TV3 hiện lọc `NOT EXISTS (SELECT 1 FROM collaboration_groups ...)` khi liệt kê/mở UniSpace. Nếu tạo bản ghi `collaboration_groups` cho một UniSpace mà chưa sửa TV3, UniSpace sẽ biến mất khỏi màn TV3.
+Chế độ tích hợp dùng `COLLABORATION_UNISPACE_ENABLED=true` cho cả hai module. TV3 liệt kê và mở Space đã có ánh xạ Cộng tác trong chế độ này. TV4 kiểm tra khả năng hiển thị của TV3 trong giao dịch bật Cộng tác để hoàn tác ánh xạ nếu hai module lệch cấu hình.
 
 Thứ tự bắt buộc:
 1. TV3 cập nhật list/detail/permission để UniSpace vẫn hiển thị các `spaces` đã bật Collaboration; thống nhất cách xác minh kênh và member khi lưu trữ.
