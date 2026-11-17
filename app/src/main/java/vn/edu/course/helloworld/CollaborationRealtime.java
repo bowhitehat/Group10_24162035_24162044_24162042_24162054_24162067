@@ -1,5 +1,7 @@
 package vn.edu.course.helloworld;
 
+import android.os.Handler;
+
 import org.json.JSONObject;
 
 import java.util.Arrays;
@@ -18,11 +20,15 @@ final class CollaborationRealtime {
     private static final String JOIN = "collaboration_join";
     private static final String LEAVE = "collaboration_leave";
     private static final String CHANGED = "collaboration_changed";
+    private static final String RETRYABLE_ERROR = "COLLABORATION_UNAVAILABLE";
+    private static final int MAX_JOIN_ATTEMPTS = 3;
+    private static final long INITIAL_RETRY_DELAY_MS = 500;
     private static final List<String> CHANGES = Arrays.asList(
             "poll_created", "poll_updated", "poll_closed", "task_created", "task_updated");
     private final Socket socket;
     private final Executor main;
     private final Executor socketThread;
+    private final RetryScheduler retries;
     private final LongConsumer refresh;
     private final Emitter.Listener connected;
     private final Emitter.Listener disconnected;
@@ -30,16 +36,23 @@ final class CollaborationRealtime {
     private long spaceId;
     private long revision;
     private String connectionId;
+    private int attempts;
+    private Runnable cancelRetry;
     private boolean joined;
 
-    CollaborationRealtime(Socket socket, Executor main, LongConsumer refresh) {
-        this(socket, main, EventThread::exec, refresh);
+    CollaborationRealtime(Socket socket, Handler main, LongConsumer refresh) {
+        this(socket, main::post, EventThread::exec, (task, delayMs) -> {
+            main.postDelayed(task, delayMs);
+            return () -> main.removeCallbacks(task);
+        }, refresh);
     }
 
-    CollaborationRealtime(Socket socket, Executor main, Executor socketThread, LongConsumer refresh) {
+    CollaborationRealtime(Socket socket, Executor main, Executor socketThread,
+                          RetryScheduler retries, LongConsumer refresh) {
         this.socket = socket;
         this.main = main;
         this.socketThread = socketThread;
+        this.retries = retries;
         this.refresh = refresh;
         connected = args -> main.execute(this::joinIfConnected);
         disconnected = args -> main.execute(this::resetJoin);
@@ -67,7 +80,12 @@ final class CollaborationRealtime {
 
     private void resetJoin() {
         revision++;
+        if (cancelRetry != null) {
+            cancelRetry.run();
+            cancelRetry = null;
+        }
         connectionId = null;
+        attempts = 0;
         joined = false;
     }
 
@@ -75,16 +93,22 @@ final class CollaborationRealtime {
         if (spaceId == 0 || !socket.connected()) return;
         String id = socket.id();
         if (id == null || id.equals(connectionId)) return;
+        resetJoin();
         connectionId = id;
+        emitJoin(id);
+    }
+
+    private void emitJoin(String id) {
+        attempts++;
         long requestedSpace = spaceId;
         long attempt = ++revision;
         onConnection(id, () -> socket.emit(JOIN, new Object[]{space(requestedSpace)}, new AckWithTimeout(5_000) {
             @Override public void onSuccess(Object... args) {
-                main.execute(() -> finishJoin(attempt, id, requestedSpace, payload(args)));
+                main.execute(() -> finishJoin(attempt, id, requestedSpace, payload(args), false));
             }
 
             @Override public void onTimeout() {
-                main.execute(() -> finishJoin(attempt, id, requestedSpace, null));
+                main.execute(() -> finishJoin(attempt, id, requestedSpace, null, true));
             }
         }));
     }
@@ -97,14 +121,27 @@ final class CollaborationRealtime {
         });
     }
 
-    private void finishJoin(long attempt, String id, long requestedSpace, JSONObject reply) {
-        if (attempt != revision || !socket.connected() || !id.equals(socket.id())) return;
+    private void finishJoin(long attempt, String id, long requestedSpace, JSONObject reply, boolean timedOut) {
+        if (!isCurrent(attempt, id)) return;
+        long finishedAttempt = ++revision;
         JSONObject data = reply == null ? null : reply.optJSONObject("data");
         joined = reply != null && reply.optBoolean("success") && data != null
                 && data.optLong("spaceId") == requestedSpace;
-        // After a successful rejoin, REST catches changes missed while disconnected.
-        // REST also remains available if the socket could not join.
-        refresh.accept(requestedSpace);
+        JSONObject error = reply == null ? null : reply.optJSONObject("error");
+        boolean retryable = timedOut || (error != null && RETRYABLE_ERROR.equals(error.optString("code")));
+        if (!joined && retryable && attempts < MAX_JOIN_ATTEMPTS) {
+            cancelRetry = retries.schedule(() -> {
+                if (!isCurrent(finishedAttempt, id)) return;
+                cancelRetry = null;
+                emitJoin(id);
+            }, INITIAL_RETRY_DELAY_MS * attempts);
+        }
+        // Also recheck REST access if an earlier transient failure is followed by a denial.
+        if (joined || attempts == 1 || !retryable) refresh.accept(requestedSpace);
+    }
+
+    private boolean isCurrent(long expectedRevision, String id) {
+        return revision == expectedRevision && socket.connected() && id.equals(socket.id());
     }
 
     private void onChange(JSONObject change) {
@@ -121,5 +158,9 @@ final class CollaborationRealtime {
 
     private static JSONObject space(long id) {
         return new JSONObject(Collections.singletonMap("spaceId", id));
+    }
+
+    interface RetryScheduler {
+        Runnable schedule(Runnable retry, long delayMs);
     }
 }

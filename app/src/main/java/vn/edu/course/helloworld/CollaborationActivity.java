@@ -182,7 +182,7 @@ public class CollaborationActivity extends AppCompatActivity {
     private void watchRealtimeGroup() {
         if (!realtimeStarted || realtimeSocket == null) return;
         if (realtime == null) {
-            realtime = new CollaborationRealtime(realtimeSocket, realtimeMain::post, this::scheduleRealtimeReload);
+            realtime = new CollaborationRealtime(realtimeSocket, realtimeMain, this::scheduleRealtimeReload);
         }
         long spaceId = model.signedIn && model.realtimeEnabled && model.group != null
                 ? model.group.optLong("id") : 0;
