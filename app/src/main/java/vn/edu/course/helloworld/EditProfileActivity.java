@@ -27,10 +27,14 @@ import vn.edu.course.helloworld.databinding.ActivityEditProfileBinding;
 public class EditProfileActivity extends AppCompatActivity {
     private static final DateTimeFormatter DISPLAY_DATE =
             DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
+    private static final String STATE_IMAGE_KIND = "profile.imageKind";
+    private static final String STATE_DRAFT = "profile.draft";
+    private static final String STATE_BUSY = "profile.busy";
 
     private ActivityEditProfileBinding binding;
     private ZoloApi api;
     private boolean busy;
+    private boolean profileLoaded;
     private String pendingImageKind = "AVATAR";
     private final ActivityResultLauncher<String> imagePicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), uri -> {
@@ -44,6 +48,9 @@ public class EditProfileActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api = ZoloApi.get(this);
+        if (savedInstanceState != null) {
+            pendingImageKind = savedInstanceState.getString(STATE_IMAGE_KIND, "AVATAR");
+        }
 
         binding.backButton.setOnClickListener(view -> finish());
         binding.saveProfileButton.setOnClickListener(view -> saveProfile());
@@ -53,10 +60,52 @@ public class EditProfileActivity extends AppCompatActivity {
         binding.editAvatarImage.setOnClickListener(view -> pickImage("AVATAR"));
         binding.editCoverPreview.setOnClickListener(view -> pickImage("COVER"));
         binding.editCoverImage.setOnClickListener(view -> pickImage("COVER"));
-        loadProfile();
+        Bundle draft = savedInstanceState == null ? null
+                : savedInstanceState.getBundle(STATE_DRAFT);
+        if (draft == null) {
+            loadProfile(false);
+        } else {
+            restoreDraft(draft);
+            // A completed upload may belong to the previous Activity instance.
+            if (savedInstanceState.getBoolean(STATE_BUSY)) loadProfile(true);
+        }
     }
 
-    private void loadProfile() {
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString(STATE_IMAGE_KIND, pendingImageKind);
+        outState.putBoolean(STATE_BUSY, busy);
+        if (profileLoaded) {
+            Bundle draft = new Bundle();
+            draft.putString("name", UiUtils.text(binding.editNameInput.getText()));
+            draft.putString("username", UiUtils.text(binding.editUsernameInput.getText()));
+            draft.putString("bio", UiUtils.text(binding.editBioInput.getText()));
+            draft.putString("birthday", UiUtils.text(binding.editBirthdayInput.getText()));
+            draft.putString("avatar", UiUtils.text(binding.editAvatarUrlInput.getText()));
+            draft.putString("cover", UiUtils.text(binding.editCoverUrlInput.getText()));
+            draft.putCharSequence("phone", binding.verifiedPhoneText.getText());
+            draft.putCharSequence("email", binding.verifiedEmailText.getText());
+            outState.putBundle(STATE_DRAFT, draft);
+        }
+        super.onSaveInstanceState(outState);
+    }
+
+    private void restoreDraft(Bundle draft) {
+        binding.editNameInput.setText(draft.getString("name"));
+        binding.editUsernameInput.setText(draft.getString("username"));
+        binding.editBioInput.setText(draft.getString("bio"));
+        binding.editBirthdayInput.setText(draft.getString("birthday"));
+        binding.editAvatarUrlInput.setText(draft.getString("avatar"));
+        binding.editCoverUrlInput.setText(draft.getString("cover"));
+        binding.verifiedPhoneText.setText(draft.getCharSequence("phone"));
+        binding.verifiedEmailText.setText(draft.getCharSequence("email"));
+        binding.editAvatar.setText(ProfileFormatter.initials(draft.getString("name")));
+        binding.editAvatarImage.setImageUrl(draft.getString("avatar"));
+        binding.editCoverImage.setImageUrl(draft.getString("cover"));
+        profileLoaded = true;
+    }
+
+    private void loadProfile(boolean imagesOnly) {
         setBusy(true);
         ZoloApi.IO.execute(() -> {
             try {
@@ -64,7 +113,15 @@ public class EditProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    bindProfile(me);
+                    if (imagesOnly) {
+                        binding.editAvatarUrlInput.setText(me.avatarUrl);
+                        binding.editCoverUrlInput.setText(me.coverUrl);
+                        binding.editAvatarImage.setImageUrl(me.avatarUrl);
+                        binding.editCoverImage.setImageUrl(me.coverUrl);
+                    } else {
+                        bindProfile(me);
+                    }
+                    profileLoaded = true;
                 });
             } catch (IOException error) {
                 showError(error);
@@ -179,7 +236,9 @@ public class EditProfileActivity extends AppCompatActivity {
                         binding.editCoverUrlInput.setText(saved.coverUrl);
                         binding.editCoverImage.setImageUrl(saved.coverUrl);
                     }
-                    Toast.makeText(this, "Đã tải ảnh lên hồ sơ", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "AVATAR".equals(kind)
+                            ? "Đã cập nhật ảnh đại diện" : "Đã cập nhật ảnh bìa",
+                            Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception error) {
                 showError(error);
