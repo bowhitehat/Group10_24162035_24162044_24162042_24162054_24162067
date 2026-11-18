@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowCompat;
 
 import java.net.InetAddress;
 import java.util.Locale;
@@ -24,6 +25,11 @@ final class UiUtils {
 
     static void applyEdgeToEdge(ComponentActivity activity, View root) {
         EdgeToEdge.enable(activity);
+        // Zolo currently uses the same light palette in both system appearance modes.
+        WindowCompat.getInsetsController(activity.getWindow(), root)
+                .setAppearanceLightStatusBars(true);
+        WindowCompat.getInsetsController(activity.getWindow(), root)
+                .setAppearanceLightNavigationBars(true);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);

@@ -102,7 +102,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void performLogin(String account, String password) {
         binding.loginButton.setEnabled(false);
-        binding.loginButton.setText("Đang kết nối backend…");
+        binding.loginButton.setText("Đang đăng nhập…");
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.LoginData result = api.login(account, password);
@@ -159,7 +159,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void restoreLoginButton() {
         binding.loginButton.setEnabled(true);
-        binding.loginButton.setText("Đăng nhập an toàn");
+        binding.loginButton.setText("Đăng nhập");
     }
 
     private boolean isUsable() {

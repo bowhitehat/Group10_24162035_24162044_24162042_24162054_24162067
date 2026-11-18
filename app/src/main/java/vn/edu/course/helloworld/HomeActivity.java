@@ -31,6 +31,7 @@ import vn.edu.course.helloworld.databinding.ActivityHomeBinding;
 
 public class HomeActivity extends AppCompatActivity {
     private static final String[] LABELS = {"Không gắn nhãn", "Gia đình", "Bạn học", "Công việc"};
+    private static final String STATE_SECTION = "home.selectedSection";
 
     private ActivityHomeBinding binding;
     private ZoloApi api;
@@ -69,7 +70,7 @@ public class HomeActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         setupContactLists();
-        setupNavigation();
+        setupNavigation(savedInstanceState);
         setupSearchAndFilters();
         setupPushNotifications();
 
@@ -130,7 +131,7 @@ public class HomeActivity extends AppCompatActivity {
         PushNotificationRegistrar.register(this);
     }
 
-    private void setupNavigation() {
+    private void setupNavigation(@Nullable Bundle savedInstanceState) {
         binding.bottomNavigation.setOnItemSelectedListener(item -> {
             if (item.getItemId() == R.id.nav_collaboration) {
                 startActivity(new Intent(this, CollaborationActivity.class));
@@ -139,7 +140,18 @@ public class HomeActivity extends AppCompatActivity {
             showSection(item.getItemId());
             return true;
         });
-        binding.bottomNavigation.setSelectedItemId(R.id.nav_contacts);
+        int selected = savedInstanceState == null ? R.id.nav_contacts
+                : savedInstanceState.getInt(STATE_SECTION, R.id.nav_contacts);
+        binding.bottomNavigation.setSelectedItemId(selected);
+        showSection(selected);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        if (binding != null) {
+            outState.putInt(STATE_SECTION, binding.bottomNavigation.getSelectedItemId());
+        }
+        super.onSaveInstanceState(outState);
     }
 
     private void setupContactLists() {
@@ -421,6 +433,9 @@ public class HomeActivity extends AppCompatActivity {
         binding.profileAvatarImage.setImageUrl(myProfile.avatarUrl);
         binding.profileCoverImage.setImageUrl(myProfile.coverUrl);
         binding.profileBioText.setText(myProfile.bio == null ? "" : myProfile.bio);
+        binding.profileBioText.setVisibility(myProfile.bio == null || myProfile.bio.trim().isEmpty()
+                ? View.GONE : View.VISIBLE);
+        binding.messageGreetingText.setText("Chào " + myProfile.displayName + "!");
         String status = myProfile.customStatusText;
         binding.profileStatusText.setText(status == null || status.isEmpty()
                 ? "Đặt trạng thái của bạn"
@@ -458,9 +473,16 @@ public class HomeActivity extends AppCompatActivity {
         binding.messagesContent.setVisibility(itemId == R.id.nav_messages ? View.VISIBLE : View.GONE);
         binding.contactsContent.setVisibility(itemId == R.id.nav_contacts ? View.VISIBLE : View.GONE);
         binding.profileContent.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);
-        if (itemId == R.id.nav_messages) binding.homeTitle.setText("zolo");
-        else if (itemId == R.id.nav_profile) binding.homeTitle.setText("Cá nhân");
-        else binding.homeTitle.setText("Danh bạ");
+        if (itemId == R.id.nav_messages) {
+            binding.homeTitle.setText("Tin nhắn");
+            binding.homeSubtitle.setText("Giữ những câu chuyện luôn tiếp nối");
+        } else if (itemId == R.id.nav_profile) {
+            binding.homeTitle.setText("Cá nhân");
+            binding.homeSubtitle.setText("Một chút về bạn, theo cách của bạn");
+        } else {
+            binding.homeTitle.setText("Danh bạ");
+            binding.homeSubtitle.setText("Những kết nối của bạn");
+        }
     }
 
     private void openAddFriend(boolean phoneTab) {

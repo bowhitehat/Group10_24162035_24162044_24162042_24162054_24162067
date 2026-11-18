@@ -26,21 +26,23 @@ public class NetworkImageView extends AppCompatImageView {
     }
 
     public void setImageUrl(@Nullable String value) {
-        requestedUrl = value;
+        String resolvedUrl = ImageUrlResolver.resolve(value,
+                getContext().getString(R.string.zolo_api_url));
+        requestedUrl = resolvedUrl;
         setImageDrawable(null);
         setVisibility(View.INVISIBLE);
-        if (value == null || !(value.startsWith("https://") || value.startsWith("http://"))) return;
+        if (resolvedUrl == null) return;
         IMAGES.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) new URL(value).openConnection();
+                connection = (HttpURLConnection) new URL(resolvedUrl).openConnection();
                 connection.setConnectTimeout(5_000);
                 connection.setReadTimeout(8_000);
                 connection.setRequestProperty("Accept", "image/*");
                 try (InputStream stream = connection.getInputStream()) {
                     Bitmap bitmap = BitmapFactory.decodeStream(stream);
                     post(() -> {
-                        if (value.equals(requestedUrl) && bitmap != null) {
+                        if (resolvedUrl.equals(requestedUrl) && bitmap != null) {
                             setImageBitmap(bitmap);
                             setVisibility(View.VISIBLE);
                         }
