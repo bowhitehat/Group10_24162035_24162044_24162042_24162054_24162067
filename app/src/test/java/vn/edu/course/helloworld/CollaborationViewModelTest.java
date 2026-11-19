@@ -3,6 +3,7 @@ package vn.edu.course.helloworld;
 import androidx.arch.core.executor.ArchTaskExecutor;
 import androidx.arch.core.executor.TaskExecutor;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class CollaborationViewModelTest {
     private CollaborationViewModel model;
@@ -53,6 +55,27 @@ public class CollaborationViewModelTest {
         assertEquals(List.of("POST /collaboration/groups/42/tasks/from-message", "saved",
                 "GET /collaboration/groups/42"), requests);
         assertEquals("UniSpace", model.group.getString("name"));
+    }
+
+    @Test
+    public void sharedZoloSessionSkipsCollaborationLoginAndLoadsCapabilities() throws Exception {
+        model.signedIn = false;
+        model.group = null;
+        List<String> requests = new ArrayList<>();
+        model.useSharedSession((method, path, payload) -> {
+            requests.add(method + " " + path);
+            if (path.endsWith("/capabilities")) {
+                return new JSONObject().put("unispaceEnabled", true)
+                        .put("realtimeEnabled", true);
+            }
+            return new JSONArray().put(new JSONObject().put("id", 42));
+        });
+        assertTrue(model.signedIn);
+        assertTrue(model.usingSharedSession);
+        assertTrue(model.unispaceEnabled);
+        assertTrue(model.realtimeEnabled);
+        assertEquals(List.of("GET /collaboration/groups/capabilities",
+                "GET /collaboration/groups"), requests);
     }
 
     @Test

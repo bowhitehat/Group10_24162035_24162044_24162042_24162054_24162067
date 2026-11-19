@@ -22,6 +22,7 @@ beforeEach(async () => {
     createTask: vi.fn().mockResolvedValue({ id: 11 }),
     editTask: vi.fn().mockResolvedValue({ id: 11 }),
     setTaskStatus: vi.fn().mockResolvedValue({ status: 'DONE' }),
+    notifyChange: vi.fn().mockResolvedValue(undefined),
   };
   api = request(createApp({ ...container, collaboration }));
 });
@@ -60,6 +61,7 @@ describe('TV4 Poll/Task API validation', () => {
     expect(collaboration.createPoll).toHaveBeenCalledWith(42, 7, {
       question: 'Họp lúc nào?', options: ['7h', '8h'],
     });
+    expect(collaboration.notifyChange).toHaveBeenCalledWith('poll_created', 42, 10);
   });
 
   it.each(['0', '0xA', '1e1', '10.0', '9007199254740992'])('rejects invalid path ID %s', async (pollId) => {
@@ -88,6 +90,7 @@ describe('TV4 Poll/Task API validation', () => {
   it('normalizes the task title and treats a blank description as null', async () => {
     await send('post', group + '/tasks', { ...task, title: '  Chuẩn bị demo  ', description: '  ' }).expect(201);
     expect(collaboration.createTask).toHaveBeenCalledWith(42, 7, task);
+    expect(collaboration.notifyChange).toHaveBeenCalledWith('task_created', 42, 11);
   });
 
   it('rejects an unknown task status', async () => {

@@ -61,6 +61,7 @@ import java.util.concurrent.Executors;
 public class ChatActivity extends AppCompatActivity {
     private static final String EXTRA_CONV_ID = "zolo.chat.conv_id";
     private static final String EXTRA_CONV_NAME = "zolo.chat.conv_name";
+    private static final String EXTRA_SPACE_ID = "zolo.chat.space_id";
     private static final int REQ_PICK_ATTACHMENT = 201;
     private static final int REQ_RECORD_AUDIO = 202;
 
@@ -75,6 +76,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private long conversationId;
     private String convName;
+    private long spaceId;
     private RecyclerView recyclerView;
     private MessageAdapter adapter;
     private EditText inputField;
@@ -89,7 +91,7 @@ public class ChatActivity extends AppCompatActivity {
     private boolean isStickerPanelOpen = false;
     private TextView typingIndicator;
     private ChatApi chatApi;
-    private ChatSocketManager socketManager;
+    private SharedSocketManager socketManager;
     private ZoloApi zoloApi;
     private long myUserId;
     private boolean isLoadingMore = false;
@@ -105,9 +107,15 @@ public class ChatActivity extends AppCompatActivity {
     };
 
     public static Intent newIntent(Context context, long conversationId, String convName) {
+        return newIntent(context, conversationId, convName, 0);
+    }
+
+    public static Intent newIntent(Context context, long conversationId, String convName,
+                                   long spaceId) {
         return new Intent(context, ChatActivity.class)
                 .putExtra(EXTRA_CONV_ID, conversationId)
-                .putExtra(EXTRA_CONV_NAME, convName);
+                .putExtra(EXTRA_CONV_NAME, convName)
+                .putExtra(EXTRA_SPACE_ID, spaceId);
     }
 
     @Override
@@ -127,6 +135,7 @@ public class ChatActivity extends AppCompatActivity {
 
         conversationId = getIntent().getLongExtra(EXTRA_CONV_ID, 0);
         convName = getIntent().getStringExtra(EXTRA_CONV_NAME);
+        spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
 
         TextView title = findViewById(R.id.chatTitle);
         title.setText(convName != null && !convName.isEmpty() ? convName : "Trò chuyện");
@@ -159,7 +168,16 @@ public class ChatActivity extends AppCompatActivity {
 
         myUserId = extractUserIdFromToken(zoloApi.getAccessToken());
 
-        adapter = new MessageAdapter(myUserId, baseUrl);
+        adapter = new MessageAdapter(myUserId, baseUrl, message -> {
+            if (spaceId <= 0 || message.id <= 0) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("Tin nhắn")
+                    .setItems(new String[]{"Tạo công việc từ tin nhắn"}, (dialog, which) ->
+                            startActivity(CollaborationActivity.forMessage(
+                                    this, spaceId, message.id)))
+                    .setNegativeButton("Đóng", null)
+                    .show();
+        });
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
@@ -248,7 +266,8 @@ public class ChatActivity extends AppCompatActivity {
 
     private void setupSocket() {
         String baseUrl = getString(R.string.zolo_api_url);
-        socketManager = new ChatSocketManager(baseUrl, zoloApi.getAccessToken());
+        socketManager = SharedSocketManager.get(this);
+        socketManager.claimChat(this);
 
         socketManager.setMessageListener(msg -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -277,7 +296,7 @@ public class ChatActivity extends AppCompatActivity {
         }));
 
         socketManager.connect();
-        socketManager.joinConversation(conversationId);
+        socketManager.joinConversation(this, conversationId);
     }
 
     private void showIncomingCallDialog(JSONObject call, JSONObject caller) {
@@ -630,8 +649,8 @@ public class ChatActivity extends AppCompatActivity {
             activeMediaPlayer = null;
         }
         if (socketManager != null) {
-            socketManager.leaveConversation(conversationId);
-            socketManager.disconnect();
+            socketManager.leaveConversation(this, conversationId);
+            socketManager.clearChatListeners(this);
         }
     }
 
@@ -642,10 +661,14 @@ public class ChatActivity extends AppCompatActivity {
         private final List<ChatApi.MessageDto> messages = new ArrayList<>();
         private final long myUserId;
         private final String apiBaseUrl;
+        private final OnMessageAction onMessageAction;
 
-        MessageAdapter(long myUserId, String apiBaseUrl) {
+        interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
+
+        MessageAdapter(long myUserId, String apiBaseUrl, OnMessageAction onMessageAction) {
             this.myUserId = myUserId;
             this.apiBaseUrl = apiBaseUrl.replaceAll("/api/v1.*$", "");
+            this.onMessageAction = onMessageAction;
         }
 
         void setMessages(List<ChatApi.MessageDto> msgs) {
@@ -694,6 +717,11 @@ public class ChatActivity extends AppCompatActivity {
             String timeStr = formatTime(msg.createdAt);
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
+            holder.itemView.setOnLongClickListener(view -> {
+                if (msg.deleted || msg.id <= 0) return false;
+                onMessageAction.onLongPress(msg);
+                return true;
+            });
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;

@@ -43,10 +43,14 @@ export class CollaborationRepository {
     this.pool = pool;
     this.unispaceEnabled = unispaceEnabled;
     this.spaceRepository = spaceRepository;
+    this.publishChange = null;
   }
 
   capabilities() {
-    return { unispaceEnabled: this.unispaceEnabled };
+    return {
+      unispaceEnabled: this.unispaceEnabled,
+      realtimeEnabled: Boolean(this.publishChange),
+    };
   }
 
   async transaction(action) {
@@ -115,6 +119,25 @@ export class CollaborationRepository {
       }
       return action(db, group);
     });
+  }
+
+  withRealtimeAccess(spaceId, userId, action) {
+    return this.inGroup(spaceId, userId, (db) => action(db));
+  }
+
+  async notifyChange(type, spaceId, resourceId) {
+    if (!this.publishChange) return;
+    try {
+      await this.publishChange({
+        type,
+        spaceId,
+        resourceId,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      // The database write already succeeded; clients can recover through REST.
+      console.warn('Could not publish collaboration change', type, spaceId, resourceId);
+    }
   }
 
   requireLegacyManagement() {

@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
@@ -41,6 +43,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import io.socket.client.Socket;
 import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
 
 public class CollaborationActivity extends AppCompatActivity {
@@ -55,6 +58,16 @@ public class CollaborationActivity extends AppCompatActivity {
     private long shownGroupId;
     private AlertDialog sourceTaskDialog;
     private Runnable pendingLocalRequest;
+    private final Handler realtimeMain = new Handler(Looper.getMainLooper());
+    private boolean realtimeStarted;
+    private Socket realtimeSocket;
+    private CollaborationRealtime realtime;
+    private long queuedRealtimeSpace;
+    private final Runnable reloadRealtime = () -> {
+        long spaceId = queuedRealtimeSpace;
+        queuedRealtimeSpace = 0;
+        model.refreshRealtimeGroup(spaceId);
+    };
     private final ActivityResultLauncher<String> localNetworkPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
                 Runnable request = pendingLocalRequest;
@@ -82,6 +95,9 @@ public class CollaborationActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
         model.connect(getString(R.string.zolo_api_url), deviceId());
+        ZoloApi zoloApi = ZoloApi.get(this);
+        if (zoloApi.hasSession()) model.useSharedSession(zoloApi::authenticated);
+        setRealtimeSocket(SharedSocketManager.get(this).socket());
         if (savedInstanceState == null) {
             long spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
             model.requestSpace(spaceId);
@@ -123,7 +139,8 @@ public class CollaborationActivity extends AppCompatActivity {
                     .setMessage(source.optString("content"))
                     .setPositiveButton("Mở hội thoại", (dialog, which) ->
                             startActivity(ChatActivity.newIntent(this, source.optLong("conversationId"),
-                                    source.optString("channelName"))))
+                                    source.optString("channelName"),
+                                    model.group == null ? 0 : model.group.optLong("id"))))
                     .setNegativeButton("Đóng", null).show();
         });
     }
@@ -145,15 +162,82 @@ public class CollaborationActivity extends AppCompatActivity {
                 ? getString(R.string.nav_collaboration) : model.group.optString("name"));
         binding.collaborationToolbar.getMenu().getItem(0).setVisible(model.signedIn);
         long currentGroupId = model.group == null ? 0 : model.group.optLong("id");
+        watchRealtimeGroup();
         if (shownGroupId != currentGroupId) binding.collaborationScroll.scrollTo(0, 0);
         shownGroupId = currentGroupId;
         if (!model.signedIn) {
-            renderLogin(content);
+            if (model.usingSharedSession) renderSharedSessionExpired(content);
+            else renderLogin(content);
         } else if (model.group == null) {
             renderGroups(content);
         } else {
             renderGroup(content, model.group);
         }
+    }
+
+    void setRealtimeSocket(Socket socket) {
+        if (realtimeSocket == socket) return;
+        detachRealtime();
+        realtimeSocket = socket;
+        watchRealtimeGroup();
+    }
+
+    private void watchRealtimeGroup() {
+        if (!realtimeStarted || realtimeSocket == null) return;
+        if (realtime == null) {
+            realtime = new CollaborationRealtime(
+                    realtimeSocket, realtimeMain, this::scheduleRealtimeReload);
+        }
+        long spaceId = model.signedIn && model.realtimeEnabled && model.group != null
+                ? model.group.optLong("id") : 0;
+        if (queuedRealtimeSpace != 0 && queuedRealtimeSpace != spaceId) cancelRealtimeReload();
+        realtime.watchSpace(spaceId);
+    }
+
+    private void scheduleRealtimeReload(long spaceId) {
+        if (queuedRealtimeSpace == spaceId) return;
+        cancelRealtimeReload();
+        queuedRealtimeSpace = spaceId;
+        realtimeMain.postDelayed(reloadRealtime, 150);
+    }
+
+    private void cancelRealtimeReload() {
+        realtimeMain.removeCallbacks(reloadRealtime);
+        queuedRealtimeSpace = 0;
+        model.cancelRealtimeRefresh();
+    }
+
+    private void detachRealtime() {
+        if (realtime != null) {
+            realtime.watchSpace(0);
+            realtime = null;
+        }
+        if (model != null) cancelRealtimeReload();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        realtimeStarted = true;
+        watchRealtimeGroup();
+    }
+
+    @Override
+    protected void onStop() {
+        realtimeStarted = false;
+        detachRealtime();
+        super.onStop();
+    }
+
+    private void renderSharedSessionExpired(LinearLayout content) {
+        heading(content, "Phiên đăng nhập đã hết hạn");
+        label(content, "Hãy đăng nhập lại Zolo để tiếp tục dùng Cộng tác.", 16);
+        button(content, "Về màn đăng nhập", () -> {
+            Intent intent = new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            finish();
+        });
     }
 
     private void renderLogin(LinearLayout content) {
@@ -216,7 +300,11 @@ public class CollaborationActivity extends AppCompatActivity {
                 label(content, name + " · Chưa bật Cộng tác", 16);
             }
         }
-        button(content, "Đăng xuất Cộng tác", model::logout);
+        if (!model.usingSharedSession) {
+            button(content, "Đăng xuất Cộng tác", model::logout);
+        } else {
+            label(content, "Đang dùng chung phiên đăng nhập Zolo", 14);
+        }
     }
 
     private void renderGroup(LinearLayout content, JSONObject group) {
@@ -456,6 +544,7 @@ public class CollaborationActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        realtimeSocket = null;
         if (sourceTaskDialog != null) {
             sourceTaskDialog.setOnDismissListener(null);
             sourceTaskDialog.dismiss();

@@ -9,6 +9,7 @@ import { createContainer } from './container.js';
 import { createApp } from './app.js';
 import { seedDemo } from './services/demo-seed.js';
 import { setupChatSocket } from './chat-socket.js';
+import { setupCollaborationSocket } from './collaboration-socket.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -41,6 +42,7 @@ if (existsSync(certPath) && existsSync(keyPath)) {
 if (container.chatService || container.callService) {
   const io = new SocketIO(httpServer, { cors: { origin: '*' } });
   setupChatSocket(io, container);
+  if (container.collaboration) setupCollaborationSocket(io, container);
 
   if (httpsServer) {
     io.attach(httpsServer);
