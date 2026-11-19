@@ -1,13 +1,31 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.SayHello" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Base.Theme.SayHello" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/zolo_primary</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorSecondary">@color/zolo_blue</item>
         <item name="colorSurface">@color/zolo_surface</item>
         <item name="colorOnSurface">@color/zolo_text</item>
-        <item name="colorOutline">@color/zolo_outline</item>
+        <item name="colorOnSurfaceVariant">@color/zolo_text_secondary</item>
+        <item name="colorPrimaryContainer">@color/zolo_primary_soft</item>
+        <item name="colorOnPrimaryContainer">@color/zolo_primary_dark</item>
+        <item name="colorSecondaryContainer">@color/zolo_primary_soft</item>
+        <item name="colorOnSecondaryContainer">@color/zolo_primary</item>
+        <item name="colorSurfaceVariant">@color/zolo_background</item>
+        <item name="colorSurfaceContainer">@color/zolo_surface</item>
+        <item name="colorSurfaceContainerLow">@color/zolo_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/zolo_background</item>
+        <item name="colorOutline">@color/zolo_input_outline</item>
+        <item name="colorOutlineVariant">@color/zolo_outline</item>
+        <item name="android:colorBackground">@color/zolo_background</item>
+        <item name="android:textColorPrimary">@color/zolo_text</item>
+        <item name="android:textColorSecondary">@color/zolo_text_secondary</item>
+        <item name="android:textColorHint">@color/zolo_text_secondary</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+        <item name="materialButtonStyle">@style/Widget.Zolo.Button.Primary</item>
+        <item name="materialCardViewStyle">@style/Widget.Zolo.Card</item>
+        <item name="editTextStyle">@style/Widget.Zolo.EditText</item>
         <item name="android:colorAccent">@color/zolo_primary</item>
-        <item name="android:fontFamily">sans</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">@color/zolo_background</item>
         <item name="android:navigationBarColor">@color/white</item>
@@ -18,10 +36,16 @@
 
     <style name="Widget.Zolo.Button.Primary" parent="Widget.Material3.Button">
         <item name="android:minHeight">54dp</item>
-        <item name="cornerRadius">18dp</item>
+        <item name="cornerRadius">16dp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textSize">16sp</item>
         <item name="backgroundTint">@color/zolo_primary</item>
+        <item name="android:textColor">@color/zolo_button_text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
     </style>
 
     <style name="Widget.Zolo.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
@@ -30,6 +54,8 @@
         <item name="android:textStyle">bold</item>
         <item name="backgroundTint">@color/zolo_primary_soft</item>
         <item name="android:textColor">@color/zolo_primary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 
     <style name="Widget.Zolo.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
@@ -37,7 +63,8 @@
         <item name="boxCornerRadiusTopEnd">18dp</item>
         <item name="boxCornerRadiusBottomStart">18dp</item>
         <item name="boxCornerRadiusBottomEnd">18dp</item>
-        <item name="boxStrokeColor">@color/zolo_primary</item>
+        <item name="boxStrokeColor">@color/zolo_input_stroke</item>
+        <item name="boxBackgroundColor">@color/zolo_surface</item>
         <item name="hintTextColor">@color/zolo_text_secondary</item>
     </style>
 
@@ -57,11 +84,41 @@
     </style>
 
     <style name="TextAppearance.Zolo.Navigation" parent="TextAppearance.Material3.LabelSmall">
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textStyle">normal</item>
     </style>
 
     <style name="TextAppearance.Zolo.Navigation.Active" parent="TextAppearance.Zolo.Navigation">
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.Zolo.EditText" parent="Widget.Material3.TextInputEditText.OutlinedBox">
+        <item name="android:textColor">@color/zolo_text</item>
+        <item name="android:textColorHint">@color/zolo_text_secondary</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="Widget.Zolo.Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">@color/zolo_surface</item>
+        <item name="cardCornerRadius">24dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeColor">@color/zolo_outline</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <style name="Widget.Zolo.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/zolo_chip_background</item>
+        <item name="android:textColor">@color/zolo_chip_text</item>
+        <item name="chipStrokeWidth">0dp</item>
+        <item name="chipCornerRadius">16dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="TextAppearance.Zolo.Section" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textColor">@color/zolo_text</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textStyle">bold</item>
     </style>
 </resources>

@@ -13,7 +13,9 @@
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="78dp"
+            android:layout_height="wrap_content"
+            android:minHeight="88dp"
+            android:paddingVertical="14dp"
         android:paddingHorizontal="14dp">
 
         <TextView
@@ -72,10 +74,12 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/manageFriendButton"
             style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:contentDescription="Quản lý bạn bè"
-            android:text="⋮"
+            app:icon="@drawable/ic_more"
+            app:iconTint="@color/zolo_text_secondary"
+            app:iconPadding="0dp"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="20sp"
             app:backgroundTint="@color/zolo_background"
@@ -86,11 +90,13 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/messageFriendButton"
             style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:contentDescription="@string/content_message_friend"
-            android:text="💬"
+            app:icon="@drawable/ic_chat_outline"
+            app:iconTint="@color/zolo_primary"
+            app:iconPadding="0dp"
             android:textSize="17sp"
             app:backgroundTint="@color/zolo_primary_soft"
             app:layout_constraintBottom_toBottomOf="parent"

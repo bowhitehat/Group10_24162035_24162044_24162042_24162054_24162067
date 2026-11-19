@@ -1,10 +1,4 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.SayHello" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/zolo_primary</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/zolo_blue</item>
-        <item name="android:fontFamily">sans</item>
-        <item name="android:statusBarColor">@color/zolo_background</item>
-        <item name="android:navigationBarColor">@color/white</item>
-    </style>
+    <!-- The current design is light. Reuse the complete palette in values/themes.xml
+         instead of inheriting dark text/surface defaults over white layouts. -->
 </resources>
