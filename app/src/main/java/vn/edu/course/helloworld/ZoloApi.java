@@ -8,6 +8,10 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 import okhttp3.OkHttpClient;
+import okhttp3.RequestBody;
 import retrofit2.Call;
 import retrofit2.Response;
 import retrofit2.Retrofit;
@@ -32,9 +37,13 @@ import retrofit2.http.Query;
 
 final class ZoloApi {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final okhttp3.MediaType JSON =
+            okhttp3.MediaType.get("application/json; charset=utf-8");
     private static volatile ZoloApi instance;
 
     private final Service service;
+    private final OkHttpClient client;
+    private final String baseUrl;
     private final SecureSessionStore sessionStore;
     private final String deviceUid;
     private volatile SecureSessionStore.Credentials credentials;
@@ -52,10 +61,10 @@ final class ZoloApi {
         sessionStore = new SecureSessionStore(context);
         credentials = sessionStore.load();
         deviceUid = DeviceIds.get(context);
-        String baseUrl = context.getString(R.string.zolo_api_url);
-        if (!baseUrl.endsWith("/")) baseUrl += "/";
+        String configuredUrl = context.getString(R.string.zolo_api_url);
+        baseUrl = configuredUrl.endsWith("/") ? configuredUrl : configuredUrl + "/";
 
-        OkHttpClient client = new OkHttpClient.Builder()
+        client = new OkHttpClient.Builder()
                 .addInterceptor(chain -> {
                     SecureSessionStore.Credentials current = credentials;
                     okhttp3.Request.Builder request = chain.request().newBuilder();
@@ -81,6 +90,63 @@ final class ZoloApi {
     String getAccessToken() {
         SecureSessionStore.Credentials c = credentials;
         return c != null ? c.accessToken : null;
+    }
+
+    /**
+     * Generic authenticated transport shared by TV2, TV3 and TV4. It uses the
+     * encrypted Zolo session and retries once after refreshing an expired token.
+     */
+    Object authenticated(String method, String path, @Nullable JSONObject body)
+            throws IOException, JSONException {
+        if (credentials == null) {
+            throw new CollaborationApi.ApiException(401,
+                    "Phiên Zolo đã hết hạn. Hãy đăng nhập lại.", null);
+        }
+        SharedResponse response = executeShared(method, path, body);
+        if (response.status == 401 && refreshSession()) {
+            response = executeShared(method, path, body);
+        }
+        if (response.status == 401) clearSession();
+        if (response.status < 200 || response.status >= 300 || !response.success) {
+            throw new CollaborationApi.ApiException(response.status, response.code,
+                    response.message, response.validationMessage);
+        }
+        return response.data;
+    }
+
+    private SharedResponse executeShared(String method, String path, @Nullable JSONObject body)
+            throws IOException, JSONException {
+        String cleanPath = path.startsWith("/") ? path.substring(1) : path;
+        RequestBody payload = body == null ? null : RequestBody.create(body.toString(), JSON);
+        if (payload == null && ("POST".equals(method) || "PUT".equals(method)
+                || "PATCH".equals(method))) {
+            payload = RequestBody.create("{}", JSON);
+        }
+        okhttp3.Request request = new okhttp3.Request.Builder()
+                .url(baseUrl + cleanPath)
+                .method(method, payload)
+                .header("Accept", "application/json")
+                .build();
+        try (okhttp3.Response response = client.newCall(request).execute()) {
+            String text = response.body() == null ? "" : response.body().string();
+            JSONObject envelope = text.isEmpty() ? new JSONObject() : new JSONObject(text);
+            JSONObject error = envelope.optJSONObject("error");
+            String message = error == null
+                    ? "Backend trả về lỗi " + response.code()
+                    : error.optString("message", "Backend trả về lỗi " + response.code());
+            String errorCode = error == null
+                    ? "HTTP_" + response.code()
+                    : error.optString("code", "HTTP_" + response.code());
+            String validation = null;
+            if (error != null && "VALIDATION_ERROR".equals(error.optString("code"))) {
+                JSONArray details = error.optJSONArray("details");
+                JSONObject first = details == null ? null : details.optJSONObject(0);
+                if (first != null) validation = first.optString("message", message);
+            }
+            Object data = envelope.has("data") ? envelope.get("data") : JSONObject.NULL;
+            return new SharedResponse(response.code(), envelope.optBoolean("success"),
+                    data, errorCode, message, validation);
+        }
     }
 
     OtpResult requestRegistrationOtp(String account) throws IOException {
@@ -306,6 +372,7 @@ final class ZoloApi {
     void clearSession() {
         credentials = null;
         sessionStore.clear();
+        SharedSocketManager.reset();
     }
 
     private Device device() {
@@ -555,6 +622,25 @@ final class ZoloApi {
             super(message);
             this.status = status;
             this.code = code;
+        }
+    }
+
+    private static final class SharedResponse {
+        final int status;
+        final boolean success;
+        final Object data;
+        final String code;
+        final String message;
+        final String validationMessage;
+
+        SharedResponse(int status, boolean success, Object data, String code, String message,
+                       @Nullable String validationMessage) {
+            this.status = status;
+            this.success = success;
+            this.data = data;
+            this.code = code;
+            this.message = message;
+            this.validationMessage = validationMessage;
         }
     }
 

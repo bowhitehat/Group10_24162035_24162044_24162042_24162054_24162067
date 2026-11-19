@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/chatRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -25,7 +26,7 @@
             android:contentDescription="@string/content_back"
             android:padding="12dp"
             android:src="@drawable/ic_arrow_back"
-            android:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_primary" />
 
         <!-- Avatar circle -->
         <FrameLayout
@@ -81,7 +82,7 @@
             android:contentDescription="Gọi thoại"
             android:padding="10dp"
             android:src="@drawable/ic_call"
-            android:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_primary" />
 
         <ImageButton
             android:id="@+id/chatVideoCallButton"
@@ -91,7 +92,7 @@
             android:contentDescription="Gọi video"
             android:padding="10dp"
             android:src="@drawable/ic_videocam"
-            android:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_primary" />
     </LinearLayout>
 
     <!-- Typing indicator -->
@@ -193,7 +194,7 @@
             android:contentDescription="Đính kèm"
             android:padding="8dp"
             android:src="@drawable/ic_attach_file"
-            android:tint="@color/zolo_text_secondary" />
+            app:tint="@color/zolo_text_secondary" />
 
         <!-- Sticker button -->
         <ImageButton
@@ -205,7 +206,7 @@
             android:contentDescription="Sticker"
             android:padding="8dp"
             android:src="@drawable/ic_sticker"
-            android:tint="@color/zolo_text_secondary" />
+            app:tint="@color/zolo_text_secondary" />
 
         <!-- Input field -->
         <EditText
@@ -237,7 +238,7 @@
             android:contentDescription="Hủy ghi âm"
             android:padding="8dp"
             android:src="@drawable/ic_delete"
-            android:tint="#E53935"
+            app:tint="#E53935"
             android:visibility="gone" />
 
         <!-- Voice button -->
@@ -250,7 +251,7 @@
             android:contentDescription="Ghi âm"
             android:padding="8dp"
             android:src="@drawable/ic_mic"
-            android:tint="@color/zolo_text_secondary" />
+            app:tint="@color/zolo_text_secondary" />
 
         <!-- Send button -->
         <ImageButton

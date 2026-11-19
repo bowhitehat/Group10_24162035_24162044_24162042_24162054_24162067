@@ -1,0 +1,220 @@
+package vn.edu.course.helloworld;
+
+import android.content.Context;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.net.URI;
+import java.util.Collections;
+
+import io.socket.client.IO;
+import io.socket.client.Socket;
+
+/** One authenticated Socket.IO connection shared by Chat, Collaboration and calls. */
+final class SharedSocketManager {
+    private static final String TAG = "SharedSocket";
+    private static volatile SharedSocketManager instance;
+
+    private final String serverUrl;
+    private final ZoloApi api;
+    private Socket socket;
+    private MessageListener messageListener;
+    private TypingListener typingListener;
+    private ReadListener readListener;
+    private CallListener callListener;
+    private Long currentConversationId;
+    private Object chatOwner;
+
+    interface MessageListener { void onNewMessage(ChatApi.MessageDto message); }
+    interface TypingListener { void onTyping(long userId, boolean isTyping); }
+    interface ReadListener {
+        void onRead(long conversationId, long userId, long lastReadMessageId);
+    }
+    interface CallListener { void onIncomingCall(JSONObject call, JSONObject caller); }
+
+    static SharedSocketManager get(Context context) {
+        if (instance == null) {
+            synchronized (SharedSocketManager.class) {
+                if (instance == null) instance = new SharedSocketManager(
+                        context.getApplicationContext());
+            }
+        }
+        return instance;
+    }
+
+    static void reset() {
+        synchronized (SharedSocketManager.class) {
+            if (instance != null) instance.disconnectAll();
+            instance = null;
+        }
+    }
+
+    private SharedSocketManager(Context context) {
+        api = ZoloApi.get(context);
+        serverUrl = context.getString(R.string.zolo_api_url)
+                .replaceAll("/api/v1.*$", "");
+    }
+
+    synchronized Socket connect() {
+        if (socket != null) {
+            if (!socket.connected()) socket.connect();
+            return socket;
+        }
+        String token = api.getAccessToken();
+        if (token == null || token.isEmpty()) return null;
+        try {
+            IO.Options options = IO.Options.builder()
+                    .setAuth(Collections.singletonMap("token", token))
+                    .setReconnection(true)
+                    .build();
+            socket = IO.socket(URI.create(serverUrl), options);
+            bindEvents(socket);
+            socket.connect();
+            return socket;
+        } catch (Exception error) {
+            Log.e(TAG, "Không thể tạo kết nối Socket.IO", error);
+            socket = null;
+            return null;
+        }
+    }
+
+    synchronized Socket socket() {
+        return connect();
+    }
+
+    private void bindEvents(Socket target) {
+        target.on(Socket.EVENT_CONNECT, args -> {
+            Log.d(TAG, "Connected");
+            Long conversation = currentConversationId;
+            if (conversation != null) emitConversation("join_conversation", conversation);
+        });
+        target.on(Socket.EVENT_DISCONNECT, args -> Log.d(TAG, "Disconnected"));
+        target.on(Socket.EVENT_CONNECT_ERROR,
+                args -> Log.e(TAG, "Connect error: " + (args.length == 0 ? "" : args[0])));
+        target.on("new_message", args -> {
+            MessageListener listener = messageListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            try {
+                JSONObject data = (JSONObject) args[0];
+                listener.onNewMessage(ChatApi.MessageDto.from(data.getJSONObject("message")));
+            } catch (JSONException error) {
+                Log.e(TAG, "new_message parse error", error);
+            }
+        });
+        target.on("typing_indicator", args -> {
+            TypingListener listener = typingListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            listener.onTyping(data.optLong("userId"), data.optBoolean("isTyping"));
+        });
+        target.on("message_read", args -> {
+            ReadListener listener = readListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            listener.onRead(data.optLong("conversationId"), data.optLong("userId"),
+                    data.optLong("lastReadMessageId"));
+        });
+        target.on("call:incoming", args -> {
+            CallListener listener = callListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            listener.onIncomingCall(data.optJSONObject("call"), data.optJSONObject("caller"));
+        });
+    }
+
+    void claimChat(Object owner) { chatOwner = owner; }
+    void setMessageListener(MessageListener listener) { messageListener = listener; }
+    void setTypingListener(TypingListener listener) { typingListener = listener; }
+    void setReadListener(ReadListener listener) { readListener = listener; }
+    void setCallListener(CallListener listener) { callListener = listener; }
+
+    void clearChatListeners(Object owner) {
+        if (chatOwner != owner) return;
+        chatOwner = null;
+        messageListener = null;
+        typingListener = null;
+        readListener = null;
+        callListener = null;
+    }
+
+    void joinConversation(Object owner, long conversationId) {
+        chatOwner = owner;
+        currentConversationId = conversationId;
+        emitConversation("join_conversation", conversationId);
+    }
+
+    void leaveConversation(Object owner, long conversationId) {
+        if (chatOwner != owner) return;
+        emitConversation("leave_conversation", conversationId);
+        if (currentConversationId != null && currentConversationId == conversationId) {
+            currentConversationId = null;
+        }
+    }
+
+    private void emitConversation(String event, long conversationId) {
+        Socket current = socket;
+        if (current == null || !current.connected()) return;
+        try {
+            current.emit(event, new JSONObject().put("conversationId", conversationId));
+        } catch (JSONException error) {
+            Log.e(TAG, event + " error", error);
+        }
+    }
+
+    void sendMessage(long conversationId, String content, String clientMessageId,
+                     Long replyTo, String type, Long attachmentId) {
+        Socket current = socket;
+        if (current == null || !current.connected()) return;
+        try {
+            JSONObject payload = new JSONObject()
+                    .put("conversationId", conversationId)
+                    .put("content", content)
+                    .put("clientMessageId", clientMessageId)
+                    .put("type", type == null ? "TEXT" : type);
+            if (replyTo != null) payload.put("replyToMessageId", replyTo);
+            if (attachmentId != null) payload.put("attachmentId", attachmentId);
+            current.emit("send_message", payload);
+        } catch (JSONException error) {
+            Log.e(TAG, "send error", error);
+        }
+    }
+
+    void sendTyping(long conversationId, boolean isTyping) {
+        Socket current = socket;
+        if (current == null || !current.connected()) return;
+        try {
+            current.emit("typing", new JSONObject().put("conversationId", conversationId)
+                    .put("isTyping", isTyping));
+        } catch (JSONException error) {
+            Log.e(TAG, "typing error", error);
+        }
+    }
+
+    void markRead(long conversationId, long lastReadMessageId) {
+        Socket current = socket;
+        if (current == null || !current.connected()) return;
+        try {
+            current.emit("mark_read", new JSONObject().put("conversationId", conversationId)
+                    .put("lastReadMessageId", lastReadMessageId));
+        } catch (JSONException error) {
+            Log.e(TAG, "read error", error);
+        }
+    }
+
+    boolean isConnected() {
+        return socket != null && socket.connected();
+    }
+
+    private synchronized void disconnectAll() {
+        Object owner = chatOwner;
+        if (owner != null) clearChatListeners(owner);
+        currentConversationId = null;
+        if (socket != null) {
+            socket.disconnect();
+            socket.off();
+            socket = null;
+        }
+    }
+}

@@ -561,10 +561,6 @@ public class HomeActivity extends AppCompatActivity {
                 .setNegativeButton("Ở lại", null)
                 .setPositiveButton("Đăng xuất", (dialog, which) -> {
                     binding.logoutButton.setEnabled(false);
-                    UniSpaceApi.IO.execute(() -> {
-                        try { UniSpaceApi.INSTANCE.logout(); }
-                        catch (java.io.IOException | org.json.JSONException ignored) { }
-                    });
                     ZoloApi.IO.execute(() -> {
                         try { api.logout(); }
                         catch (IOException ignored) { api.clearSession(); }

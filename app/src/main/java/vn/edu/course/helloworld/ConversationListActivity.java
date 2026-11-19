@@ -89,7 +89,8 @@ public class ConversationListActivity extends AppCompatActivity {
     }
 
     private void openChat(ChatApi.ConversationDto conv) {
-        startActivity(ChatActivity.newIntent(this, conv.id, conv.displayName()));
+        startActivity(ChatActivity.newIntent(
+                this, conv.id, conv.displayName(), conv.spaceId));
     }
 
     // --- Adapter ---

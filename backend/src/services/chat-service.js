@@ -64,6 +64,7 @@ export class ChatService {
     const [rows] = await this.pool.query(`
       SELECT
         c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
+        ch.space_id,
         m.last_read_at,
         (
           SELECT COUNT(*)
@@ -76,6 +77,7 @@ export class ChatService {
       FROM conversations c
       JOIN conversation_members m
         ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
+      LEFT JOIN channels ch ON ch.conversation_id = c.id
       WHERE c.deleted_at IS NULL
       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
       LIMIT 100
@@ -106,6 +108,7 @@ export class ChatService {
         lastMessageAt: row.last_message_at,
         createdAt: row.created_at,
         unreadCount: Number(row.unread_count || 0),
+        spaceId: row.space_id == null ? null : Number(row.space_id),
         lastReadAt: row.last_read_at,
         lastMessage,
         otherMembers,

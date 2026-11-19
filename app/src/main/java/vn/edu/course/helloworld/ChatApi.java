@@ -149,6 +149,7 @@ final class ChatApi {
         String name;
         String lastMessageAt;
         int unreadCount;
+        long spaceId;
         MessageDto lastMessage;
         List<MemberDto> otherMembers = new ArrayList<>();
 
@@ -159,6 +160,7 @@ final class ChatApi {
             d.name = j.optString("name", null);
             d.lastMessageAt = j.optString("lastMessageAt", null);
             d.unreadCount = j.optInt("unreadCount", 0);
+            d.spaceId = j.optLong("spaceId", 0);
             if (!j.isNull("lastMessage")) d.lastMessage = MessageDto.from(j.getJSONObject("lastMessage"));
             JSONArray members = j.optJSONArray("otherMembers");
             if (members != null) {

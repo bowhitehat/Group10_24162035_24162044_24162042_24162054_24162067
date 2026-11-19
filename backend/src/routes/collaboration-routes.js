@@ -52,6 +52,12 @@ export function createCollaborationRouter({ collaboration, requireAuth }) {
     };
     router[method](path, ...(body ? [validateBody(body), handler] : [handler]));
   };
+  const changed = async (result, type, spaceId, resourceId = result?.id) => {
+    if (typeof collaboration.notifyChange === 'function') {
+      await collaboration.notifyChange(type, spaceId, resourceId);
+    }
+    return result;
+  };
 
   route('get', '/', null, (user) => collaboration.listGroups(user));
   route('get', '/capabilities', null, () => collaboration.capabilities());
@@ -64,21 +70,28 @@ export function createCollaborationRouter({ collaboration, requireAuth }) {
     collaboration.addMember(p.groupId, user, body.userId), 201);
   route('delete', '/:groupId/members/:memberId', null, (user, p) =>
     collaboration.removeMember(p.groupId, user, p.memberId));
-  route('post', '/:groupId/polls', pollInput, (user, p, body) =>
-    collaboration.createPoll(p.groupId, user, body), 201);
-  route('put', '/:groupId/polls/:pollId/vote', z.object({ optionId: id }), (user, p, body) =>
-    collaboration.vote(p.groupId, user, p.pollId, body.optionId));
-  route('post', '/:groupId/polls/:pollId/close', null, (user, p) =>
-    collaboration.closePoll(p.groupId, user, p.pollId));
-  route('post', '/:groupId/tasks', taskInput, (user, p, body) =>
-    collaboration.createTask(p.groupId, user, body), 201);
+  route('post', '/:groupId/polls', pollInput, async (user, p, body) =>
+    changed(await collaboration.createPoll(p.groupId, user, body),
+      'poll_created', p.groupId), 201);
+  route('put', '/:groupId/polls/:pollId/vote', z.object({ optionId: id }), async (user, p, body) =>
+    changed(await collaboration.vote(p.groupId, user, p.pollId, body.optionId),
+      'poll_updated', p.groupId, p.pollId));
+  route('post', '/:groupId/polls/:pollId/close', null, async (user, p) =>
+    changed(await collaboration.closePoll(p.groupId, user, p.pollId),
+      'poll_closed', p.groupId, p.pollId));
+  route('post', '/:groupId/tasks', taskInput, async (user, p, body) =>
+    changed(await collaboration.createTask(p.groupId, user, body),
+      'task_created', p.groupId), 201);
   route('get', '/:groupId/source-messages/:messageId', null, (user, p) =>
     collaboration.getSourceMessage(p.groupId, user, p.messageId));
-  route('post', '/:groupId/tasks/from-message', messageTaskInput, (user, p, body) =>
-    collaboration.createTaskFromMessage(p.groupId, user, body), 201);
-  route('put', '/:groupId/tasks/:taskId', taskInput, (user, p, body) =>
-    collaboration.editTask(p.groupId, user, p.taskId, body));
-  route('patch', '/:groupId/tasks/:taskId/status', z.object({ status: taskStatus }), (user, p, body) =>
-    collaboration.setTaskStatus(p.groupId, user, p.taskId, body.status));
+  route('post', '/:groupId/tasks/from-message', messageTaskInput, async (user, p, body) =>
+    changed(await collaboration.createTaskFromMessage(p.groupId, user, body),
+      'task_created', p.groupId), 201);
+  route('put', '/:groupId/tasks/:taskId', taskInput, async (user, p, body) =>
+    changed(await collaboration.editTask(p.groupId, user, p.taskId, body),
+      'task_updated', p.groupId, p.taskId));
+  route('patch', '/:groupId/tasks/:taskId/status', z.object({ status: taskStatus }), async (user, p, body) =>
+    changed(await collaboration.setTaskStatus(p.groupId, user, p.taskId, body.status),
+      'task_updated', p.groupId, p.taskId));
   return router;
 }

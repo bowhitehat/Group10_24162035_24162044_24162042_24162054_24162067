@@ -57,7 +57,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         binding = ActivityUniSpaceBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
-        api.configure(getString(R.string.zolo_api_url));
+        api.configure(this);
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
         }
@@ -95,62 +95,13 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void renderLogin() {
         spaceId = 0;
         resetContent("UniSpace");
-        label("Đăng nhập bằng tài khoản Zolo", true);
-        label("Dùng tài khoản trên backend TV1 để mở các UniSpace của bạn.", false);
-        EditText account = field(binding.spaceContent, "Email hoặc số điện thoại", "", 254,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        EditText password = field(binding.spaceContent, "Mật khẩu", "", 72,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        button(binding.spaceContent, "Đăng nhập UniSpace", () -> {
-            String value = UiUtils.text(account.getText());
-            String secret = password.getText().toString();
-            if (value.length() < 5 || secret.isEmpty()) {
-                showError("Nhập email hoặc số điện thoại và mật khẩu.");
-                return;
-            }
-            hideKeyboard();
-            run(() -> api.login(new JSONObject()
-                    .put("account", value).put("password", secret).put("device", device())), result -> {
-                password.setText("");
-                JSONObject login = (JSONObject) result;
-                if (login.optBoolean("requiresOtp")) {
-                    renderOtp(login);
-                } else {
-                    loadList();
-                }
-            });
-        });
-    }
-
-    private JSONObject device() throws JSONException {
-        String androidId = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
-        return new JSONObject().put("deviceUid", "zolo-android-" + androidId)
-                .put("deviceName", android.os.Build.MODEL).put("platform", "ANDROID");
-    }
-
-    private void renderOtp(JSONObject login) {
-        resetContent("Xác minh OTP");
-        label("Nhập mã được gửi tới " + login.optString("maskedDestination", "tài khoản của bạn"), true);
-        String demoCode = login.optString("devOtp");
-        if (!demoCode.isEmpty()) {
-            label("Mã OTP backend local: " + demoCode, false);
-        }
-        EditText code = field(binding.spaceContent, "Mã OTP 6 số", "", 6, InputType.TYPE_CLASS_NUMBER);
-        button(binding.spaceContent, "Xác minh", () -> {
-            String value = UiUtils.text(code.getText());
-            if (!value.matches("[0-9]{6}")) {
-                code.setError("Nhập đủ 6 chữ số");
-                return;
-            }
-            hideKeyboard();
-            run(() -> {
-                api.verifyOtp(new JSONObject().put("challengeToken", login.getString("challengeToken"))
-                        .put("code", value).put("device", device()));
-                return null;
-            }, ignored -> loadList());
-        });
-        button(binding.spaceContent, "Nhập lại tài khoản", () -> {
-            if (!busy) renderLogin();
+        label("Phiên Zolo đã hết hạn", true);
+        label("Hãy đăng nhập lại Zolo để mở các UniSpace của bạn.", false);
+        button(binding.spaceContent, "Về màn đăng nhập", () -> {
+            startActivity(new android.content.Intent(this, MainActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            finish();
         });
     }
 
@@ -170,15 +121,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                 long id = space.optLong("id");
                 card(space.optString("name"), space.optString("description", ""), () -> loadSpace(id));
             }
-            button(binding.spaceContent, "Đổi tài khoản UniSpace", this::logout);
+            label("Đang dùng chung phiên đăng nhập Zolo", false);
         });
-    }
-
-    private void logout() {
-        run(() -> {
-            api.logout();
-            return null;
-        }, ignored -> renderLogin());
     }
 
     private void loadSpace(long id) {
@@ -204,6 +148,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         Runnable refresh = () -> loadSpace(spaceId);
 
         label("Kênh", true);
+        button(binding.spaceContent, "Mở Cộng tác", () ->
+                startActivity(CollaborationActivity.forSpace(this, spaceId)));
         JSONArray channels = space.optJSONArray("channels");
         for (int i = 0; i < channels.length(); i++) {
             JSONObject channel = channels.optJSONObject(i);
@@ -270,10 +216,9 @@ public class UniSpaceActivity extends AppCompatActivity {
                 .setMessage(idLabel)
                 .setNegativeButton("Đóng", null);
         if (conversationId > 0) {
-            dialog.setPositiveButton("Sao chép ID", (view, which) -> {
-                ClipboardManager clipboard = getSystemService(ClipboardManager.class);
-                clipboard.setPrimaryClip(ClipData.newPlainText("conversationId", String.valueOf(conversationId)));
-            });
+            dialog.setPositiveButton("Mở trò chuyện", (view, which) ->
+                    startActivity(ChatActivity.newIntent(
+                            this, conversationId, "# " + name, spaceId)));
         }
         if (manage) {
             dialog.setNeutralButton("Quản lý", (view, which) -> {
