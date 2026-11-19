@@ -84,6 +84,9 @@ public class ChatActivity extends AppCompatActivity {
     private ImageButton voiceCancelButton;
     private ImageButton audioCallButton;
     private ImageButton videoCallButton;
+    private ImageButton stickerButton;
+    private android.widget.LinearLayout stickerPanel;
+    private boolean isStickerPanelOpen = false;
     private TextView typingIndicator;
     private ChatApi chatApi;
     private ChatSocketManager socketManager;
@@ -138,9 +141,17 @@ public class ChatActivity extends AppCompatActivity {
         attachButton = findViewById(R.id.chatAttachButton);
         voiceButton = findViewById(R.id.chatVoiceButton);
         voiceCancelButton = findViewById(R.id.chatVoiceCancelButton);
+        stickerButton = findViewById(R.id.chatStickerButton);
+        stickerPanel = findViewById(R.id.chatStickerPanel);
         if (voiceCancelButton != null) voiceCancelButton.setOnClickListener(v -> cancelVoiceRecording());
         audioCallButton = findViewById(R.id.chatAudioCallButton);
         videoCallButton = findViewById(R.id.chatVideoCallButton);
+
+        // Set avatar initial from name
+        TextView avatarView = findViewById(R.id.chatAvatarText);
+        if (avatarView != null && convName != null && !convName.isEmpty()) {
+            avatarView.setText(String.valueOf(convName.charAt(0)).toUpperCase());
+        }
 
         zoloApi = ZoloApi.get(this);
         String baseUrl = getString(R.string.zolo_api_url);
@@ -194,6 +205,29 @@ public class ChatActivity extends AppCompatActivity {
 
         if (voiceButton != null) {
             voiceButton.setOnClickListener(v -> toggleVoiceRecording());
+        }
+
+        // Sticker button toggle panel
+        if (stickerButton != null && stickerPanel != null) {
+            stickerButton.setOnClickListener(v -> {
+                isStickerPanelOpen = !isStickerPanelOpen;
+                stickerPanel.setVisibility(isStickerPanelOpen ? View.VISIBLE : View.GONE);
+            });
+            // Tap on emoji rows to send sticker
+            for (int i = 0; i < stickerPanel.getChildCount(); i++) {
+                android.view.View child = stickerPanel.getChildAt(i);
+                if (child instanceof TextView) {
+                    ((TextView) child).setOnClickListener(v -> {
+                        String emoji = ((TextView) v).getText().toString().trim();
+                        // Insert first emoji touched into input, or send directly
+                        String current = inputField.getText().toString();
+                        inputField.setText(current + emoji);
+                        inputField.setSelection(inputField.getText().length());
+                        isStickerPanelOpen = false;
+                        stickerPanel.setVisibility(View.GONE);
+                    });
+                }
+            }
         }
 
         if (audioCallButton != null) {
@@ -684,8 +718,13 @@ public class ChatActivity extends AppCompatActivity {
                 }
             } else if (holder instanceof ReceivedVH) {
                 ReceivedVH h = (ReceivedVH) holder;
-                h.senderName.setText(msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : "Người dùng");
+                String sName = msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : "Người dùng";
+                h.senderName.setText(sName);
                 h.time.setText(timeStr);
+                // Avatar initial
+                if (h.avatar != null) {
+                    h.avatar.setText(sName.length() > 0 ? String.valueOf(sName.charAt(0)).toUpperCase() : "?");
+                }
 
                 if (isImage) {
                     h.image.setVisibility(View.VISIBLE);
@@ -799,7 +838,7 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         static class ReceivedVH extends RecyclerView.ViewHolder {
-            TextView senderName, content, time;
+            TextView senderName, content, time, avatar;
             ImageView image;
             LinearLayout audioContainer;
             ImageButton playBtn;
@@ -811,6 +850,7 @@ public class ChatActivity extends AppCompatActivity {
                 image = v.findViewById(R.id.msgImage);
                 audioContainer = v.findViewById(R.id.msgAudioContainer);
                 playBtn = v.findViewById(R.id.msgPlayBtn);
+                avatar = v.findViewById(R.id.msgAvatar);
             }
         }
     }
