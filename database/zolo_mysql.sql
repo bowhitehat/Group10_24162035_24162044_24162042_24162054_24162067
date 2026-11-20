@@ -266,6 +266,20 @@ CREATE TABLE IF NOT EXISTS `blocked_users` (
         CHECK (`blocker_id` <> `blocked_id`)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS `message_blocks` (
+    `blocker_id` BIGINT UNSIGNED NOT NULL,
+    `blocked_id` BIGINT UNSIGNED NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`blocker_id`, `blocked_id`),
+    KEY `idx_message_blocks_blocked` (`blocked_id`),
+    CONSTRAINT `fk_message_blocks_blocker`
+        FOREIGN KEY (`blocker_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_message_blocks_blocked`
+        FOREIGN KEY (`blocked_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `chk_message_blocks_distinct`
+        CHECK (`blocker_id` <> `blocked_id`)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `user_reports` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `reporter_id` BIGINT UNSIGNED NOT NULL,
@@ -364,7 +378,7 @@ CREATE TABLE IF NOT EXISTS `messages` (
     `sender_id` BIGINT UNSIGNED NULL,
     `reply_to_message_id` BIGINT UNSIGNED NULL,
     `client_message_id` VARCHAR(64) NULL,
-    `type` ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL')
+    `type` ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER')
         NOT NULL DEFAULT 'TEXT',
     `content` TEXT NULL,
     `metadata` JSON NULL,

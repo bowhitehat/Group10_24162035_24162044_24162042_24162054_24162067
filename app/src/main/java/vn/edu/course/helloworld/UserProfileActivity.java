@@ -1,5 +1,6 @@
 package vn.edu.course.helloworld;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputFilter;
@@ -23,6 +24,11 @@ import vn.edu.course.helloworld.databinding.ActivityUserProfileBinding;
 
 public class UserProfileActivity extends AppCompatActivity {
     public static final String EXTRA_USER_ID = "user_id";
+
+    public static Intent newIntent(Context context, long userId) {
+        return new Intent(context, UserProfileActivity.class)
+                .putExtra(EXTRA_USER_ID, userId);
+    }
     private ActivityUserProfileBinding binding;
     private ZoloApi api;
     private ChatApi chatApi;
@@ -59,7 +65,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.messageButton.setEnabled(true);
-                    startActivity(ChatActivity.newIntent(this, conv.id, convName));
+                    startActivity(ChatActivity.newIntent(this, conv.id, convName, 0, userId));
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {

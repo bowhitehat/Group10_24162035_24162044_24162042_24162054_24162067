@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
@@ -20,6 +22,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,8 +39,11 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -62,6 +68,7 @@ public class ChatActivity extends AppCompatActivity {
     private static final String EXTRA_CONV_ID = "zolo.chat.conv_id";
     private static final String EXTRA_CONV_NAME = "zolo.chat.conv_name";
     private static final String EXTRA_SPACE_ID = "zolo.chat.space_id";
+    public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
     private static final int REQ_PICK_ATTACHMENT = 201;
     private static final int REQ_RECORD_AUDIO = 202;
 
@@ -76,7 +83,13 @@ public class ChatActivity extends AppCompatActivity {
 
     private long conversationId;
     private String convName;
+    private String defaultConvName;
     private long spaceId;
+    private long targetUserId = 0;
+    private boolean isBlockedByMe = false;
+    private boolean isBlockedByOther = false;
+
+    private View chatRoot;
     private RecyclerView recyclerView;
     private MessageAdapter adapter;
     private EditText inputField;
@@ -86,9 +99,19 @@ public class ChatActivity extends AppCompatActivity {
     private ImageButton voiceCancelButton;
     private ImageButton audioCallButton;
     private ImageButton videoCallButton;
+    private ImageButton moreButton;
     private ImageButton stickerButton;
-    private android.widget.LinearLayout stickerPanel;
+    private LinearLayout stickerPanel;
+    private RecyclerView stickerRecycler;
+    private TextView tabStickers;
+    private TextView tabEmojis;
+    private View emojiContainer;
     private boolean isStickerPanelOpen = false;
+
+    private LinearLayout blockedBanner;
+    private TextView blockedBannerText;
+    private TextView unblockBannerBtn;
+
     private TextView typingIndicator;
     private ChatApi chatApi;
     private SharedSocketManager socketManager;
@@ -107,15 +130,21 @@ public class ChatActivity extends AppCompatActivity {
     };
 
     public static Intent newIntent(Context context, long conversationId, String convName) {
-        return newIntent(context, conversationId, convName, 0);
+        return newIntent(context, conversationId, convName, 0, 0);
     }
 
     public static Intent newIntent(Context context, long conversationId, String convName,
                                    long spaceId) {
+        return newIntent(context, conversationId, convName, spaceId, 0);
+    }
+
+    public static Intent newIntent(Context context, long conversationId, String convName,
+                                   long spaceId, long targetUserId) {
         return new Intent(context, ChatActivity.class)
                 .putExtra(EXTRA_CONV_ID, conversationId)
                 .putExtra(EXTRA_CONV_NAME, convName)
-                .putExtra(EXTRA_SPACE_ID, spaceId);
+                .putExtra(EXTRA_SPACE_ID, spaceId)
+                .putExtra(EXTRA_TARGET_USER_ID, targetUserId);
     }
 
     @Override
@@ -124,7 +153,7 @@ public class ChatActivity extends AppCompatActivity {
         setContentView(R.layout.activity_chat);
 
         EdgeToEdge.enable(this);
-        View chatRoot = findViewById(R.id.chatRoot);
+        chatRoot = findViewById(R.id.chatRoot);
         ViewCompat.setOnApplyWindowInsetsListener(chatRoot, (v, windowInsets) -> {
             Insets insets = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
@@ -135,13 +164,36 @@ public class ChatActivity extends AppCompatActivity {
 
         conversationId = getIntent().getLongExtra(EXTRA_CONV_ID, 0);
         convName = getIntent().getStringExtra(EXTRA_CONV_NAME);
+        defaultConvName = convName != null && !convName.isEmpty() ? convName : "Trò chuyện";
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
+        targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
+
+        android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
+        String savedNick = sp.getString("nick_" + conversationId, null);
+        if ((savedNick == null || savedNick.isEmpty()) && targetUserId > 0) {
+            savedNick = sp.getString("nick_user_" + targetUserId, null);
+        }
+        if (savedNick != null && !savedNick.isEmpty()) {
+            convName = savedNick;
+        }
 
         TextView title = findViewById(R.id.chatTitle);
         title.setText(convName != null && !convName.isEmpty() ? convName : "Trò chuyện");
 
         ImageButton backBtn = findViewById(R.id.chatBackButton);
         backBtn.setOnClickListener(v -> finish());
+
+        moreButton = findViewById(R.id.chatMoreButton);
+        if (moreButton != null) {
+            moreButton.setOnClickListener(v -> showMoreOptionsBottomSheet());
+        }
+
+        blockedBanner = findViewById(R.id.chatBlockedBanner);
+        blockedBannerText = findViewById(R.id.chatBlockedText);
+        unblockBannerBtn = findViewById(R.id.chatUnblockBtn);
+        if (unblockBannerBtn != null) {
+            unblockBannerBtn.setOnClickListener(v -> unblockMessages());
+        }
 
         typingIndicator = findViewById(R.id.chatTypingIndicator);
         recyclerView = findViewById(R.id.chatRecycler);
@@ -152,6 +204,11 @@ public class ChatActivity extends AppCompatActivity {
         voiceCancelButton = findViewById(R.id.chatVoiceCancelButton);
         stickerButton = findViewById(R.id.chatStickerButton);
         stickerPanel = findViewById(R.id.chatStickerPanel);
+        stickerRecycler = findViewById(R.id.chatStickerRecycler);
+        tabStickers = findViewById(R.id.tabStickers);
+        tabEmojis = findViewById(R.id.tabEmojis);
+        emojiContainer = findViewById(R.id.chatEmojiContainer);
+
         if (voiceCancelButton != null) voiceCancelButton.setOnClickListener(v -> cancelVoiceRecording());
         audioCallButton = findViewById(R.id.chatAudioCallButton);
         videoCallButton = findViewById(R.id.chatVideoCallButton);
@@ -168,7 +225,7 @@ public class ChatActivity extends AppCompatActivity {
 
         myUserId = extractUserIdFromToken(zoloApi.getAccessToken());
 
-        adapter = new MessageAdapter(myUserId, baseUrl, message -> {
+        adapter = new MessageAdapter(this, myUserId, baseUrl, message -> {
             if (spaceId <= 0 || message.id <= 0) return;
             new AlertDialog.Builder(this)
                     .setTitle("Tin nhắn")
@@ -225,28 +282,7 @@ public class ChatActivity extends AppCompatActivity {
             voiceButton.setOnClickListener(v -> toggleVoiceRecording());
         }
 
-        // Sticker button toggle panel
-        if (stickerButton != null && stickerPanel != null) {
-            stickerButton.setOnClickListener(v -> {
-                isStickerPanelOpen = !isStickerPanelOpen;
-                stickerPanel.setVisibility(isStickerPanelOpen ? View.VISIBLE : View.GONE);
-            });
-            // Tap on emoji rows to send sticker
-            for (int i = 0; i < stickerPanel.getChildCount(); i++) {
-                android.view.View child = stickerPanel.getChildAt(i);
-                if (child instanceof TextView) {
-                    ((TextView) child).setOnClickListener(v -> {
-                        String emoji = ((TextView) v).getText().toString().trim();
-                        // Insert first emoji touched into input, or send directly
-                        String current = inputField.getText().toString();
-                        inputField.setText(current + emoji);
-                        inputField.setSelection(inputField.getText().length());
-                        isStickerPanelOpen = false;
-                        stickerPanel.setVisibility(View.GONE);
-                    });
-                }
-            }
-        }
+        setupStickerPicker();
 
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
@@ -262,6 +298,466 @@ public class ChatActivity extends AppCompatActivity {
 
         setupSocket();
         loadInitialMessages();
+        fetchConversationDetails();
+        applySavedBackground();
+    }
+
+    private void setupStickerPicker() {
+        if (stickerButton == null || stickerPanel == null) return;
+        stickerButton.setOnClickListener(v -> {
+            isStickerPanelOpen = !isStickerPanelOpen;
+            stickerPanel.setVisibility(isStickerPanelOpen ? View.VISIBLE : View.GONE);
+        });
+
+        if (tabStickers != null && tabEmojis != null) {
+            tabStickers.setOnClickListener(v -> {
+                if (stickerRecycler != null) stickerRecycler.setVisibility(View.VISIBLE);
+                if (emojiContainer != null) emojiContainer.setVisibility(View.GONE);
+                tabStickers.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
+                tabEmojis.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
+            });
+            tabEmojis.setOnClickListener(v -> {
+                if (stickerRecycler != null) stickerRecycler.setVisibility(View.GONE);
+                if (emojiContainer != null) emojiContainer.setVisibility(View.VISIBLE);
+                tabEmojis.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
+                tabStickers.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
+            });
+        }
+
+        if (stickerRecycler != null) {
+            stickerRecycler.setLayoutManager(new GridLayoutManager(this, 4));
+            try {
+                String[] files = getAssets().list("stickers");
+                List<String> stickerFiles = new ArrayList<>();
+                if (files != null) {
+                    for (String f : files) {
+                        if (f.endsWith(".png") || f.endsWith(".webp")) stickerFiles.add(f);
+                    }
+                }
+                StickerAdapter stickerAdapter = new StickerAdapter(this, stickerFiles, stickerFileName -> {
+                    sendSticker(stickerFileName);
+                    isStickerPanelOpen = false;
+                    stickerPanel.setVisibility(View.GONE);
+                });
+                stickerRecycler.setAdapter(stickerAdapter);
+            } catch (Exception ignored) {}
+        }
+
+        if (emojiContainer instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) emojiContainer;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View child = vg.getChildAt(i);
+                if (child instanceof TextView) {
+                    ((TextView) child).setOnClickListener(v -> {
+                        String emoji = ((TextView) v).getText().toString().trim();
+                        String current = inputField.getText().toString();
+                        inputField.setText(current + emoji);
+                        inputField.setSelection(inputField.getText().length());
+                        isStickerPanelOpen = false;
+                        stickerPanel.setVisibility(View.GONE);
+                    });
+                }
+            }
+        }
+    }
+
+    private void sendSticker(String stickerFileName) {
+        String stickerUrl = "/uploads/stickers/" + stickerFileName;
+        String clientId = UUID.randomUUID().toString();
+
+        ChatApi.MessageDto opt = new ChatApi.MessageDto();
+        opt.id = -System.currentTimeMillis();
+        opt.conversationId = conversationId;
+        opt.senderId = myUserId;
+        opt.senderName = "Tôi";
+        opt.content = stickerUrl;
+        opt.type = "STICKER";
+        opt.clientMessageId = clientId;
+        opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+
+        adapter.addMessage(opt);
+        recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+
+        if (socketManager != null && socketManager.isConnected()) {
+            socketManager.sendMessage(conversationId, stickerUrl, clientId, null, "STICKER", null);
+        } else {
+            MEDIA_EXECUTOR.execute(() -> {
+                try {
+                    ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, stickerUrl, clientId, null, "STICKER", null);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        adapter.addMessage(msg);
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            Toast.makeText(this, "Không gửi được sticker: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    private void showMoreOptionsBottomSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        View view = getLayoutInflater().inflate(R.layout.dialog_chat_more, null);
+        dialog.setContentView(view);
+
+        TextView avatarText = view.findViewById(R.id.dialogChatAvatar);
+        TextView titleText = view.findViewById(R.id.dialogChatTitle);
+        titleText.setText(convName != null && !convName.isEmpty() ? convName : "Đoạn chat");
+        if (convName != null && !convName.isEmpty()) {
+            avatarText.setText(String.valueOf(convName.charAt(0)).toUpperCase());
+        }
+
+        View profileAction = view.findViewById(R.id.chatActionProfile);
+        View nicknameAction = view.findViewById(R.id.chatActionNickname);
+        View bgAction = view.findViewById(R.id.chatActionBackground);
+        View blockMsgAction = view.findViewById(R.id.chatActionBlockMessages);
+        TextView blockMsgText = view.findViewById(R.id.chatBlockMessagesText);
+        ImageView blockMsgIcon = view.findViewById(R.id.chatBlockMessagesIcon);
+        View blockUserAction = view.findViewById(R.id.chatActionBlockUser);
+
+        if (isBlockedByMe) {
+            blockMsgText.setText("Bỏ chặn tin nhắn");
+            blockMsgText.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
+            blockMsgIcon.setColorFilter(ContextCompat.getColor(this, R.color.zolo_primary));
+        } else {
+            blockMsgText.setText("Chặn tin nhắn");
+            blockMsgText.setTextColor(Color.parseColor("#F57C00"));
+            blockMsgIcon.setColorFilter(Color.parseColor("#F57C00"));
+        }
+
+        profileAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (targetUserId > 0) {
+                startActivity(UserProfileActivity.newIntent(this, targetUserId));
+            } else {
+                Toast.makeText(this, "Chưa xác định người dùng trong cuộc trò chuyện", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        if (nicknameAction != null) {
+            nicknameAction.setOnClickListener(v -> {
+                dialog.dismiss();
+                showChangeNicknameDialog();
+            });
+        }
+
+        bgAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            showThemePickerDialog();
+        });
+
+        blockMsgAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (targetUserId <= 0) {
+                Toast.makeText(this, "Không tìm thấy đối phương để chặn", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (isBlockedByMe) {
+                unblockMessages();
+            } else {
+                showBlockMessagesConfirmDialog();
+            }
+        });
+
+        blockUserAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (targetUserId <= 0) {
+                Toast.makeText(this, "Không tìm thấy đối phương để chặn", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            showBlockUserConfirmDialog();
+        });
+
+        dialog.show();
+    }
+
+    private void showChangeNicknameDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Nhập biệt danh...");
+        String current = convName != null ? convName : "";
+        input.setText(current);
+        input.setSelection(input.getText().length());
+
+        FrameLayout container = new FrameLayout(this);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int margin = (int) (22 * getResources().getDisplayMetrics().density);
+        params.leftMargin = margin;
+        params.rightMargin = margin;
+        params.topMargin = margin / 3;
+        params.bottomMargin = margin / 3;
+        input.setLayoutParams(params);
+        container.addView(input);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Đổi biệt danh")
+                .setMessage("Biệt danh chỉ hiển thị trong đoạn chat với người này. Xóa trống hoặc nhấn 'Xóa biệt danh' để dùng lại tên mặc định.")
+                .setView(container)
+                .setPositiveButton("Lưu", (d, which) -> {
+                    String newNick = input.getText().toString().trim();
+                    if (newNick.isEmpty() || newNick.equalsIgnoreCase(defaultConvName)) {
+                        resetNickname();
+                    } else {
+                        convName = newNick;
+                        updateChatTitleAndAvatar(convName);
+
+                        android.content.SharedPreferences.Editor editor = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE).edit();
+                        editor.putString("nick_" + conversationId, newNick);
+                        if (targetUserId > 0) editor.putString("nick_user_" + targetUserId, newNick);
+                        editor.apply();
+
+                        if (targetUserId > 0) {
+                            ZoloApi.IO.execute(() -> {
+                                try {
+                                    zoloApi.updateFriendPreferences(targetUserId,
+                                            new ZoloApi.FriendPreferencesUpdate(newNick, null, false));
+                                } catch (Exception ignored) {}
+                            });
+                        }
+                        Toast.makeText(this, "Đã đổi biệt danh thành công!", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNeutralButton("Xóa biệt danh", (d, which) -> resetNickname())
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void resetNickname() {
+        convName = defaultConvName != null && !defaultConvName.isEmpty() ? defaultConvName : "Trò chuyện";
+        updateChatTitleAndAvatar(convName);
+
+        android.content.SharedPreferences.Editor editor = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE).edit();
+        editor.remove("nick_" + conversationId);
+        if (targetUserId > 0) editor.remove("nick_user_" + targetUserId);
+        editor.apply();
+
+        if (targetUserId > 0) {
+            ZoloApi.IO.execute(() -> {
+                try {
+                    zoloApi.updateFriendPreferences(targetUserId,
+                            new ZoloApi.FriendPreferencesUpdate(null, null, false));
+                } catch (Exception ignored) {}
+            });
+        }
+        Toast.makeText(this, "Đã xóa biệt danh và khôi phục tên mặc định", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateChatTitleAndAvatar(String name) {
+        TextView title = findViewById(R.id.chatTitle);
+        if (title != null) title.setText(name);
+        TextView avatar = findViewById(R.id.chatAvatarText);
+        if (avatar != null && name != null && !name.isEmpty()) {
+            avatar.setText(String.valueOf(name.charAt(0)).toUpperCase());
+        }
+    }
+
+    static final class ChatTheme {
+        final String name;
+        final int bgColor;
+        final int bubbleColor;
+        ChatTheme(String name, int bgColor, int bubbleColor) {
+            this.name = name;
+            this.bgColor = bgColor;
+            this.bubbleColor = bubbleColor;
+        }
+    }
+
+    private static final ChatTheme[] CHAT_THEMES = new ChatTheme[]{
+            new ChatTheme("Mặc định (Zolo Indigo)", 0, Color.parseColor("#4F46E5")),
+            new ChatTheme("Hồng pastel dễ thương", Color.parseColor("#FCE4EC"), Color.parseColor("#E91E63")),
+            new ChatTheme("Xanh biển êm dịu", Color.parseColor("#E1F5FE"), Color.parseColor("#0288D1")),
+            new ChatTheme("Tím mơ mộng", Color.parseColor("#F3E5F5"), Color.parseColor("#7E57C2")),
+            new ChatTheme("Xanh mint tươi mát", Color.parseColor("#E8F5E9"), Color.parseColor("#2E7D32")),
+            new ChatTheme("Cam nắng ấm áp", Color.parseColor("#FFF3E0"), Color.parseColor("#FF6F00")),
+            new ChatTheme("Đen huyền bí", Color.parseColor("#181A20"), Color.parseColor("#374151")),
+    };
+
+    private void showThemePickerDialog() {
+        String[] titles = new String[CHAT_THEMES.length];
+        for (int i = 0; i < CHAT_THEMES.length; i++) titles[i] = CHAT_THEMES[i].name;
+
+        new AlertDialog.Builder(this)
+                .setTitle("Đổi chủ đề / Hình nền")
+                .setItems(titles, (dialog, which) -> {
+                    ChatTheme selected = CHAT_THEMES[which];
+                    getSharedPreferences("zolo_chat_theme", MODE_PRIVATE)
+                            .edit()
+                            .putInt("chat_bg_" + conversationId, selected.bgColor)
+                            .putInt("chat_bubble_" + conversationId, selected.bubbleColor)
+                            .apply();
+                    applyTheme(selected.bgColor, selected.bubbleColor);
+                    Toast.makeText(this, "Đã đổi chủ đề đoạn chat!", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private void applySavedBackground() {
+        android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_theme", MODE_PRIVATE);
+        int bgColor = sp.getInt("chat_bg_" + conversationId, 0);
+        int bubbleColor = sp.getInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"));
+        applyTheme(bgColor, bubbleColor);
+    }
+
+    private void applyTheme(int bgColor, int bubbleColor) {
+        if (chatRoot != null) {
+            if (bgColor == 0) {
+                chatRoot.setBackgroundColor(ContextCompat.getColor(this, R.color.zolo_background));
+            } else {
+                chatRoot.setBackgroundColor(bgColor);
+            }
+        }
+        if (sendButton != null && sendButton.getBackground() != null) {
+            Drawable bg = sendButton.getBackground().mutate();
+            if (bg instanceof android.graphics.drawable.GradientDrawable) {
+                ((android.graphics.drawable.GradientDrawable) bg).setColor(bubbleColor);
+            } else {
+                androidx.core.graphics.drawable.DrawableCompat.setTint(bg, bubbleColor);
+            }
+            sendButton.setBackground(bg);
+        }
+        TextView avatarView = findViewById(R.id.chatAvatarText);
+        if (avatarView != null && avatarView.getBackground() != null) {
+            Drawable bg = avatarView.getBackground().mutate();
+            if (bg instanceof android.graphics.drawable.GradientDrawable) {
+                ((android.graphics.drawable.GradientDrawable) bg).setColor(bubbleColor);
+            } else {
+                androidx.core.graphics.drawable.DrawableCompat.setTint(bg, bubbleColor);
+            }
+            avatarView.setBackground(bg);
+        }
+        if (adapter != null) {
+            adapter.setThemeColor(bubbleColor);
+        }
+    }
+
+    private void fetchConversationDetails() {
+        ZoloApi.IO.execute(() -> {
+            try {
+                ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
+                if (conv != null) {
+                    if (targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
+                        targetUserId = conv.otherMembers.get(0).id;
+                    }
+                    if (conv.name != null && !conv.name.isEmpty()) {
+                        defaultConvName = conv.name;
+                    } else if (!conv.otherMembers.isEmpty() && conv.otherMembers.get(0).displayName != null) {
+                        defaultConvName = conv.otherMembers.get(0).displayName;
+                    }
+                    android.content.SharedPreferences nickSp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
+                    String nick = nickSp.getString("nick_" + conversationId, null);
+                    if ((nick == null || nick.isEmpty()) && targetUserId > 0) {
+                        nick = nickSp.getString("nick_user_" + targetUserId, null);
+                    }
+                    if (nick != null && !nick.isEmpty()) {
+                        convName = nick;
+                    } else if (defaultConvName != null && !defaultConvName.isEmpty() && (convName == null || convName.isEmpty() || "Trò chuyện".equals(convName))) {
+                        convName = defaultConvName;
+                    }
+                    runOnUiThread(() -> updateChatTitleAndAvatar(convName));
+                    isBlockedByMe = conv.isBlockedByMe;
+                    isBlockedByOther = conv.isBlockedByOther;
+                    updateBlockUi();
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void updateBlockUi() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (blockedBanner == null) return;
+            if (isBlockedByMe) {
+                blockedBanner.setVisibility(View.VISIBLE);
+                blockedBannerText.setText("Bạn đã chặn tin nhắn của người này.");
+                unblockBannerBtn.setVisibility(View.VISIBLE);
+                inputField.setEnabled(false);
+                inputField.setHint("Đã chặn tin nhắn");
+                sendButton.setEnabled(false);
+                if (attachButton != null) attachButton.setEnabled(false);
+                if (stickerButton != null) stickerButton.setEnabled(false);
+                if (voiceButton != null) voiceButton.setEnabled(false);
+            } else if (isBlockedByOther) {
+                blockedBanner.setVisibility(View.VISIBLE);
+                blockedBannerText.setText("Bạn không thể gửi tin nhắn cho người dùng này.");
+                unblockBannerBtn.setVisibility(View.GONE);
+                inputField.setEnabled(false);
+                inputField.setHint("Không thể gửi tin nhắn");
+                sendButton.setEnabled(false);
+                if (attachButton != null) attachButton.setEnabled(false);
+                if (stickerButton != null) stickerButton.setEnabled(false);
+                if (voiceButton != null) voiceButton.setEnabled(false);
+            } else {
+                blockedBanner.setVisibility(View.GONE);
+                inputField.setEnabled(true);
+                inputField.setHint("Nhập tin nhắn...");
+                sendButton.setEnabled(true);
+                if (attachButton != null) attachButton.setEnabled(true);
+                if (stickerButton != null) stickerButton.setEnabled(true);
+                if (voiceButton != null) voiceButton.setEnabled(true);
+            }
+        });
+    }
+
+    private void showBlockMessagesConfirmDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Chặn tin nhắn?")
+                .setMessage("Bạn và người này sẽ không thể gửi tin nhắn cho nhau nữa. Hai bạn vẫn có thể xem trang cá nhân của nhau nếu không chặn trang cá nhân.")
+                .setPositiveButton("Chặn tin nhắn", (d, which) -> blockMessages())
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
+    private void blockMessages() {
+        ZoloApi.IO.execute(() -> {
+            try {
+                chatApi.blockMessages(targetUserId);
+                isBlockedByMe = true;
+                updateBlockUi();
+                runOnUiThread(() -> Toast.makeText(this, "Đã chặn tin nhắn người này", Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Không thể chặn tin nhắn: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void unblockMessages() {
+        ZoloApi.IO.execute(() -> {
+            try {
+                chatApi.unblockMessages(targetUserId);
+                isBlockedByMe = false;
+                updateBlockUi();
+                runOnUiThread(() -> Toast.makeText(this, "Đã bỏ chặn tin nhắn", Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Không thể bỏ chặn tin nhắn: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void showBlockUserConfirmDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Chặn trang cá nhân?")
+                .setMessage("Người này sẽ không thể tìm thấy trang cá nhân của bạn, không thể gửi lời mời kết bạn và bị hủy kết bạn.")
+                .setPositiveButton("Chặn trang cá nhân", (d, which) -> {
+                    ZoloApi.IO.execute(() -> {
+                        try {
+                            zoloApi.blockUser(targetUserId, "Chặn từ đoạn chat");
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, "Đã chặn người dùng này", Toast.LENGTH_SHORT).show();
+                                finish();
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> Toast.makeText(this, "Chặn thất bại: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                        }
+                    });
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
     }
 
     private void setupSocket() {
@@ -658,17 +1154,41 @@ public class ChatActivity extends AppCompatActivity {
     static class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         private static final int TYPE_SENT = 1;
         private static final int TYPE_RECEIVED = 2;
+        private final Context context;
         private final List<ChatApi.MessageDto> messages = new ArrayList<>();
         private final long myUserId;
         private final String apiBaseUrl;
         private final OnMessageAction onMessageAction;
+        private int themeColor = 0;
 
         interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
 
-        MessageAdapter(long myUserId, String apiBaseUrl, OnMessageAction onMessageAction) {
+        MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction) {
+            this.context = context;
             this.myUserId = myUserId;
             this.apiBaseUrl = apiBaseUrl.replaceAll("/api/v1.*$", "");
             this.onMessageAction = onMessageAction;
+        }
+
+        private void applySentBubbleBackground(View container) {
+            if (container == null) return;
+            Drawable bg = ContextCompat.getDrawable(context, R.drawable.bg_chat_bubble_sent);
+            if (bg != null) {
+                bg = bg.mutate();
+                if (themeColor != 0) {
+                    if (bg instanceof android.graphics.drawable.GradientDrawable) {
+                        ((android.graphics.drawable.GradientDrawable) bg).setColor(themeColor);
+                    } else {
+                        androidx.core.graphics.drawable.DrawableCompat.setTint(bg, themeColor);
+                    }
+                }
+                container.setBackground(bg);
+            }
+        }
+
+        void setThemeColor(int color) {
+            this.themeColor = color;
+            notifyDataSetChanged();
         }
 
         void setMessages(List<ChatApi.MessageDto> msgs) {
@@ -717,6 +1237,9 @@ public class ChatActivity extends AppCompatActivity {
             String timeStr = formatTime(msg.createdAt);
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
+            boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
+            float density = context.getResources().getDisplayMetrics().density;
+
             holder.itemView.setOnLongClickListener(view -> {
                 if (msg.deleted || msg.id <= 0) return false;
                 onMessageAction.onLongPress(msg);
@@ -727,20 +1250,52 @@ public class ChatActivity extends AppCompatActivity {
                 SentVH h = (SentVH) holder;
                 h.time.setText(timeStr);
 
-                if (isImage) {
+                if (isSticker) {
+                    if (h.bubbleContainer != null) {
+                        h.bubbleContainer.setBackgroundColor(Color.TRANSPARENT);
+                        h.bubbleContainer.setPadding(0, 0, 0, 0);
+                    }
                     h.image.setVisibility(View.VISIBLE);
+                    int size = (int) (120 * density);
+                    h.image.getLayoutParams().width = size;
+                    h.image.getLayoutParams().height = size;
+                    h.image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.GONE);
+                    bindSticker(h.image, msg.content);
+                } else if (isImage) {
+                    if (h.bubbleContainer != null) {
+                        applySentBubbleBackground(h.bubbleContainer);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(8 * density), (int)(12 * density), (int)(6 * density));
+                    }
+                    h.image.setVisibility(View.VISIBLE);
+                    h.image.getLayoutParams().width = (int) (220 * density);
+                    h.image.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    h.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    h.audioContainer.setVisibility(View.GONE);
+                    h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.VISIBLE);
                     bindImage(h.image, msg.content);
                 } else if (isAudio) {
+                    if (h.bubbleContainer != null) {
+                        applySentBubbleBackground(h.bubbleContainer);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(8 * density), (int)(12 * density), (int)(6 * density));
+                    }
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.VISIBLE);
                     h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.VISIBLE);
                     h.playBtn.setOnClickListener(v -> playAudio(resolveUrl(msg.content), h.playBtn));
                 } else {
+                    if (h.bubbleContainer != null) {
+                        applySentBubbleBackground(h.bubbleContainer);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(8 * density), (int)(12 * density), (int)(6 * density));
+                    }
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
+                    h.time.setVisibility(View.VISIBLE);
                     h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : msg.content);
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
@@ -749,29 +1304,85 @@ public class ChatActivity extends AppCompatActivity {
                 String sName = msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : "Người dùng";
                 h.senderName.setText(sName);
                 h.time.setText(timeStr);
-                // Avatar initial
                 if (h.avatar != null) {
                     h.avatar.setText(sName.length() > 0 ? String.valueOf(sName.charAt(0)).toUpperCase() : "?");
                 }
 
-                if (isImage) {
+                if (isSticker) {
+                    if (h.bubbleContainer != null) {
+                        h.bubbleContainer.setBackgroundColor(Color.TRANSPARENT);
+                        h.bubbleContainer.setPadding(0, 0, 0, 0);
+                    }
+                    h.senderName.setVisibility(View.GONE);
                     h.image.setVisibility(View.VISIBLE);
+                    int size = (int) (120 * density);
+                    h.image.getLayoutParams().width = size;
+                    h.image.getLayoutParams().height = size;
+                    h.image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.GONE);
+                    bindSticker(h.image, msg.content);
+                } else if (isImage) {
+                    if (h.bubbleContainer != null) {
+                        h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(6 * density), (int)(12 * density), (int)(6 * density));
+                    }
+                    h.senderName.setVisibility(View.VISIBLE);
+                    h.image.setVisibility(View.VISIBLE);
+                    h.image.getLayoutParams().width = (int) (220 * density);
+                    h.image.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    h.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    h.audioContainer.setVisibility(View.GONE);
+                    h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.VISIBLE);
                     bindImage(h.image, msg.content);
                 } else if (isAudio) {
+                    if (h.bubbleContainer != null) {
+                        h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(6 * density), (int)(12 * density), (int)(6 * density));
+                    }
+                    h.senderName.setVisibility(View.VISIBLE);
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.VISIBLE);
                     h.content.setVisibility(View.GONE);
+                    h.time.setVisibility(View.VISIBLE);
                     h.playBtn.setOnClickListener(v -> playAudio(resolveUrl(msg.content), h.playBtn));
                 } else {
+                    if (h.bubbleContainer != null) {
+                        h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
+                        h.bubbleContainer.setPadding((int)(12 * density), (int)(6 * density), (int)(12 * density), (int)(6 * density));
+                    }
+                    h.senderName.setVisibility(View.VISIBLE);
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
+                    h.time.setVisibility(View.VISIBLE);
                     h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : msg.content);
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             }
+        }
+
+        private void bindSticker(ImageView imageView, String path) {
+            if (path != null && path.contains("sticker_")) {
+                int lastSlash = path.lastIndexOf('/');
+                String fileName = lastSlash >= 0 ? path.substring(lastSlash + 1) : path;
+                Bitmap cached = BITMAP_CACHE.get("asset_sticker_" + fileName);
+                if (cached != null) {
+                    imageView.setImageBitmap(cached);
+                    return;
+                }
+                try (InputStream is = context.getAssets().open("stickers/" + fileName)) {
+                    Bitmap bmp = BitmapFactory.decodeStream(is);
+                    if (bmp != null) {
+                        BITMAP_CACHE.put("asset_sticker_" + fileName, bmp);
+                        imageView.setImageBitmap(bmp);
+                        return;
+                    }
+                } catch (Exception ignored) {}
+            }
+            bindImage(imageView, path);
         }
 
         private String resolveUrl(String path) {
@@ -855,8 +1466,10 @@ public class ChatActivity extends AppCompatActivity {
             ImageView image;
             LinearLayout audioContainer;
             ImageButton playBtn;
+            View bubbleContainer;
             SentVH(@NonNull View v) {
                 super(v);
+                bubbleContainer = v.findViewById(R.id.msgBubbleContainer);
                 content = v.findViewById(R.id.msgContent);
                 time = v.findViewById(R.id.msgTime);
                 image = v.findViewById(R.id.msgImage);
@@ -870,8 +1483,10 @@ public class ChatActivity extends AppCompatActivity {
             ImageView image;
             LinearLayout audioContainer;
             ImageButton playBtn;
+            View bubbleContainer;
             ReceivedVH(@NonNull View v) {
                 super(v);
+                bubbleContainer = v.findViewById(R.id.msgBubbleContainer);
                 senderName = v.findViewById(R.id.msgSenderName);
                 content = v.findViewById(R.id.msgContent);
                 time = v.findViewById(R.id.msgTime);

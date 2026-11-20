@@ -163,7 +163,7 @@ public class HomeActivity extends AppCompatActivity {
                         ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(friend.id);
                         runOnUiThread(() -> {
                             if (!isUsable()) return;
-                            startActivity(ChatActivity.newIntent(HomeActivity.this, conv.id, displayName(friend)));
+                            startActivity(ChatActivity.newIntent(HomeActivity.this, conv.id, displayName(friend), 0, friend.id));
                         });
                     } catch (Exception e) {
                         runOnUiThread(() -> {

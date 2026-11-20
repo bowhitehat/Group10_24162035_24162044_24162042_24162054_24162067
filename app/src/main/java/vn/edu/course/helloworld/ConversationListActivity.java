@@ -89,8 +89,15 @@ public class ConversationListActivity extends AppCompatActivity {
     }
 
     private void openChat(ChatApi.ConversationDto conv) {
+        long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
+        android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
+        String savedNick = sp.getString("nick_" + conv.id, null);
+        if ((savedNick == null || savedNick.trim().isEmpty()) && targetId > 0) {
+            savedNick = sp.getString("nick_user_" + targetId, null);
+        }
+        String name = (savedNick != null && !savedNick.trim().isEmpty()) ? savedNick : conv.displayName();
         startActivity(ChatActivity.newIntent(
-                this, conv.id, conv.displayName(), conv.spaceId));
+                this, conv.id, name, conv.spaceId, targetId));
     }
 
     // --- Adapter ---
@@ -117,7 +124,14 @@ public class ConversationListActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             ChatApi.ConversationDto conv = items.get(pos);
-            String name = conv.displayName();
+            long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
+            android.content.SharedPreferences sp = h.itemView.getContext()
+                    .getSharedPreferences("zolo_chat_nicknames", Context.MODE_PRIVATE);
+            String savedNick = sp.getString("nick_" + conv.id, null);
+            if ((savedNick == null || savedNick.trim().isEmpty()) && targetId > 0) {
+                savedNick = sp.getString("nick_user_" + targetId, null);
+            }
+            String name = (savedNick != null && !savedNick.trim().isEmpty()) ? savedNick : conv.displayName();
             h.name.setText(name);
 
             // Avatar initial text
@@ -131,7 +145,15 @@ public class ConversationListActivity extends AppCompatActivity {
             String preview = "";
             if (conv.lastMessage != null && conv.lastMessage.content != null) {
                 String sender = conv.lastMessage.senderName != null ? conv.lastMessage.senderName : "";
-                preview = sender.isEmpty() ? conv.lastMessage.content : sender + ": " + conv.lastMessage.content;
+                if ("STICKER".equals(conv.lastMessage.type)) {
+                    preview = sender.isEmpty() ? "[Sticker]" : sender + ": [Sticker]";
+                } else if ("IMAGE".equals(conv.lastMessage.type)) {
+                    preview = sender.isEmpty() ? "[Hình ảnh]" : sender + ": [Hình ảnh]";
+                } else if ("AUDIO".equals(conv.lastMessage.type)) {
+                    preview = sender.isEmpty() ? "[Tin nhắn thoại]" : sender + ": [Tin nhắn thoại]";
+                } else {
+                    preview = sender.isEmpty() ? conv.lastMessage.content : sender + ": " + conv.lastMessage.content;
+                }
             } else if (conv.lastMessage != null && conv.lastMessage.deleted) {
                 preview = "Tin nhắn đã bị xóa";
             } else {

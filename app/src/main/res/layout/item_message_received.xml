@@ -25,6 +25,7 @@
         android:textStyle="bold" />
 
     <LinearLayout
+        android:id="@+id/msgBubbleContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_chat_bubble_received"
