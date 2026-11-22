@@ -1,57 +1,74 @@
 import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { chatId, chatMessageInput } from './utils/chat-input.js';
+import { ApiError } from './utils/api-error.js';
 
 export function setupChatSocket(io, container) {
   const { config, repository, chatService, callService } = container;
 
+  async function authenticate(socket) {
+    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
+    if (!token) throw new ApiError(401, 'AUTH_REQUIRED', 'Cần đăng nhập Zolo');
+    let payload;
+    try {
+      payload = jwt.verify(token, config.jwt.accessSecret, { issuer: 'zolo-api', audience: 'zolo-android' });
+    } catch {
+      throw new ApiError(401, 'INVALID_TOKEN', 'Phiên kết nối đã hết hạn');
+    }
+    if (payload.scope !== 'access' || !payload.sub || !payload.sid) {
+      throw new ApiError(401, 'INVALID_TOKEN', 'Phiên kết nối không hợp lệ');
+    }
+    const session = await repository.findSessionById(payload.sid);
+    if (!session || session.userId !== Number(payload.sub) || session.revokedAt
+        || new Date(session.expiresAt).getTime() <= Date.now()) {
+      throw new ApiError(401, 'SESSION_REVOKED', 'Phiên đã bị thu hồi');
+    }
+    socket.userId = Number(payload.sub);
+  }
+
   io.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token || socket.handshake.query?.token;
-      if (!token) {
-        return next(new Error('AUTH_REQUIRED'));
-      }
-
-      let payload;
-      try {
-        payload = jwt.verify(token, config.jwt.accessSecret, {
-          issuer: 'zolo-api',
-          audience: 'zolo-android',
-        });
-      } catch {
-        return next(new Error('INVALID_TOKEN'));
-      }
-
-      if (payload.scope !== 'access' || !payload.sub || !payload.sid) {
-        return next(new Error('INVALID_TOKEN'));
-      }
-
-      const session = await repository.findSessionById(payload.sid);
-      if (!session || session.userId !== Number(payload.sub) || session.revokedAt) {
-        return next(new Error('SESSION_REVOKED'));
-      }
-
-      socket.userId = Number(payload.sub);
+      await authenticate(socket);
       socket.user = await repository.findUserById(socket.userId);
       next();
-    } catch (err) {
-      next(err);
-    }
+    } catch (error) { next(new Error(error.code || 'AUTH_REQUIRED')); }
   });
 
+  if (chatService) {
+    chatService.publishMessage = async (message) => {
+      const ids = io.sockets.adapter.rooms.get(`conv:${message.conversationId}`) ?? [];
+      await Promise.all([...ids].map(async (id) => {
+        const target = io.sockets.sockets.get(id);
+        if (!target) return;
+        try {
+          await authenticate(target);
+          await chatService._assertMember(message.conversationId, target.userId);
+          target.emit('new_message', { message });
+        } catch {
+          target.disconnect(true);
+        }
+      }));
+    };
+  }
   io.on('connection', (socket) => {
     const userId = socket.userId;
     // Join private room for direct notifications and incoming calls
     socket.join(`user:${userId}`);
 
     // --- TV2 Chat events ---
-    socket.on('join_conversation', async ({ conversationId }) => {
+    socket.on('join_conversation', async ({ conversationId } = {}, callback) => {
       try {
-        if (!conversationId) return;
+        await authenticate(socket);
+        chatId.parse(conversationId);
         if (chatService) {
           await chatService._assertMember(Number(conversationId), userId);
         }
-        socket.join(`conv:${conversationId}`);
-      } catch {
-        socket.emit('error', { code: 'NOT_A_MEMBER', message: 'Không thể vào hội thoại' });
+        await socket.join(`conv:${conversationId}`);
+        if (typeof callback === 'function') callback({ success: true });
+      } catch (error) {
+        const failure = { code: error.code || 'NOT_A_MEMBER', message: 'Không thể vào hội thoại' };
+        if (typeof callback === 'function') callback({ success: false, error: failure });
+        else socket.emit('error', failure);
       }
     });
 
@@ -61,32 +78,34 @@ export function setupChatSocket(io, container) {
       }
     });
 
-    socket.on('send_message', async ({ conversationId, content, clientMessageId, replyToMessageId, type, attachmentId }) => {
+    socket.on('send_message', async (payload, callback) => {
       try {
-        if (!conversationId || !chatService) return;
-        const message = await chatService.sendMessage(Number(conversationId), userId, {
-          content,
-          clientMessageId,
-          replyToMessageId: replyToMessageId ? Number(replyToMessageId) : null,
-          type: type || 'TEXT',
-        });
-
-        // Link attachment if provided (TV5)
-        if (attachmentId && container.mediaService) {
-          await container.mediaService.linkAttachmentToMessage(Number(attachmentId), message.id, userId);
+        await authenticate(socket);
+        const { conversationId, ...input } = z.object({
+          conversationId: chatId, ...chatMessageInput.shape,
+        }).parse(payload);
+        if (!chatService) throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Chat chưa sẵn sàng');
+        const { message, created } = await chatService.sendMessageResult(conversationId, userId, input);
+        if (input.attachmentId && container.mediaService) {
+          await container.mediaService.linkAttachmentToMessage(input.attachmentId, message.id, userId);
         }
-
-        io.to(`conv:${conversationId}`).emit('new_message', { message });
-      } catch (err) {
-        socket.emit('error', {
-          code: err.code || 'SEND_FAILED',
-          message: err.message || 'Gửi tin nhắn thất bại',
-        });
+        if (created) await chatService.publishMessage(message);
+        if (typeof callback === 'function') callback({ success: true, data: { message } });
+      } catch (error) {
+        const failure = {
+          code: error instanceof z.ZodError ? 'VALIDATION_ERROR' : error.code || 'SEND_FAILED',
+          message: error instanceof z.ZodError ? 'Tin nhắn không hợp lệ' : error.message || 'Gửi tin nhắn thất bại',
+        };
+        if (typeof callback === 'function') callback({ success: false, error: failure });
+        else socket.emit('error', failure);
       }
     });
-
-    socket.on('typing', ({ conversationId, isTyping }) => {
+    socket.on('typing', async ({ conversationId, isTyping }) => {
       if (!conversationId) return;
+      try {
+        await authenticate(socket);
+        await chatService._assertMember(Number(conversationId), userId);
+      } catch { return; }
       socket.to(`conv:${conversationId}`).emit('typing_indicator', {
         conversationId: Number(conversationId),
         userId,
@@ -97,6 +116,7 @@ export function setupChatSocket(io, container) {
 
     socket.on('mark_read', async ({ conversationId, lastReadMessageId }) => {
       try {
+        await authenticate(socket);
         if (!conversationId || !chatService) return;
         await chatService.markRead(Number(conversationId), userId, lastReadMessageId ? Number(lastReadMessageId) : null);
         io.to(`conv:${conversationId}`).emit('message_read', {

@@ -10,6 +10,7 @@ import java.net.URI;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import io.socket.client.IO;
 import io.socket.client.Socket;
@@ -221,6 +222,10 @@ final class SharedSocketManager {
         } catch (JSONException error) {
             Log.e(TAG, "typing error", error);
         }
+    }
+
+    void sendMessageConfirmed(JSONObject message, Consumer<JSONObject> completion) {
+        SocketMessageSender.send(socket, isConnected(), message, completion);
     }
 
     void markRead(long conversationId, long lastReadMessageId) {

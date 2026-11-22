@@ -245,7 +245,11 @@ export class ChatService {
     };
   }
 
-  async sendMessage(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
+  async sendMessage(convId, userId, input) {
+    return (await this.sendMessageResult(convId, userId, input)).message;
+  }
+
+  async sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
     await this._assertMember(convId, userId);
     if (!content || !content.trim()) {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
@@ -265,6 +269,7 @@ export class ChatService {
     }
 
     let insertId;
+    let created = false;
     if (clientMessageId) {
       const [existing] = await this.pool.query(
         'SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_message_id = ?',
@@ -276,13 +281,23 @@ export class ChatService {
     }
 
     if (!insertId) {
-      const [result] = await this.pool.query(
-        `INSERT INTO messages (conversation_id, sender_id, content, client_message_id, reply_to_message_id, type, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
-        [convId, userId, content.trim(), clientMessageId || null, replyToMessageId || null, type]
-      );
-      insertId = result.insertId;
-
+      try {
+        const [result] = await this.pool.query(
+          `INSERT INTO messages (conversation_id, sender_id, content, client_message_id, reply_to_message_id, type, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
+          [convId, userId, content.trim(), clientMessageId || null, replyToMessageId || null, type],
+        );
+        insertId = result.insertId;
+        created = true;
+      } catch (error) {
+        if (error.code !== 'ER_DUP_ENTRY' || !clientMessageId) throw error;
+        const [[existing]] = await this.pool.query(
+          'SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_message_id = ?',
+          [convId, userId, clientMessageId],
+        );
+        if (!existing) throw error;
+        insertId = existing.id;
+      }
       await this.pool.query(
         'UPDATE conversations SET last_message_at = NOW(3) WHERE id = ?',
         [convId]
@@ -299,7 +314,7 @@ export class ChatService {
       WHERE m.id = ?
     `, [insertId]);
 
-    return this._formatMessage(msg);
+    return { message: this._formatMessage(msg), created };
   }
 
   async markRead(convId, userId, lastReadMessageId) {

@@ -88,7 +88,7 @@ export function createApp(container) {
   }));
 
   if (chatService) {
-    app.use('/api/v1', createChatRouter({ chatService, requireAuth }));
+    app.use('/api/v1', createChatRouter({ chatService, requireAuth, mediaService }));
   }
 
   // TV5 Routes: Media & WebRTC Calls

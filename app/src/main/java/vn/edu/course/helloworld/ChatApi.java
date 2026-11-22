@@ -213,6 +213,8 @@ final class ChatApi {
     }
 
     static final class MessageDto {
+        String deliveryState;
+        int deliveryAttempt;
         long id;
         long conversationId;
         long senderId;

@@ -61,6 +61,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -244,7 +245,7 @@ public class ChatActivity extends AppCompatActivity {
                                     this, spaceId, message.id)))
                     .setNegativeButton("Đóng", null)
                     .show();
-        });
+        }, this::deliverSticker);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
@@ -385,30 +386,53 @@ public class ChatActivity extends AppCompatActivity {
         opt.clientMessageId = clientId;
         opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
 
-        adapter.addMessage(opt);
+        deliverSticker(opt);
         recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+    }
 
+    private void deliverSticker(ChatApi.MessageDto pending) {
+        if ("pending".equals(pending.deliveryState)) return;
+        pending.deliveryState = "pending";
+        int attempt = ++pending.deliveryAttempt;
+        adapter.addMessage(pending);
+        Consumer<JSONObject> result = reply -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || attempt != pending.deliveryAttempt) return;
+            try {
+                if (reply.optBoolean("success")) {
+                    ChatApi.MessageDto confirmed = ChatApi.MessageDto.from(
+                            reply.getJSONObject("data").getJSONObject("message"));
+                    adapter.addMessage(confirmed);
+                    return;
+                }
+            } catch (JSONException ignored) {
+                // An invalid confirmation keeps the same retry ID.
+            }
+            pending.deliveryState = "failed";
+            adapter.addMessage(pending);
+        });
         if (socketManager != null && socketManager.isConnected()) {
-            socketManager.sendMessage(conversationId, stickerUrl, clientId, null, "STICKER", null);
+            try {
+                socketManager.sendMessageConfirmed(new JSONObject()
+                        .put("conversationId", conversationId).put("content", pending.content)
+                        .put("clientMessageId", pending.clientMessageId).put("type", "STICKER"), result);
+            } catch (JSONException error) {
+                pending.deliveryState = "failed";
+                adapter.addMessage(pending);
+            }
         } else {
             MEDIA_EXECUTOR.execute(() -> {
                 try {
-                    ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, stickerUrl, clientId, null, "STICKER", null);
+                    ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, pending.content,
+                            pending.clientMessageId, null, "STICKER", null);
                     runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        adapter.addMessage(msg);
+                        if (!isFinishing() && !isDestroyed()) adapter.addMessage(confirmed);
                     });
-                } catch (Exception e) {
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) {
-                            Toast.makeText(this, "Không gửi được sticker: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                        }
-                    });
+                } catch (Exception error) {
+                    result.accept(new JSONObject());
                 }
             });
         }
     }
-
     private void showMoreOptionsBottomSheet() {
         BottomSheetDialog dialog = new BottomSheetDialog(this);
         View view = getLayoutInflater().inflate(R.layout.dialog_chat_more, null);
@@ -1187,6 +1211,7 @@ public class ChatActivity extends AppCompatActivity {
         private final long myUserId;
         private final String apiBaseUrl;
         private final OnMessageAction onMessageAction;
+        private final Consumer<ChatApi.MessageDto> retrySticker;
         private int themeColor = 0;
         private long highlightedMessageId;
 
@@ -1203,11 +1228,13 @@ public class ChatActivity extends AppCompatActivity {
 
         interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
 
-        MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction) {
+        MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction,
+                       Consumer<ChatApi.MessageDto> retrySticker) {
             this.context = context;
             this.myUserId = myUserId;
             this.apiBaseUrl = apiBaseUrl.replaceAll("/api/v1.*$", "");
             this.onMessageAction = onMessageAction;
+            this.retrySticker = retrySticker;
         }
 
         private void applySentBubbleBackground(View container) {
@@ -1242,6 +1269,7 @@ public class ChatActivity extends AppCompatActivity {
                 ChatApi.MessageDto m = messages.get(i);
                 if (m.id > 0 && m.id == msg.id) return;
                 if (msg.clientMessageId != null && msg.clientMessageId.equals(m.clientMessageId)) {
+                    if (m.id > 0 && msg.id <= 0) return;
                     messages.set(i, msg);
                     notifyItemChanged(i);
                     return;
@@ -1281,6 +1309,8 @@ public class ChatActivity extends AppCompatActivity {
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
             boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
+            boolean failedSticker = isSticker && "failed".equals(msg.deliveryState);
+            holder.itemView.setOnClickListener(failedSticker ? view -> retrySticker.accept(msg) : null);
             float density = context.getResources().getDisplayMetrics().density;
 
             holder.itemView.setOnLongClickListener(view -> {
@@ -1291,7 +1321,8 @@ public class ChatActivity extends AppCompatActivity {
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;
-                h.time.setText(timeStr);
+                h.time.setText(isSticker ? ("pending".equals(msg.deliveryState) ? "Đang gửi"
+                        : failedSticker ? "Thất bại · Chạm để thử lại" : "Đã gửi") : timeStr);
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -1305,7 +1336,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
-                    h.time.setVisibility(View.GONE);
+                    h.time.setVisibility(View.VISIBLE);
                     bindSticker(h.image, msg.content);
                 } else if (isImage) {
                     if (h.bubbleContainer != null) {
