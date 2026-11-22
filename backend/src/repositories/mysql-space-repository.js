@@ -129,6 +129,14 @@ export class MySqlSpaceRepository {
       ORDER BY ch.position, ch.id`, [spaceId, includeArchived]);
   }
 
+  listArchivedChannels(spaceId) {
+    return this.rows(`SELECT ${channelFields} FROM channels ch
+      JOIN conversations c ON c.id = ch.conversation_id
+      WHERE ch.space_id = ? AND ch.is_private = FALSE AND c.deleted_at IS NOT NULL
+        AND c.type = 'GROUP' AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
+      ORDER BY ch.position, ch.id`, [spaceId]);
+  }
+
   async createChannel(spaceId, userId, { name, description }) {
     const conversation = await this.rows(
       "INSERT INTO conversations (type, title, created_by) VALUES ('GROUP', ?, ?)", [name, userId],
@@ -150,6 +158,10 @@ export class MySqlSpaceRepository {
     await this.rows('UPDATE conversations SET deleted_at = NOW(3) WHERE id = ?', [conversationId]);
     await this.rows(`UPDATE conversation_members SET left_at = NOW(3)
       WHERE conversation_id = ? AND left_at IS NULL`, [conversationId]);
+  }
+
+  restoreChannel({ conversationId }) {
+    return this.rows('UPDATE conversations SET deleted_at = NULL WHERE id = ?', [conversationId]);
   }
 
   setConversationMember(conversationId, userId, role) {

@@ -74,6 +74,8 @@ export class SpaceService {
           memberCount: members.filter((member) => member.role?.id === role.id).length,
         })),
         channels: await tx.listChannels(spaceId),
+        archivedChannels: access.isOwner || access.role?.permissions.manageChannels
+          ? await tx.listArchivedChannels(spaceId) : [],
       };
     });
   }
@@ -131,6 +133,23 @@ export class SpaceService {
       assert(channel.conversationId != null, 409, 'CHANNEL_NOT_LINKED', 'Kênh chưa có hội thoại để lưu trữ');
       await tx.archiveChannel(channel);
       return { archived: true };
+    });
+  }
+
+  restoreChannel(spaceId, userId, channelId) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      requirePermission(access, 'manageChannels');
+      const channel = (await tx.listArchivedChannels(spaceId)).find((item) => item.id === channelId);
+      if (!channel) {
+        const active = (await tx.listChannels(spaceId)).find((item) => item.id === channelId);
+        assert(active, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh có thể khôi phục');
+        return { ...active, archived: false };
+      }
+      await tx.restoreChannel(channel);
+      for (const member of members) {
+        await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
+      }
+      return { ...channel, archived: false };
     });
   }
 
