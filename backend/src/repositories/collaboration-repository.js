@@ -47,10 +47,7 @@ export class CollaborationRepository {
   }
 
   capabilities() {
-    return {
-      unispaceEnabled: this.unispaceEnabled,
-      realtimeEnabled: Boolean(this.publishChange),
-    };
+    return { unispaceEnabled: this.unispaceEnabled, realtimeEnabled: Boolean(this.publishChange) };
   }
 
   async transaction(action) {
@@ -105,7 +102,8 @@ export class CollaborationRepository {
   }
 
   async inGroup(id, userId, action, allowUnmapped = false) {
-    return this.transaction(async (db) => {
+    let change;
+    const result = await this.transaction(async (db) => {
       await db.execute('SELECT id FROM spaces WHERE id = ? FOR UPDATE', [id]);
       const [[group]] = await db.execute(
         `SELECT ${groupFields} ${groupMembership}
@@ -117,27 +115,23 @@ export class CollaborationRepository {
         assert(group.channelSpaceId === id, 409, 'INVALID_COLLABORATION_CHANNEL', 'Mapping kênh không thuộc đúng UniSpace');
         if (this.unispaceEnabled && !allowUnmapped) await this.requireTv3Visibility(db, id, userId);
       }
-      return action(db, group);
+      return action(db, group, (type, resourceId) => {
+        change = { type, spaceId: id, resourceId };
+      });
     });
+    if (change && this.publishChange) {
+      try {
+        await this.publishChange({ ...change, timestamp: new Date().toISOString() });
+      } catch {
+        // The write already committed. Clients can recover through REST.
+        console.warn('Could not publish collaboration change', change.type);
+      }
+    }
+    return result;
   }
 
   withRealtimeAccess(spaceId, userId, action) {
     return this.inGroup(spaceId, userId, (db) => action(db));
-  }
-
-  async notifyChange(type, spaceId, resourceId) {
-    if (!this.publishChange) return;
-    try {
-      await this.publishChange({
-        type,
-        spaceId,
-        resourceId,
-        timestamp: new Date().toISOString(),
-      });
-    } catch {
-      // The database write already succeeded; clients can recover through REST.
-      console.warn('Could not publish collaboration change', type, spaceId, resourceId);
-    }
   }
 
   requireLegacyManagement() {
@@ -291,10 +285,12 @@ export class CollaborationRepository {
     });
   }
 
-  async createPoll(id, userId, { question, options }) {
-    return this.inGroup(id, userId, async (db, group) => {
+  async createPoll(id, userId, { question, options, requestId }) {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo bình chọn');
       this.requirePollChannel(group);
+      const priorId = await this.findCreateRequest(db, id, userId, 'POLL', requestId);
+      if (priorId != null) return { id: priorId };
       const [{ insertId }] = await db.execute(
         'INSERT INTO polls (creator_id, conversation_id, channel_id, question) VALUES (?, ?, ?, ?)',
         [userId, group.conversationId, group.channelId, question],
@@ -302,34 +298,42 @@ export class CollaborationRepository {
       for (const [position, label] of options.entries()) {
         await db.execute('INSERT INTO poll_options (poll_id, label, position) VALUES (?, ?, ?)', [insertId, label, position]);
       }
+      await this.rememberCreateRequest(db, id, userId, 'POLL', requestId, insertId);
+      changed('poll_created', insertId);
       return { id: insertId };
     });
   }
 
   async vote(id, userId, pollId, optionId) {
-    return this.inGroup(id, userId, async (db, group) => {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       this.requirePollChannel(group);
       const poll = await this.findPoll(db, group, pollId);
       assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
       assert(poll.status === 'OPEN', 409, 'POLL_CLOSED', 'Bình chọn đã đóng');
       const [[option]] = await db.execute('SELECT id FROM poll_options WHERE poll_id = ? AND id = ?', [pollId, optionId]);
       assert(option, 422, 'INVALID_POLL_OPTION', 'Lựa chọn không thuộc bình chọn');
+      const [previous] = await db.execute(
+        'SELECT option_id AS optionId FROM poll_votes WHERE poll_id = ? AND user_id = ?', [pollId, userId],
+      );
+      if (previous.length === 1 && previous[0].optionId === optionId) return { optionId };
       await db.execute('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_id <> ?',
         [pollId, userId, optionId]);
       await db.execute(
         `INSERT INTO poll_votes (poll_id, option_id, user_id) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE created_at = created_at`, [pollId, optionId, userId],
       );
+      changed('poll_updated', pollId);
       return { optionId };
     });
   }
 
   async closePoll(id, userId, pollId) {
-    return this.inGroup(id, userId, async (db, group) => {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       const poll = await this.findPoll(db, group, pollId);
       assert(canManage(group) || poll.creatorId === userId, 403, 'POLL_OWNER_REQUIRED', 'Bạn không có quyền đóng bình chọn');
       assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
       await db.execute("UPDATE polls SET status = 'CLOSED' WHERE id = ?", [pollId]);
+      if (poll.status === 'OPEN') changed('poll_closed', pollId);
       return { status: 'CLOSED' };
     });
   }
@@ -343,14 +347,18 @@ export class CollaborationRepository {
     return poll;
   }
 
-  async createTask(id, userId, task) {
-    return this.inGroup(id, userId, async (db, group) => {
+  async createTask(id, userId, { requestId, ...task }) {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
-      return this.insertTask(db, group, userId, task);
+      const priorId = await this.findCreateRequest(db, id, userId, 'TASK', requestId);
+      if (priorId != null) return { id: priorId };
+      const taskResult = await this.insertTask(db, group, userId, task, changed);
+      await this.rememberCreateRequest(db, id, userId, 'TASK', requestId, taskResult.id);
+      return taskResult;
     });
   }
 
-  async insertTask(db, group, userId, task) {
+  async insertTask(db, group, userId, task, changed = () => {}) {
     validateTaskDueDate(task.dueDate);
     await this.validateAssignee(db, group, task.assigneeId);
     const [{ insertId }] = await db.execute(
@@ -358,6 +366,7 @@ export class CollaborationRepository {
       [group.id, userId, task.title, task.description, task.dueDate],
     );
     await this.assignTask(db, insertId, userId, task.assigneeId);
+    changed('task_created', insertId);
     return { id: insertId };
   }
 
@@ -408,22 +417,28 @@ export class CollaborationRepository {
   }
 
   async editTask(id, userId, taskId, task) {
-    return this.inGroup(id, userId, async (db, group) => {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       const current = await this.findTask(db, id, taskId);
       assert(canManage(group) || current.creatorId === userId, 403, 'TASK_OWNER_REQUIRED', 'Bạn không có quyền sửa công việc');
       validateTaskDueDate(task.dueDate, current.dueDate);
       await this.validateAssignee(db, group, task.assigneeId);
+      const [assignees] = await db.execute('SELECT user_id AS id FROM task_assignees WHERE task_id = ?', [taskId]);
+      const unchangedAssignee = task.assigneeId === null ? assignees.length === 0
+        : assignees.length === 1 && assignees[0].id === task.assigneeId;
+      if (unchangedAssignee && current.title === task.title && current.description === task.description
+          && current.dueDate === task.dueDate) return { id: taskId };
       await db.execute('UPDATE tasks SET title = ?, description = ?, due_at = ? WHERE id = ?',
         [task.title, task.description, task.dueDate, taskId]);
       await db.execute('DELETE FROM task_assignees WHERE task_id = ? AND NOT (user_id <=> ?)',
         [taskId, task.assigneeId]);
       await this.assignTask(db, taskId, userId, task.assigneeId);
+      changed('task_updated', taskId);
       return { id: taskId };
     });
   }
 
   async setTaskStatus(id, userId, taskId, status) {
-    return this.inGroup(id, userId, async (db, group) => {
+    return this.inGroup(id, userId, async (db, group, changed) => {
       const task = await this.findTask(db, id, taskId);
       const [[assignment]] = await db.execute(
         'SELECT user_id FROM task_assignees WHERE task_id = ? AND user_id = ?', [taskId, userId],
@@ -436,6 +451,7 @@ export class CollaborationRepository {
           "UPDATE tasks SET status = ?, completed_at = IF(? = 'DONE', CURRENT_TIMESTAMP(3), NULL) WHERE id = ?",
           [status, status, taskId],
         );
+        changed('task_updated', taskId);
       }
       return { status };
     });
@@ -443,7 +459,7 @@ export class CollaborationRepository {
 
   async findTask(db, id, taskId) {
     const [[task]] = await db.execute(
-      `SELECT creator_id AS creatorId, status, DATE_FORMAT(due_at, '%Y-%m-%d') AS dueDate
+      `SELECT creator_id AS creatorId, title, description, status, DATE_FORMAT(due_at, '%Y-%m-%d') AS dueDate
        FROM tasks WHERE id = ? AND space_id = ? AND channel_id IS NULL FOR UPDATE`,
       [taskId, id],
     );
@@ -465,6 +481,24 @@ export class CollaborationRepository {
     await db.execute(
       `INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE assigned_by = assigned_by`, [taskId, assigneeId, userId],
+    );
+  }
+
+  async findCreateRequest(db, spaceId, actorId, kind, requestId) {
+    if (requestId == null) return null;
+    const [[prior]] = await db.execute(
+      `SELECT resource_id AS id FROM collaboration_create_requests
+       WHERE space_id = ? AND actor_id = ? AND kind = ? AND request_id = ?`,
+      [spaceId, actorId, kind, requestId],
+    );
+    return prior?.id ?? null;
+  }
+
+  async rememberCreateRequest(db, spaceId, actorId, kind, requestId, resourceId) {
+    if (requestId == null) return;
+    await db.execute(
+      `INSERT INTO collaboration_create_requests (space_id, actor_id, kind, request_id, resource_id)
+       VALUES (?, ?, ?, ?, ?)`, [spaceId, actorId, kind, requestId, resourceId],
     );
   }
 

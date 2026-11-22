@@ -42,7 +42,9 @@ if (existsSync(certPath) && existsSync(keyPath)) {
 if (container.chatService || container.callService) {
   const io = new SocketIO(httpServer, { cors: { origin: '*' } });
   setupChatSocket(io, container);
-  if (container.collaboration) setupCollaborationSocket(io, container);
+  if (config.collaboration.realtimeEnabled && container.collaboration) {
+    setupCollaborationSocket(io, container);
+  }
 
   if (httpsServer) {
     io.attach(httpsServer);

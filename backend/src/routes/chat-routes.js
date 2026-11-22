@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validation.js';
+import { chatMessageInput } from '../utils/chat-input.js';
 
 const id = z.number({ error: 'ID phải là số nguyên dương' }).int().positive();
 const pathId = z.string().regex(/^\d+$/, 'ID trên đường dẫn phải gồm chữ số').transform(Number).pipe(id);
 
-export function createChatRouter({ chatService, requireAuth }) {
+export function createChatRouter({ chatService, requireAuth, mediaService }) {
   const router = Router();
   router.use(requireAuth);
 
@@ -49,19 +50,27 @@ export function createChatRouter({ chatService, requireAuth }) {
     }
   });
 
+  router.get('/conversations/:id/messages/:messageId/context', async (req, res, next) => {
+    try {
+      const data = await chatService.getMessageContext(
+        pathId.parse(req.params.id), req.auth.userId, pathId.parse(req.params.messageId),
+      );
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+
   router.post(
     '/conversations/:id/messages',
-    validateBody(z.object({
-      content: z.string().trim().min(1, 'Nội dung tin nhắn không được để trống').max(4000),
-      clientMessageId: z.string().max(64).optional(),
-      replyToMessageId: id.optional().nullable(),
-      type: z.enum(['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'STICKER']).optional().default('TEXT'),
-    })),
+    validateBody(chatMessageInput),
     async (req, res, next) => {
       try {
         const convId = pathId.parse(req.params.id);
-        const data = await chatService.sendMessage(convId, req.auth.userId, req.body);
-        res.status(201).json({ success: true, data });
+        const result = await chatService.sendMessageResult(convId, req.auth.userId, req.body);
+        if (req.body.attachmentId && mediaService) {
+          await mediaService.linkAttachmentToMessage(req.body.attachmentId, result.message.id, req.auth.userId);
+        }
+        if (result.created && chatService.publishMessage) await chatService.publishMessage(result.message);
+        res.status(201).json({ success: true, data: result.message });
       } catch (err) {
         next(err);
       }

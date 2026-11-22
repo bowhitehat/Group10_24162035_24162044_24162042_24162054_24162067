@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import mysql from 'mysql2/promise';
+import { Server } from 'socket.io';
+import { io as connectSocket } from 'socket.io-client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { setupChatSocket } from '../src/chat-socket.js';
+import { setupCollaborationSocket } from '../src/collaboration-socket.js';
 import { testConfig } from '../src/config.js';
 import { createContainer } from '../src/container.js';
 import { createPool } from '../src/db/pool.js';
@@ -23,7 +28,7 @@ let pool;
 let legacyApi;
 let guardedApi;
 let sharedApi;
-let sharedCollaboration;
+let shared;
 let owner;
 let member;
 let custom;
@@ -80,9 +85,8 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       { repository, otpProvider });
     const enabled = testConfig({ DB_MODE: 'mysql', COLLABORATION_UNISPACE_ENABLED: 'true' });
     legacyApi = request(createApp(legacy));
-    const shared = createContainer(enabled, { repository, otpProvider });
+    shared = createContainer(enabled, { repository, otpProvider });
     sharedApi = request(createApp(shared));
-    sharedCollaboration = shared.collaboration;
     guardedApi = request(createApp({
       ...shared,
       collaboration: new CollaborationRepository(pool, {
@@ -128,7 +132,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
   it('keeps legacy mode and rolls back if the TV3 repository still excludes mapped spaces', async () => {
     const space = await send(legacyApi, owner, 'post', '/spaces', 201, { name: 'UniSpace hiện tại' });
     const path = groups + '/' + space.id;
-    expect(await send(legacyApi, owner, 'get', groups + '/capabilities', 200)).toEqual({ unispaceEnabled: false });
+    expect(await send(legacyApi, owner, 'get', groups + '/capabilities', 200)).toEqual({ unispaceEnabled: false, realtimeEnabled: false });
     expect(await send(legacyApi, owner, 'post', path + '/enable', 503)).toMatchObject({ code: 'UNISPACE_INTEGRATION_DISABLED' });
     expect(await send(sharedApi, outsider, 'post', path + '/enable', 404)).toMatchObject({ code: 'GROUP_NOT_FOUND' });
     expect(await send(sharedApi, owner, 'post', path + '/tasks', 409,
@@ -224,6 +228,62 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       polls: [expect.objectContaining({ id: poll.id })],
     });
   }, 60_000);
+
+  it('delivers changes in a shared UniSpace and stops after TV3 removes a member', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'UniSpace realtime' });
+    const spacePath = '/spaces/' + space.id;
+    const path = groups + '/' + space.id;
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'bao.tran' });
+    await send(api, owner, 'post', path + '/enable', 200);
+
+    const server = createServer(createApp(shared));
+    const io = new Server(server);
+    setupChatSocket(io, shared);
+    setupCollaborationSocket(io, shared);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const viewer = connectSocket('http://127.0.0.1:' + server.address().port, {
+      auth: { token: member.accessToken }, reconnection: false, autoConnect: false,
+    });
+    const changes = [];
+    viewer.on('collaboration_changed', (change) => changes.push(change));
+    const join = () => viewer.timeout(3000).emitWithAck('collaboration_join', { spaceId: space.id });
+    try {
+      await new Promise((resolve, reject) => {
+        viewer.once('connect', resolve);
+        viewer.once('connect_error', reject);
+        viewer.connect();
+      });
+      expect(await join()).toEqual({ success: true, data: { spaceId: space.id } });
+      const poll = await send(api, owner, 'post', path + '/polls', 201, {
+        question: 'Lịch họp?', options: ['Sáng', 'Chiều'],
+      });
+      const task = await send(api, owner, 'post', path + '/tasks', 201, {
+        title: 'Ghi biên bản', description: null, assigneeId: null, dueDate: null,
+      });
+      expect(await join()).toMatchObject({ success: true });
+      expect(changes).toEqual([
+        expect.objectContaining({ type: 'poll_created', resourceId: poll.id, spaceId: space.id }),
+        expect.objectContaining({ type: 'task_created', resourceId: task.id, spaceId: space.id }),
+      ]);
+      expect(await send(api, member, 'get', path, 200)).toMatchObject({
+        polls: [expect.objectContaining({ id: poll.id })],
+        tasks: [expect.objectContaining({ id: task.id })],
+      });
+
+      await send(api, owner, 'delete', spacePath + '/members/' + member.user.id, 200);
+      await send(api, owner, 'patch', path + '/tasks/' + task.id + '/status', 200, { status: 'DONE' });
+      expect(await join()).toEqual({ success: false, error: { code: 'GROUP_NOT_FOUND' } });
+      expect(changes).toHaveLength(2);
+      expect(io.sockets.adapter.rooms.get('space:' + space.id)).toBeUndefined();
+      await send(api, member, 'get', spacePath, 404);
+      await send(api, member, 'get', path, 404);
+    } finally {
+      shared.collaboration.publishChange = null;
+      viewer.disconnect();
+      await io.close();
+    }
+  }, 20_000);
 
   it('rolls back a failed role migration and reruns without changing legacy records', async () => {
     const old = await legacyGroup('Nhóm TV4 cũ');
@@ -329,9 +389,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     expect((await send(api, owner, 'get', path, 200)).tasks).toEqual(detail.tasks);
 
     // This assertion is enabled when the independent realtime branch is present.
-    if (typeof sharedCollaboration.withRealtimeAccess === 'function') {
+    if (typeof shared.collaboration.withRealtimeAccess === 'function') {
       const changes = [];
-      sharedCollaboration.publishChange = (event) => changes.push(event);
+      shared.collaboration.publishChange = (event) => changes.push(event);
       try {
         const request = { ...form, requestId: randomUUID() };
         const result = await send(api, owner, 'post', action, 201, request);
@@ -340,7 +400,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
           type: 'task_created', spaceId: space.id, resourceId: result.id,
         })]);
       } finally {
-        sharedCollaboration.publishChange = null;
+        shared.collaboration.publishChange = null;
       }
     }
   }, 30_000);

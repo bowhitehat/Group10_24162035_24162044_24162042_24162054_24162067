@@ -152,36 +152,32 @@ export class ChatService {
     return rows.reverse().map((r) => this._formatMessage(r));
   }
 
-  async _ensureMessageBlocksTable() {
-    if (this._tableChecked) return;
-    try {
-      await this.pool.query(`
-        CREATE TABLE IF NOT EXISTS message_blocks (
-          blocker_id BIGINT UNSIGNED NOT NULL,
-          blocked_id BIGINT UNSIGNED NOT NULL,
-          created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-          PRIMARY KEY (blocker_id, blocked_id),
-          KEY idx_message_blocks_blocked (blocked_id)
-        ) ENGINE=InnoDB;
-      `);
-    } catch {
-      // Table may already exist
-    }
-    try {
-      await this.pool.query(`
-        ALTER TABLE messages MODIFY COLUMN type ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER') NOT NULL DEFAULT 'TEXT'
-      `);
-    } catch {
-      // Column may already be updated or using memory engine
-    }
-    this._tableChecked = true;
+  async getMessageContext(convId, userId, messageId) {
+    await this._assertMember(convId, userId);
+    const [[source]] = await this.pool.query(
+      'SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL',
+      [messageId, convId],
+    );
+    if (!source) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Tin nhắn nguồn không còn khả dụng');
+    const fields = `m.*, u.display_name AS sender_name, u.avatar_url AS sender_avatar,
+      u.username AS sender_username`;
+    const [before] = await this.pool.query(
+      `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id <= ? ORDER BY m.id DESC LIMIT 16`,
+      [convId, messageId],
+    );
+    const [after] = await this.pool.query(
+      `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id ASC LIMIT 15`,
+      [convId, messageId],
+    );
+    return { messageId, messages: [...before.reverse(), ...after].map((row) => this._formatMessage(row)) };
   }
 
   async blockMessages(blockerId, blockedId) {
     if (Number(blockerId) === Number(blockedId)) {
       throw new ApiError(400, 'CANNOT_BLOCK_SELF', 'Không thể chặn tin nhắn chính mình');
     }
-    await this._ensureMessageBlocksTable();
     await this.pool.query(
       `INSERT IGNORE INTO message_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, NOW(3))`,
       [blockerId, blockedId]
@@ -190,7 +186,6 @@ export class ChatService {
   }
 
   async unblockMessages(blockerId, blockedId) {
-    await this._ensureMessageBlocksTable();
     await this.pool.query(
       `DELETE FROM message_blocks WHERE blocker_id = ? AND blocked_id = ?`,
       [blockerId, blockedId]
@@ -199,7 +194,6 @@ export class ChatService {
   }
 
   async getMessageBlockStatus(userId, targetUserId) {
-    await this._ensureMessageBlocksTable();
     const [rows] = await this.pool.query(
       `SELECT blocker_id, blocked_id FROM message_blocks
        WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`,
@@ -234,7 +228,7 @@ export class ChatService {
     const conv = rows[0];
     const otherMembers = await this._getOtherMembers(convId, userId);
     let blockStatus = { isBlocked: false, isBlockedByMe: false, isBlockedByOther: false };
-    if (otherMembers.length > 0) {
+    if (conv.type === 'DIRECT' && otherMembers.length > 0) {
       blockStatus = await this.getMessageBlockStatus(userId, otherMembers[0].id);
     }
     return {
@@ -251,13 +245,18 @@ export class ChatService {
     };
   }
 
-  async sendMessage(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
+  async sendMessage(convId, userId, input) {
+    return (await this.sendMessageResult(convId, userId, input)).message;
+  }
+
+  async sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
     await this._assertMember(convId, userId);
     if (!content || !content.trim()) {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
     }
 
-    const otherMembers = await this._getOtherMembers(convId, userId);
+    const [[conversation]] = await this.pool.query('SELECT type FROM conversations WHERE id = ?', [convId]);
+    const otherMembers = conversation.type === 'DIRECT' ? await this._getOtherMembers(convId, userId) : [];
     if (otherMembers.length > 0) {
       const targetUserId = otherMembers[0].id;
       const blockStatus = await this.getMessageBlockStatus(userId, targetUserId);
@@ -270,6 +269,7 @@ export class ChatService {
     }
 
     let insertId;
+    let created = false;
     if (clientMessageId) {
       const [existing] = await this.pool.query(
         'SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_message_id = ?',
@@ -281,13 +281,23 @@ export class ChatService {
     }
 
     if (!insertId) {
-      const [result] = await this.pool.query(
-        `INSERT INTO messages (conversation_id, sender_id, content, client_message_id, reply_to_message_id, type, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
-        [convId, userId, content.trim(), clientMessageId || null, replyToMessageId || null, type]
-      );
-      insertId = result.insertId;
-
+      try {
+        const [result] = await this.pool.query(
+          `INSERT INTO messages (conversation_id, sender_id, content, client_message_id, reply_to_message_id, type, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, NOW(3))`,
+          [convId, userId, content.trim(), clientMessageId || null, replyToMessageId || null, type],
+        );
+        insertId = result.insertId;
+        created = true;
+      } catch (error) {
+        if (error.code !== 'ER_DUP_ENTRY' || !clientMessageId) throw error;
+        const [[existing]] = await this.pool.query(
+          'SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_message_id = ?',
+          [convId, userId, clientMessageId],
+        );
+        if (!existing) throw error;
+        insertId = existing.id;
+      }
       await this.pool.query(
         'UPDATE conversations SET last_message_at = NOW(3) WHERE id = ?',
         [convId]
@@ -304,7 +314,7 @@ export class ChatService {
       WHERE m.id = ?
     `, [insertId]);
 
-    return this._formatMessage(msg);
+    return { message: this._formatMessage(msg), created };
   }
 
   async markRead(convId, userId, lastReadMessageId) {
@@ -329,7 +339,8 @@ export class ChatService {
 
   async _assertMember(convId, userId) {
     const [[row]] = await this.pool.query(
-      'SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+      `SELECT 1 FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+       WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL AND c.deleted_at IS NULL`,
       [convId, userId]
     );
     if (!row) {

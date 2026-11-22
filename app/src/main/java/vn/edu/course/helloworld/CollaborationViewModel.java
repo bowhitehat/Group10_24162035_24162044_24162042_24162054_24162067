@@ -65,12 +65,23 @@ public final class CollaborationViewModel extends ViewModel {
     }
 
     void useSharedSession(CollaborationApi.AuthenticatedTransport sharedTransport) {
-        setAuthenticatedTransport(sharedTransport);
+        setAuthenticatedTransport((method, path, body) -> {
+            try {
+                return sharedTransport.send(method, path, body);
+            } catch (ZoloApi.ApiException error) {
+                throw new CollaborationApi.ApiException(error.status, error.code, error.getMessage(), null);
+            }
+        });
         usingSharedSession = true;
         if (signedIn) return;
         challenge = null;
         signedIn = true;
         loadGroups();
+    }
+
+    void endSharedSession() {
+        resetSession();
+        redraw();
     }
 
     void login(String account, String password) {

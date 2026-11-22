@@ -47,6 +47,7 @@ final class ZoloApi {
     private final SecureSessionStore sessionStore;
     private final String deviceUid;
     private volatile SecureSessionStore.Credentials credentials;
+    private long sessionEpoch;
 
     static ZoloApi get(Context context) {
         if (instance == null) {
@@ -102,11 +103,18 @@ final class ZoloApi {
             throw new CollaborationApi.ApiException(401,
                     "Phiên Zolo đã hết hạn. Hãy đăng nhập lại.", null);
         }
+        SecureSessionStore.Credentials sent;
+        long epoch;
+        synchronized (this) {
+            sent = credentials;
+            epoch = sessionEpoch;
+        }
         SharedResponse response = executeShared(method, path, body);
-        if (response.status == 401 && refreshSession()) {
+        if (response.status == 401 && refreshSession(sent, epoch)) {
+            sent = credentials;
             response = executeShared(method, path, body);
         }
-        if (response.status == 401) clearSession();
+        if (response.status == 401) clearSessionIfCurrent(sent);
         if (response.status < 200 || response.status >= 300 || !response.success) {
             throw new CollaborationApi.ApiException(response.status, response.code,
                     response.message, response.validationMessage);
@@ -358,7 +366,7 @@ final class ZoloApi {
         return executeAuthenticated(() -> service.updateFriendPreferences(friendId, update));
     }
 
-    void logout() throws IOException {
+    synchronized void logout() throws IOException {
         SecureSessionStore.Credentials current = credentials;
         try {
             if (current != null) {
@@ -369,7 +377,8 @@ final class ZoloApi {
         }
     }
 
-    void clearSession() {
+    synchronized void clearSession() {
+        sessionEpoch++;
         credentials = null;
         sessionStore.clear();
         SharedSocketManager.reset();
@@ -380,13 +389,19 @@ final class ZoloApi {
         return new Device(deviceUid, name.trim(), "ANDROID", "1.0");
     }
 
-    private synchronized boolean refreshSession() throws IOException {
+    private synchronized void clearSessionIfCurrent(SecureSessionStore.Credentials sent) {
+        if (credentials == sent) clearSession();
+    }
+
+    private synchronized boolean refreshSession(SecureSessionStore.Credentials sent, long epoch) throws IOException {
+        if (epoch != sessionEpoch) return false;
         SecureSessionStore.Credentials current = credentials;
         if (current == null) return false;
+        if (current != sent) return true;
         try {
             SessionData refreshed = execute(service.refresh(
                     new RefreshRequest(current.refreshToken)));
-            saveSession(refreshed);
+            saveCredentials(refreshed.accessToken, refreshed.refreshToken, true);
             return true;
         } catch (ApiException error) {
             if (error.status == 401) clearSession();
@@ -395,11 +410,18 @@ final class ZoloApi {
     }
 
     private <T> T executeAuthenticated(Supplier<Call<Envelope<T>>> factory) throws IOException {
+        SecureSessionStore.Credentials sent;
+        long epoch;
+        synchronized (this) {
+            sent = credentials;
+            epoch = sessionEpoch;
+        }
         Response<Envelope<T>> response = factory.get().execute();
-        if (response.code() == 401 && refreshSession()) {
+        if (response.code() == 401 && refreshSession(sent, epoch)) {
+            sent = credentials;
             response = factory.get().execute();
         }
-        if (response.code() == 401) clearSession();
+        if (response.code() == 401) clearSessionIfCurrent(sent);
         return unwrap(response);
     }
 
@@ -440,11 +462,20 @@ final class ZoloApi {
     }
 
     private void saveCredentials(String accessToken, String refreshToken) {
+        saveCredentials(accessToken, refreshToken, false);
+    }
+
+    private synchronized void saveCredentials(String accessToken, String refreshToken, boolean refreshed) {
         if (accessToken == null || refreshToken == null) {
             throw new IllegalStateException("Backend không trả về phiên đăng nhập");
         }
         sessionStore.save(accessToken, refreshToken);
+        if (!refreshed) {
+            sessionEpoch++;
+            SharedSocketManager.reset();
+        }
         credentials = new SecureSessionStore.Credentials(accessToken, refreshToken);
+        if (refreshed) SharedSocketManager.sessionRefreshed(accessToken);
     }
 
     static boolean isOnline(@Nullable String lastSeenAt) {

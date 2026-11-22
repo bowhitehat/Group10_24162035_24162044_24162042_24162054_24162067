@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
+import java.util.function.BooleanSupplier;
 
 import io.socket.client.AckWithTimeout;
 import io.socket.client.Socket;
@@ -29,9 +30,11 @@ final class CollaborationRealtime {
     private final Executor main;
     private final Executor socketThread;
     private final RetryScheduler retries;
+    private BooleanSupplier authenticated;
     private final LongConsumer refresh;
     private final Emitter.Listener connected;
     private final Emitter.Listener disconnected;
+    private final Emitter.Listener connectionFailed;
     private final Emitter.Listener changed;
     private long spaceId;
     private long revision;
@@ -39,6 +42,7 @@ final class CollaborationRealtime {
     private int attempts;
     private Runnable cancelRetry;
     private boolean joined;
+    private boolean connectionFailureReported;
 
     CollaborationRealtime(Socket socket, Handler main, LongConsumer refresh) {
         this(socket, main::post, EventThread::exec, (task, delayMs) -> {
@@ -47,15 +51,27 @@ final class CollaborationRealtime {
         }, refresh);
     }
 
+    CollaborationRealtime(Socket socket, Handler main, BooleanSupplier authenticated, LongConsumer refresh) {
+        this(socket, main, refresh);
+        this.authenticated = authenticated;
+    }
+
     CollaborationRealtime(Socket socket, Executor main, Executor socketThread,
                           RetryScheduler retries, LongConsumer refresh) {
         this.socket = socket;
+        this.authenticated = socket::connected;
         this.main = main;
         this.socketThread = socketThread;
         this.retries = retries;
         this.refresh = refresh;
         connected = args -> main.execute(this::joinIfConnected);
         disconnected = args -> main.execute(this::resetJoin);
+        connectionFailed = args -> main.execute(() -> {
+            if (spaceId > 0 && !connectionFailureReported) {
+                connectionFailureReported = true;
+                refresh.accept(spaceId);
+            }
+        });
         changed = args -> main.execute(() -> onChange(payload(args)));
     }
 
@@ -69,10 +85,12 @@ final class CollaborationRealtime {
         if (previous == 0) {
             socket.on(Socket.EVENT_CONNECT, connected);
             socket.on(Socket.EVENT_DISCONNECT, disconnected);
+            socket.on(Socket.EVENT_CONNECT_ERROR, connectionFailed);
             socket.on(CHANGED, changed);
         } else if (nextSpaceId == 0) {
             socket.off(Socket.EVENT_CONNECT, connected);
             socket.off(Socket.EVENT_DISCONNECT, disconnected);
+            socket.off(Socket.EVENT_CONNECT_ERROR, connectionFailed);
             socket.off(CHANGED, changed);
         }
         joinIfConnected();
@@ -87,10 +105,11 @@ final class CollaborationRealtime {
         connectionId = null;
         attempts = 0;
         joined = false;
+        connectionFailureReported = false;
     }
 
     private void joinIfConnected() {
-        if (spaceId == 0 || !socket.connected()) return;
+        if (spaceId == 0 || !authenticated.getAsBoolean()) return;
         String id = socket.id();
         if (id == null || id.equals(connectionId)) return;
         resetJoin();
@@ -119,7 +138,7 @@ final class CollaborationRealtime {
     private void onConnection(String id, Runnable emit) {
         if (id == null) return;
         socketThread.execute(() -> {
-            if (socket.connected() && id.equals(socket.id())) emit.run();
+            if (authenticated.getAsBoolean() && id.equals(socket.id())) emit.run();
         });
     }
 
@@ -144,11 +163,11 @@ final class CollaborationRealtime {
     }
 
     private boolean isCurrent(long expectedRevision, String id) {
-        return revision == expectedRevision && socket.connected() && id.equals(socket.id());
+        return revision == expectedRevision && authenticated.getAsBoolean() && id.equals(socket.id());
     }
 
     private void onChange(JSONObject change) {
-        if (joined && socket.connected() && connectionId != null
+        if (joined && authenticated.getAsBoolean() && connectionId != null
                 && connectionId.equals(socket.id()) && change != null
                 && change.optLong("spaceId") == spaceId
                 && CHANGES.contains(change.optString("type"))) {

@@ -39,7 +39,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -94,10 +93,9 @@ public class CollaborationActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
-        model.connect(getString(R.string.zolo_api_url), deviceId());
+
         ZoloApi zoloApi = ZoloApi.get(this);
-        if (zoloApi.hasSession()) model.useSharedSession(zoloApi::authenticated);
-        setRealtimeSocket(SharedSocketManager.get(this).socket());
+
         if (savedInstanceState == null) {
             long spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
             model.requestSpace(spaceId);
@@ -132,26 +130,18 @@ public class CollaborationActivity extends AppCompatActivity {
             model.friendsToAdd.setValue(null);
             showFriendPicker(friends);
         });
+        model.useSharedSession(zoloApi::authenticated);
         model.sourceToView.observe(this, source -> {
             if (source == null) return;
             model.sourceToView.setValue(null);
             new MaterialAlertDialogBuilder(this).setTitle("Tin nhắn gốc")
                     .setMessage(source.optString("content"))
                     .setPositiveButton("Mở hội thoại", (dialog, which) ->
-                            startActivity(ChatActivity.newIntent(this, source.optLong("conversationId"),
+                            startActivity(ChatActivity.forSourceMessage(this, source.optLong("conversationId"),
                                     source.optString("channelName"),
-                                    model.group == null ? 0 : model.group.optLong("id"))))
+                                    model.group == null ? 0 : model.group.optLong("id"), source.optLong("id"))))
                     .setNegativeButton("Đóng", null).show();
         });
-    }
-
-    private String deviceId() {
-        android.content.SharedPreferences settings = getSharedPreferences("zolo_collaboration", MODE_PRIVATE);
-        String id = settings.getString("device_id", null);
-        if (id != null) return id;
-        id = UUID.randomUUID().toString();
-        settings.edit().putString("device_id", id).apply();
-        return id;
     }
 
     private void render() {
@@ -166,8 +156,7 @@ public class CollaborationActivity extends AppCompatActivity {
         if (shownGroupId != currentGroupId) binding.collaborationScroll.scrollTo(0, 0);
         shownGroupId = currentGroupId;
         if (!model.signedIn) {
-            if (model.usingSharedSession) renderSharedSessionExpired(content);
-            else renderLogin(content);
+            renderSharedSessionExpired(content);
         } else if (model.group == null) {
             renderGroups(content);
         } else {
@@ -186,9 +175,10 @@ public class CollaborationActivity extends AppCompatActivity {
         if (!realtimeStarted || realtimeSocket == null) return;
         if (realtime == null) {
             realtime = new CollaborationRealtime(
-                    realtimeSocket, realtimeMain, this::scheduleRealtimeReload);
+                    realtimeSocket, realtimeMain, () -> SharedSocketManager.get(this).isConnected(),
+                    this::scheduleRealtimeReload);
         }
-        long spaceId = model.signedIn && model.realtimeEnabled && model.group != null
+        long spaceId = ZoloApi.get(this).hasSession() && model.signedIn && model.realtimeEnabled && model.group != null
                 ? model.group.optLong("id") : 0;
         if (queuedRealtimeSpace != 0 && queuedRealtimeSpace != spaceId) cancelRealtimeReload();
         realtime.watchSpace(spaceId);
@@ -218,6 +208,8 @@ public class CollaborationActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (!ZoloApi.get(this).hasSession()) model.endSharedSession();
+        else setRealtimeSocket(SharedSocketManager.get(this).socket());
         realtimeStarted = true;
         watchRealtimeGroup();
     }
@@ -237,33 +229,6 @@ public class CollaborationActivity extends AppCompatActivity {
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
             finish();
-        });
-    }
-
-    private void renderLogin(LinearLayout content) {
-        heading(content, "Đăng nhập Cộng tác");
-        if (model.challenge != null) {
-            label(content, "Nhập mã đã gửi tới " + model.challenge.optString("maskedDestination"), 16);
-            EditText code = field(content, "Mã OTP (6 số)", "", InputType.TYPE_CLASS_NUMBER);
-            button(content, "Xác minh", () -> {
-                String otp = value(code);
-                if (otp.matches("[0-9]{6}")) withLocalNetworkAccess(() -> model.verifyOtp(otp));
-                else code.setError("Nhập đủ 6 số");
-            });
-            return;
-        }
-        label(content, "Dùng tài khoản Zolo trên máy chủ để làm việc cùng nhóm.", 16);
-        EditText account = field(content, "Email hoặc số điện thoại", "", InputType.TYPE_CLASS_TEXT);
-        EditText password = field(content, "Mật khẩu", "",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        button(content, "Đăng nhập", () -> {
-            if (value(account).isEmpty() || password.length() == 0) {
-                notifyUser("Nhập tài khoản và mật khẩu");
-                return;
-            }
-            String username = value(account);
-            String secret = password.getText().toString();
-            withLocalNetworkAccess(() -> model.login(username, secret));
         });
     }
 

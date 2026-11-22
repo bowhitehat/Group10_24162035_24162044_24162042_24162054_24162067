@@ -31,9 +31,6 @@ $env:DB_PORT = if ($env:ZOLO_DB_PORT) { $env:ZOLO_DB_PORT } else { '3306' }
 $env:DB_NAME = 'zolo'
 $env:DB_USER = if ($env:ZOLO_DB_USER) { $env:ZOLO_DB_USER } else { 'root' }
 $env:OTP_DEV_ECHO = 'true'
-if ([string]::IsNullOrWhiteSpace($env:COLLABORATION_UNISPACE_ENABLED)) {
-    $env:COLLABORATION_UNISPACE_ENABLED = 'true'
-}
 
 if (-not $env:JWT_ACCESS_SECRET) {
     $env:JWT_ACCESS_SECRET = 'zolo-local-access-secret-change-before-production-2026'

@@ -18,6 +18,7 @@ const environmentSchema = z.object({
   DB_PASSWORD: z.string().default(''),
   DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(50).default(10),
   COLLABORATION_UNISPACE_ENABLED: booleanFromEnv.default(false),
+  COLLABORATION_REALTIME_ENABLED: booleanFromEnv.default(false),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_OTP_SECRET: z.string().min(32),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
@@ -45,7 +46,10 @@ export function loadConfig(overrides = {}) {
     env: parsed.NODE_ENV,
     host: parsed.HOST,
     port: parsed.PORT,
-    collaboration: { unispaceEnabled: parsed.COLLABORATION_UNISPACE_ENABLED },
+    collaboration: {
+      unispaceEnabled: parsed.COLLABORATION_UNISPACE_ENABLED,
+      realtimeEnabled: parsed.COLLABORATION_REALTIME_ENABLED,
+    },
     db: {
       mode: parsed.DB_MODE,
       host: parsed.DB_HOST,
