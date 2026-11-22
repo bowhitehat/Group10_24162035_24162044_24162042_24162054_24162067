@@ -137,9 +137,9 @@ public class CollaborationActivity extends AppCompatActivity {
             new MaterialAlertDialogBuilder(this).setTitle("Tin nhắn gốc")
                     .setMessage(source.optString("content"))
                     .setPositiveButton("Mở hội thoại", (dialog, which) ->
-                            startActivity(ChatActivity.newIntent(this, source.optLong("conversationId"),
+                            startActivity(ChatActivity.forSourceMessage(this, source.optLong("conversationId"),
                                     source.optString("channelName"),
-                                    model.group == null ? 0 : model.group.optLong("id"))))
+                                    model.group == null ? 0 : model.group.optLong("id"), source.optLong("id"))))
                     .setNegativeButton("Đóng", null).show();
         });
     }

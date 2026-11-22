@@ -152,6 +152,28 @@ export class ChatService {
     return rows.reverse().map((r) => this._formatMessage(r));
   }
 
+  async getMessageContext(convId, userId, messageId) {
+    await this._assertMember(convId, userId);
+    const [[source]] = await this.pool.query(
+      'SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL',
+      [messageId, convId],
+    );
+    if (!source) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Tin nhắn nguồn không còn khả dụng');
+    const fields = `m.*, u.display_name AS sender_name, u.avatar_url AS sender_avatar,
+      u.username AS sender_username`;
+    const [before] = await this.pool.query(
+      `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id <= ? ORDER BY m.id DESC LIMIT 16`,
+      [convId, messageId],
+    );
+    const [after] = await this.pool.query(
+      `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
+       WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id ASC LIMIT 15`,
+      [convId, messageId],
+    );
+    return { messageId, messages: [...before.reverse(), ...after].map((row) => this._formatMessage(row)) };
+  }
+
   async _ensureMessageBlocksTable() {
     if (this._tableChecked) return;
     try {
@@ -329,7 +351,8 @@ export class ChatService {
 
   async _assertMember(convId, userId) {
     const [[row]] = await this.pool.query(
-      'SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+      `SELECT 1 FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+       WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL AND c.deleted_at IS NULL`,
       [convId, userId]
     );
     if (!row) {

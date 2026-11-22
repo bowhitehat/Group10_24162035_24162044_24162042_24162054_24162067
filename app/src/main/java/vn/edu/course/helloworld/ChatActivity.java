@@ -67,6 +67,7 @@ import java.util.concurrent.Executors;
 public class ChatActivity extends AppCompatActivity {
     private static final String EXTRA_CONV_ID = "zolo.chat.conv_id";
     private static final String EXTRA_CONV_NAME = "zolo.chat.conv_name";
+    private static final String EXTRA_SOURCE_MESSAGE_ID = "zolo.chat.source_message_id";
     private static final String EXTRA_SPACE_ID = "zolo.chat.space_id";
     public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
     private static final int REQ_PICK_ATTACHMENT = 201;
@@ -85,6 +86,7 @@ public class ChatActivity extends AppCompatActivity {
     private String convName;
     private String defaultConvName;
     private long spaceId;
+    private long sourceMessageId;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
     private boolean isBlockedByOther = false;
@@ -147,6 +149,12 @@ public class ChatActivity extends AppCompatActivity {
                 .putExtra(EXTRA_TARGET_USER_ID, targetUserId);
     }
 
+    public static Intent forSourceMessage(Context context, long conversationId, String name,
+                                          long spaceId, long messageId) {
+        return newIntent(context, conversationId, name, spaceId)
+                .putExtra(EXTRA_SOURCE_MESSAGE_ID, messageId);
+    }
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -166,6 +174,7 @@ public class ChatActivity extends AppCompatActivity {
         convName = getIntent().getStringExtra(EXTRA_CONV_NAME);
         defaultConvName = convName != null && !convName.isEmpty() ? convName : "Trò chuyện";
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
+        sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
@@ -1045,18 +1054,31 @@ public class ChatActivity extends AppCompatActivity {
     private void loadInitialMessages() {
         ZoloApi.IO.execute(() -> {
             try {
-                List<ChatApi.MessageDto> msgs = chatApi.getMessages(conversationId, null, 30);
+                List<ChatApi.MessageDto> msgs = sourceMessageId > 0
+                        ? chatApi.getMessageContext(conversationId, sourceMessageId)
+                        : chatApi.getMessages(conversationId, null, 30);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (!msgs.isEmpty()) {
                         oldestMessageId = msgs.get(0).id;
                         adapter.setMessages(msgs);
-                        recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                        if (sourceMessageId > 0) {
+                            int position = adapter.highlightMessage(sourceMessageId);
+                            ((LinearLayoutManager) recyclerView.getLayoutManager()).scrollToPositionWithOffset(position, 80);
+                        } else {
+                            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                        }
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
                         if (socketManager != null) socketManager.markRead(conversationId, last.id);
                     }
                 });
-            } catch (IOException | JSONException ignored) {}
+            } catch (IOException | JSONException error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    if (sourceMessageId > 0) finish();
+                });
+            }
         });
     }
 
@@ -1160,6 +1182,18 @@ public class ChatActivity extends AppCompatActivity {
         private final String apiBaseUrl;
         private final OnMessageAction onMessageAction;
         private int themeColor = 0;
+        private long highlightedMessageId;
+
+        int highlightMessage(long id) {
+            highlightedMessageId = id;
+            for (int i = 0; i < messages.size(); i++) {
+                if (messages.get(i).id == id) {
+                    notifyItemChanged(i);
+                    return i;
+                }
+            }
+            return 0;
+        }
 
         interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
 
@@ -1234,6 +1268,9 @@ public class ChatActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             ChatApi.MessageDto msg = messages.get(position);
+            holder.itemView.setActivated(msg.id == highlightedMessageId);
+            holder.itemView.setBackgroundColor(msg.id == highlightedMessageId
+                    ? android.graphics.Color.argb(40, 91, 80, 230) : android.graphics.Color.TRANSPARENT);
             String timeStr = formatTime(msg.createdAt);
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);

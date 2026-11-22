@@ -49,6 +49,15 @@ final class ChatApi {
         return list;
     }
 
+    List<MessageDto> getMessageContext(long convId, long messageId) throws IOException, JSONException {
+        JSONObject data = (JSONObject) zoloApi.authenticated("GET",
+                "/conversations/" + convId + "/messages/" + messageId + "/context", null);
+        JSONArray messages = data.getJSONArray("messages");
+        List<MessageDto> result = new ArrayList<>();
+        for (int i = 0; i < messages.length(); i++) result.add(MessageDto.from(messages.getJSONObject(i)));
+        return result;
+    }
+
     MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo)
             throws IOException, JSONException {
         return sendMessage(convId, content, clientMessageId, replyTo, "TEXT", null);
@@ -96,40 +105,12 @@ final class ChatApi {
     }
 
     private JSONObject get(String path) throws IOException, JSONException {
-        Request request = new Request.Builder()
-                .url(baseUrl + path)
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
-                .build();
-        try (Response response = http.newCall(request).execute()) {
-            String text = response.body() == null ? "{}" : response.body().string();
-            JSONObject json = new JSONObject(text);
-            if (!json.optBoolean("success")) {
-                throw new IOException(json.optJSONObject("error") != null
-                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
-                        : "Lỗi " + response.code());
-            }
-            return json;
-        }
+        return new JSONObject().put("data", zoloApi.authenticated("GET", path, null));
     }
 
     private JSONObject post(String path, JSONObject body) throws IOException, JSONException {
-        Request request = new Request.Builder()
-                .url(baseUrl + path)
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
-                .post(RequestBody.create(body.toString(), JSON))
-                .build();
-        try (Response response = http.newCall(request).execute()) {
-            String text = response.body() == null ? "{}" : response.body().string();
-            JSONObject json = new JSONObject(text);
-            if (!json.optBoolean("success")) {
-                throw new IOException(json.optJSONObject("error") != null
-                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
-                        : "Lỗi " + response.code());
-            }
-            return json;
-        }
+        return new JSONObject().put("data", zoloApi.authenticated("POST", path, body));
     }
-
     ConversationDto getConversation(long convId) throws IOException, JSONException {
         JSONObject resp = get("/conversations/" + convId);
         return ConversationDto.from(resp.getJSONObject("data"));
@@ -149,34 +130,12 @@ final class ChatApi {
     }
 
     private JSONObject delete(String path) throws IOException, JSONException {
-        Request request = new Request.Builder()
-                .url(baseUrl + path)
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
-                .delete()
-                .build();
-        try (Response response = http.newCall(request).execute()) {
-            String text = response.body() == null ? "{}" : response.body().string();
-            JSONObject json = new JSONObject(text);
-            if (!json.optBoolean("success")) {
-                throw new IOException(json.optJSONObject("error") != null
-                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
-                        : "Lỗi " + response.code());
-            }
-            return json;
-        }
+        return new JSONObject().put("data", zoloApi.authenticated("DELETE", path, null));
     }
 
     private void patch(String path, JSONObject body) throws IOException, JSONException {
-        Request request = new Request.Builder()
-                .url(baseUrl + path)
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
-                .patch(RequestBody.create(body.toString(), JSON))
-                .build();
-        try (Response response = http.newCall(request).execute()) {
-            // ignore response body for mark-read
-        }
+        zoloApi.authenticated("PATCH", path, body);
     }
-
     // --- DTOs ---
 
     static final class ConversationDto {

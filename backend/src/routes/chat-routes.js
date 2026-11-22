@@ -49,6 +49,15 @@ export function createChatRouter({ chatService, requireAuth }) {
     }
   });
 
+  router.get('/conversations/:id/messages/:messageId/context', async (req, res, next) => {
+    try {
+      const data = await chatService.getMessageContext(
+        pathId.parse(req.params.id), req.auth.userId, pathId.parse(req.params.messageId),
+      );
+      res.json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+
   router.post(
     '/conversations/:id/messages',
     validateBody(z.object({
