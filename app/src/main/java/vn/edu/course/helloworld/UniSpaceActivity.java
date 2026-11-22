@@ -41,6 +41,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private ActivityUniSpaceBinding binding;
     private long spaceId;
     private boolean busy;
+    private boolean viewingAudit;
     private Runnable afterLocalNetworkPermission;
     private Consumer<String> localNetworkFailure;
     private final ActivityResultLauncher<String> localNetworkPermission = registerForActivityResult(
@@ -66,11 +67,14 @@ public class UniSpaceActivity extends AppCompatActivity {
         api.configure(this);
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
+            viewingAudit = savedInstanceState.getBoolean("viewingAudit");
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (spaceId == 0) {
+                if (viewingAudit) {
+                    loadSpace(spaceId);
+                } else if (spaceId == 0) {
                     finish();
                 } else {
                     loadList();
@@ -86,6 +90,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putLong("spaceId", spaceId);
+        outState.putBoolean("viewingAudit", viewingAudit);
     }
 
     private void reload() {
@@ -93,12 +98,15 @@ public class UniSpaceActivity extends AppCompatActivity {
             renderLogin();
         } else if (spaceId == 0) {
             loadList();
+        } else if (viewingAudit) {
+            loadAudit(spaceId, 0);
         } else {
             loadSpace(spaceId);
         }
     }
 
     private void renderLogin() {
+        viewingAudit = false;
         spaceId = 0;
         resetContent("UniSpace");
         label("Phiên Zolo đã hết hạn", true);
@@ -114,6 +122,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void loadList() {
         run(() -> api.spaces("GET", "", null), result -> {
             spaceId = 0;
+            viewingAudit = false;
             resetContent("UniSpace");
             label("Xin chào, " + api.displayName(), true);
             button(binding.spaceContent, "+ Tạo UniSpace", () -> nameDialog(
@@ -134,6 +143,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void loadSpace(long id) {
         run(() -> api.spaces("GET", "/" + id, null), result -> {
             spaceId = id;
+            viewingAudit = false;
             renderSpace((JSONObject) result);
         });
     }
@@ -153,6 +163,9 @@ public class UniSpaceActivity extends AppCompatActivity {
         String base = "/" + spaceId;
         Runnable refresh = () -> loadSpace(spaceId);
 
+        if (manageChannels || manageMembers) {
+            button(binding.spaceContent, "Nhật ký quản trị", () -> loadAudit(spaceId, 0));
+        }
         label("Kênh", true);
         button(binding.spaceContent, "Mở Cộng tác", () ->
                 startActivity(CollaborationActivity.forSpace(this, spaceId)));
@@ -214,6 +227,48 @@ public class UniSpaceActivity extends AppCompatActivity {
             button(binding.spaceContent, "Rời UniSpace", () -> confirm(
                     "Rời UniSpace?", "Bạn cần được thêm lại để xem các kênh.",
                     () -> mutate("DELETE", base + "/members/me", null, this::loadList)));
+        }
+    }
+
+    private void loadAudit(long id, long before) {
+        String path = "/" + id + "/audit?limit=20" + (before > 0 ? "&before=" + before : "");
+        run(() -> api.spaces("GET", path, null), result -> {
+            viewingAudit = true;
+            spaceId = id;
+            resetContent("Nhật ký quản trị");
+            JSONObject page = (JSONObject) result;
+            JSONArray items = page.optJSONArray("items");
+            button(binding.spaceContent, "Về UniSpace", () -> loadSpace(id));
+            if (items == null || items.length() == 0) {
+                label("Chưa có hoạt động quản trị.", false);
+            } else {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject entry = items.optJSONObject(i);
+                    card(entry.optString("summary"),
+                            entry.optString("actorName") + " (@" + entry.optString("actorUsername") + ")"
+                                    + "\n" + auditTime(entry.optString("createdAt")), null);
+                }
+            }
+            long next = page.optLong("nextBefore");
+            if (next > 0) {
+                button(binding.spaceContent, "Xem hoạt động cũ hơn", () -> loadAudit(id, next));
+            }
+            if (before > 0) {
+                button(binding.spaceContent, "Về hoạt động mới nhất", () -> loadAudit(id, 0));
+            }
+        });
+    }
+
+    private String auditTime(String value) {
+        try {
+            java.text.SimpleDateFormat utc = new java.text.SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US);
+            utc.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date date = utc.parse(value);
+            return java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM).format(date);
+        } catch (java.text.ParseException invalid) {
+            return value;
         }
     }
 

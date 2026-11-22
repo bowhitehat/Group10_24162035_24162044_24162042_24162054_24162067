@@ -322,6 +322,95 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       { question: 'Bình chọn sau khôi phục?', options: ['A', 'B'] });
   }, 30_000);
 
+  it('records transactional administration history with actor snapshots, permissions and cursor pagination', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Audit ban đầu' });
+    const path = '/spaces/' + space.id;
+    const audit = path + '/audit';
+    expect(await send(api, owner, 'get', audit, 200)).toEqual({ items: [], nextBefore: null });
+    const { channels: [channel], roles } = await send(api, owner, 'get', path, 200);
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    await send(api, member, 'get', audit, 403);
+    await send(api, outsider, 'get', audit, 404);
+    await send(api, owner, 'get', audit + '?limit=0', 422);
+    await send(api, owner, 'get', audit + '?limit=51', 422);
+    await send(api, owner, 'get', audit + '?before=-1', 422);
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    await send(api, owner, 'patch', path + '/members/' + member.user.id, 200,
+      { roleId: roles.find((role) => role.name === 'Admin').id });
+    expect((await send(api, member, 'get', audit, 200)).items).toHaveLength(2);
+    await send(api, member, 'patch', path + '/channels/' + channel.id, 200, { name: 'đã-đổi' });
+    await send(api, member, 'delete', path + '/channels/' + channel.id, 200);
+    await send(api, member, 'post', path + '/channels/' + channel.id + '/restore', 200);
+    await send(api, member, 'post', path + '/channels/' + channel.id + '/restore', 200);
+    await send(api, owner, 'patch', path, 200, { name: 'Audit tên mới' });
+    const role = await send(api, owner, 'post', path + '/roles', 201,
+      { name: 'Điều phối audit', permissions: { manageMembers: true } });
+    await send(api, owner, 'patch', path + '/roles/' + role.id, 200, { name: 'Điều phối mới' });
+    await send(api, owner, 'delete', path + '/roles/' + role.id, 200);
+    await send(api, owner, 'delete', path + '/members/' + member.user.id, 200);
+    await send(api, member, 'get', audit, 404);
+    await send(api, owner, 'delete', path + '/members/' + member.user.id, 200);
+    const history = await send(api, owner, 'get', audit + '?limit=50', 200);
+    expect(history.items.map((row) => row.action).reverse()).toEqual([
+      'MEMBER_ADDED', 'MEMBER_ROLE_CHANGED', 'CHANNEL_UPDATED', 'CHANNEL_ARCHIVED',
+      'CHANNEL_RESTORED', 'SPACE_UPDATED', 'ROLE_CREATED', 'ROLE_UPDATED', 'ROLE_DELETED', 'MEMBER_REMOVED',
+    ]);
+    expect(history.nextBefore).toBeNull();
+    const renamed = history.items.find((row) => row.action === 'CHANNEL_UPDATED');
+    expect(renamed).toMatchObject({
+      actorId: member.user.id, actorName: member.user.displayName, actorUsername: 'bao.tran', targetId: channel.id,
+      details: { before: { name: 'chung' }, after: { name: 'đã-đổi' } },
+    });
+    for (const row of history.items) {
+      expect(Number.isFinite(Date.parse(row.createdAt))).toBe(true);
+      expect(row.createdAt.endsWith('Z')).toBe(true);
+      expect(Math.abs(Date.now() - Date.parse(row.createdAt))).toBeLessThan(30_000);
+    }
+    await pool.execute('UPDATE users SET display_name = ? WHERE id = ?', ['Đã đổi tên hồ sơ', member.user.id]);
+    try {
+      expect(await send(api, owner, 'get', audit + '?limit=50', 200)).toEqual(history);
+    } finally {
+      await pool.execute('UPDATE users SET display_name = ? WHERE id = ?', [member.user.displayName, member.user.id]);
+    }
+    const foreign = await send(api, outsider, 'post', '/spaces', 201, { name: 'Nhật ký khác' });
+    expect((await send(api, outsider, 'get', '/spaces/' + foreign.id + '/audit', 200)).items).toEqual([]);
+    await send(api, outsider, 'get', audit, 404);
+    let cursor;
+    const paged = [];
+    do {
+      const page = await send(api, owner, 'get', audit + '?limit=3' + (cursor ? '&before=' + cursor : ''), 200);
+      paged.push(...page.items);
+      cursor = page.nextBefore;
+    } while (cursor);
+    expect(paged).toEqual(history.items);
+
+    // Rollback must undo both newly created channel and its inserted audit record.
+    const append = MySqlSpaceRepository.prototype.appendAudit;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = vi.spyOn(MySqlSpaceRepository.prototype, 'appendAudit')
+      .mockImplementation(async function (...args) {
+        await append.apply(this, args);
+        throw new Error('Fail after inserting audit');
+      });
+    try {
+      await send(api, owner, 'post', path + '/channels', 500, { name: 'phải-rollback' });
+    } finally { failure.mockRestore(); errors.mockRestore(); }
+    expect(await send(api, owner, 'get', audit + '?limit=50', 200)).toEqual(history);
+    expect((await send(api, owner, 'get', path, 200)).channels.map((row) => row.name)).toEqual(['đã-đổi']);
+    const [[roleCount]] = await pool.execute('SELECT COUNT(*) AS total FROM space_roles WHERE id = ?', [role.id]);
+    expect(roleCount.total).toBe(0);
+    const [[keptRecord]] = await pool.execute(
+      'SELECT COUNT(*) AS total FROM space_audit_logs WHERE space_id = ? AND actor_id = ?', [space.id, member.user.id],
+    );
+    expect(keptRecord.total).toBe(3);
+    const schemaSource = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
+    const auditDdl = splitSqlStatements(schemaSource).find((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS `space_audit_logs`'));
+    expect(auditDdl).toBeTypeOf('string');
+    await pool.query(auditDdl);
+    expect(await send(api, owner, 'get', audit + '?limit=50', 200)).toEqual(history);
+  }, 30_000);
+
   it('rolls back partial restoration and makes repeated Admin restores safe', async () => {
     const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Khôi phục nguyên tử' });

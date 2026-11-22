@@ -80,9 +80,22 @@ export class SpaceService {
     });
   }
 
+  audit(spaceId, userId, paging) {
+    return this.inSpace(spaceId, userId, (tx, _space, access) => {
+      assert(access.isOwner || access.role?.permissions.manageChannels || access.role?.permissions.manageMembers,
+        403, 'SPACE_FORBIDDEN', 'Chỉ người quản trị được xem nhật ký');
+      return tx.listAudit(spaceId, paging);
+    });
+  }
+
   update(spaceId, userId, input) {
     return this.inSpace(spaceId, userId, async (tx, space, access) => {
       this.requireOwner(access);
+      if (space.name !== input.name || space.description !== input.description) {
+        await tx.appendAudit(spaceId, userId, 'SPACE_UPDATED', spaceId,
+          'Sửa UniSpace: ' + space.name + ' → ' + input.name,
+          { before: { name: space.name, description: space.description }, after: input });
+      }
       await tx.updateSpace(spaceId, input);
       return { ...space, ...input };
     });
@@ -98,7 +111,10 @@ export class SpaceService {
       const channels = await tx.listChannels(spaceId, { includeArchived: true });
       assert(!channels.some((item) => item.name.toLowerCase() === input.name.toLowerCase()),
         409, 'CHANNEL_NAME_EXISTS', 'Tên kênh đã tồn tại');
-      return this.addChannel(tx, space, userId, input, members);
+      const channel = await this.addChannel(tx, space, userId, input, members);
+      await tx.appendAudit(spaceId, userId, 'CHANNEL_CREATED', channel.id, 'Tạo kênh #' + channel.name,
+        { before: null, after: channel });
+      return channel;
     });
   }
 
@@ -120,6 +136,11 @@ export class SpaceService {
       assert(!allChannels.some((item) => item.id !== channelId
         && item.name.toLowerCase() === input.name.toLowerCase()),
       409, 'CHANNEL_NAME_EXISTS', 'Tên kênh đã tồn tại');
+      if (channel.name !== input.name || channel.description !== input.description) {
+        await tx.appendAudit(spaceId, userId, 'CHANNEL_UPDATED', channel.id,
+          'Sửa kênh #' + channel.name + ' → #' + input.name,
+          { before: { name: channel.name, description: channel.description }, after: input });
+      }
       await tx.updateChannel(channel, input);
       return { ...channel, ...input };
     });
@@ -131,6 +152,8 @@ export class SpaceService {
       const channel = (await tx.listChannels(spaceId)).find((item) => item.id === channelId);
       assert(channel, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh');
       assert(channel.conversationId != null, 409, 'CHANNEL_NOT_LINKED', 'Kênh chưa có hội thoại để lưu trữ');
+      await tx.appendAudit(spaceId, userId, 'CHANNEL_ARCHIVED', channelId, 'Lưu trữ kênh #' + channel.name,
+        { conversationId: channel.conversationId, before: { archived: false }, after: { archived: true } });
       await tx.archiveChannel(channel);
       return { archived: true };
     });
@@ -145,6 +168,8 @@ export class SpaceService {
         assert(active, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh có thể khôi phục');
         return { ...active, archived: false };
       }
+      await tx.appendAudit(spaceId, userId, 'CHANNEL_RESTORED', channelId, 'Khôi phục kênh #' + channel.name,
+        { conversationId: channel.conversationId, before: { archived: true }, after: { archived: false } });
       await tx.restoreChannel(channel);
       for (const member of members) {
         await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
@@ -159,7 +184,10 @@ export class SpaceService {
       const roles = await tx.listRoles(spaceId);
       assert(!roles.some((item) => item.name.toLowerCase() === input.name.toLowerCase()),
         409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
-      return tx.createRole(spaceId, { ...input, position: 10, isDefault: false });
+      const role = await tx.createRole(spaceId, { ...input, position: 10, isDefault: false });
+      await tx.appendAudit(spaceId, userId, 'ROLE_CREATED', role.id, 'Tạo vai trò ' + role.name,
+        { before: null, after: role });
+      return role;
     });
   }
 
@@ -172,6 +200,10 @@ export class SpaceService {
       assert(!roles.some((item) => item.id !== roleId
         && item.name.toLowerCase() === updated.name.toLowerCase()),
       409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
+      if (role.name !== updated.name || JSON.stringify(role.permissions) !== JSON.stringify(updated.permissions)) {
+        await tx.appendAudit(spaceId, userId, 'ROLE_UPDATED', roleId, 'Sửa vai trò ' + role.name + ' → ' + updated.name,
+          { before: role, after: updated });
+      }
       await tx.updateRole(spaceId, roleId, updated);
       for (const member of members.filter((item) => item.role?.id === roleId)) {
         await this.syncMembership(tx, space, { ...member, role: updated });
@@ -193,6 +225,10 @@ export class SpaceService {
         : roles.find((role) => role.id === replacementRoleId);
       assert(replacement && replacement.id !== roleId && replacement.position < 100,
         422, 'INVALID_REPLACEMENT_ROLE', 'Vai trò thay thế phải thuộc UniSpace này và khác Owner');
+      await tx.appendAudit(spaceId, userId, 'ROLE_DELETED', roleId,
+        'Xóa vai trò ' + roles.find((role) => role.id === roleId).name + ', chuyển sang ' + replacement.name,
+        { before: roles.find((role) => role.id === roleId), after: replacement,
+          affectedMemberIds: affected.map((member) => member.userId) });
       await tx.replaceRoleMembers(spaceId, roleId, replacement.id);
       for (const member of affected) {
         await this.syncMembership(tx, space, { ...member, role: replacement });
@@ -211,6 +247,8 @@ export class SpaceService {
       if (existing) return existing;
       const role = (await tx.listRoles(spaceId)).find((item) => item.isDefault);
       const member = { userId: user.id, username: user.username, displayName: user.displayName, role: role ?? null };
+      await tx.appendAudit(spaceId, userId, 'MEMBER_ADDED', user.id, 'Thêm thành viên ' + user.displayName,
+        { username: user.username, before: null, after: member.role });
       await tx.setMember(spaceId, user.id, member.role?.id ?? null);
       await this.syncMembership(tx, space, member);
       return member;
@@ -225,6 +263,10 @@ export class SpaceService {
       assert(member, 404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên');
       const role = (await tx.listRoles(spaceId)).find((item) => item.id === roleId && item.position < 100);
       assert(role, 422, 'INVALID_ROLE', 'Vai trò không hợp lệ trong UniSpace này');
+      if (member.role?.id === role.id) return member;
+      await tx.appendAudit(spaceId, userId, 'MEMBER_ROLE_CHANGED', memberId,
+        'Đổi vai trò của ' + member.displayName + ': ' + (member.role?.name ?? 'Member') + ' → ' + role.name,
+        { username: member.username, before: member.role, after: role });
       await tx.setMember(spaceId, memberId, role.id);
       const updated = { ...member, role };
       await this.syncMembership(tx, space, updated);
@@ -249,6 +291,9 @@ export class SpaceService {
       if (!member) return { removed: true };
       assert(access.isOwner || userId === memberId || !member.role || member.role.isDefault,
         403, 'SPACE_OWNER_REQUIRED', 'Chỉ chủ UniSpace có thể xóa thành viên có vai trò quản lý hoặc tùy chỉnh');
+      await tx.appendAudit(spaceId, userId, userId === memberId ? 'MEMBER_LEFT' : 'MEMBER_REMOVED', memberId,
+        userId === memberId ? member.displayName + ' rời UniSpace' : 'Xóa thành viên ' + member.displayName,
+        { username: member.username, before: member.role, after: null });
       await tx.removeMember(spaceId, memberId);
       await tx.removeChannelMemberships(spaceId, memberId);
       return { removed: true };
@@ -258,6 +303,8 @@ export class SpaceService {
   archive(spaceId, userId) {
     return this.inSpace(spaceId, userId, async (tx, _space, access) => {
       this.requireOwner(access);
+      await tx.appendAudit(spaceId, userId, 'SPACE_ARCHIVED', spaceId, 'Lưu trữ UniSpace',
+        { before: { archived: false }, after: { archived: true } });
       await tx.archiveSpace(spaceId);
       return { archived: true };
     });
