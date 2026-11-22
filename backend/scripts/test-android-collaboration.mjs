@@ -40,6 +40,17 @@ container.authService.refresh = async (...args) => {
     return refreshSession(...args);
 };
 const app = express();
+// Coordination only: mutations and realtime clients run on the two Android devices.
+const twoAndroid = {};
+app.get('/__test/two-android', (_req, res) => res.json({
+    ...twoAndroid,
+    connectedUsers: [...io.sockets.sockets.values()].map((socket) => socket.userId),
+}));
+app.post('/__test/two-android/:key', express.json(), (req, res) => {
+    if (!/^[a-zA-Z0-9_]{1,80}$/.test(req.params.key)) return res.sendStatus(400);
+    twoAndroid[req.params.key] = req.body;
+    res.sendStatus(204);
+});
 app.get('/__test/stats', (_req, res) => res.json({ refreshCount }));
 app.post('/__test/peer-change', express.json(), async (req, res, next) => {
     let peer, session;

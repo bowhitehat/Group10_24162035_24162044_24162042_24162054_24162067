@@ -68,7 +68,8 @@ Luồng request không còn CREATE TABLE/ALTER TABLE. scripts/migrate.js chạy 
 | :app:lintDebug | PASS, 0 lỗi, 411 cảnh báo |
 | Instrumentation với tv4Integration=true | PASS 8/8: 6 shared integration, 1 navigation, 1 context |
 | Hai Socket.IO peer: AUDIO/VIDEO initiate/accept, offer/answer/ICE/end | PASS (MySQL Chat test) |
-| Hai Android và truyền audio/video/camera/microphone thật | SKIP: chỉ có một emulator hoạt động ổn định |
+| Hai Android độc lập (bổ sung cùng ngày) | PASS 2/2 lượt role Owner/Member, 7 mục chính của checklist |
+| Truyền file/voice và audio/video/camera/microphone thật giữa hai Android | SKIP: chưa thiết lập và nghiệm thu media thật trong đợt test headless |
 
 Instrumentation kiểm tra Home → UniSpace → Collaboration bằng phiên chính, Chat TEXT → Task có hạn/người phụ trách → nguồn cũ ngoài trang đầu được highlight → Back giữ Task, quay lại Chat cũ nhận tiếp tin, refresh đồng thời, logout/revocation, Poll/Task từ peer tự cập nhật và REST sync sau reconnect. Unit TV4 bao gồm timeout/lỗi ACK, retry 500 ms/1 giây, đổi Space và connect error. MySQL còn kiểm tra event sau commit, rollback không phát, requestId không tạo trùng và thành viên bị xóa mất quyền REST/Socket.
 
@@ -76,4 +77,40 @@ Instrumentation kiểm tra Home → UniSpace → Collaboration bằng phiên ch�
 
 Không còn lỗi P0/P1 đã biết trong các luồng nêu trên sau kiểm thử. PR đủ để review kỹ thuật trên phạm vi đã chạy, vẫn giữ Draft theo yêu cầu và chưa merge. TV1 cần review ZoloApi/session epoch; TV2 cần review SharedSocketManager, ChatApi/ChatActivity, ACK và context endpoint; TV3 xác nhận quyền Space hiện có. Không còn thiếu API của TV1/TV2 để chạy luồng đã kiểm thử.
 
-Một emulator cộng Node Socket.IO peer chưa thay thế nghiệm thu hai thiết bị Android. Media upload/call REST và loại tin TEXT/IMAGE/AUDIO/VIDEO/FILE có regression tests, signaling có smoke test; chưa xác nhận chất lượng WebRTC hoặc thao tác file/voice trên hai Android thật. Feature flags tiếp tục mặc định false, chỉ bật cho đợt nghiệm thu có cấu hình rõ.
+Đợt đầu dùng một emulator cộng Node Socket.IO peer; đợt bổ sung bên dưới đã chạy hai Android độc lập. Media upload/call REST và loại tin TEXT/IMAGE/AUDIO/VIDEO/FILE có regression tests, signaling có smoke test; chưa xác nhận chất lượng WebRTC hoặc thao tác file/voice trên hai Android. Feature flags tiếp tục mặc định false, chỉ bật cho đợt nghiệm thu có cấu hình rõ.
+
+## Chạy bộ test hai Android độc lập
+
+CollaborationTwoAndroidTest chạy đồng thời trên hai emulator, mỗi máy có app process, credentials và SharedSocketManager riêng. Fixture chỉ giữ các mốc đồng bộ; thao tác nghiệp vụ và nhận realtime chạy trong app Android. Không dùng Node peer để thay cho máy B trong bộ này.
+
+Khởi động fixture MySQL riêng ở trên, build/cài cả APK debug và androidTest lên hai máy, rồi chạy mỗi lệnh trong một terminal (thay serial theo adb devices):
+
+```powershell
+adb -s emulator-5580 shell am instrument -w -r -e tv4TwoAndroid owner -e class vn.edu.course.helloworld.CollaborationTwoAndroidTest vn.edu.course.helloworld.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5582 shell am instrument -w -r -e tv4TwoAndroid member -e class vn.edu.course.helloworld.CollaborationTwoAndroidTest vn.edu.course.helloworld.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Owner dùng Minh Nguyễn, Member dùng Bảo Trân, đăng nhập qua API Zolo và OTP demo. Test tạo Space mới, thêm B và bật Collaboration. Poll/vote, Chat/Smart Action và cập nhật trạng thái có thao tác Espresso; tạo/giao/sửa Task và xóa thành viên gọi transport xác thực của app. UI đối phương phải tự cập nhật snapshot, không bấm Làm mới.
+
+Mất mạng được tạo bằng tắt cả Wi-Fi và dữ liệu di động trên B, giữ offline 50 giây để vượt heartbeat Socket.IO mặc định. A chỉ sửa sau khi backend thấy B đã ngắt. B bật mạng, đợi routing hồi phục và phải tự rejoin/REST sync, giữ đúng số Task và listener. Các ca tiếp theo xác minh token ngắn hạn, logout, xóa thành viên và quyền Chat/Space.
+
+Không truyền tv4TwoAndroid thì test được SKIP có chủ đích, tránh chờ thiết bị thứ hai trong bộ instrumentation thông thường. Không chạy cùng fixture đang dùng cho bộ single-device; khởi động lại fixture sạch trước mỗi lượt hai máy. Sau khi POST /__test/shutdown, đợi tiến trình fixture kết thúc rồi mới dừng MySQL để schema test được xóa xong.
+
+### Kết quả hai emulator ngày 22/11/2026
+
+Production APK ở d7c0fb9, chạy ZoloTv4Navigation/emulator-5580 và ZoloTv4Peer/emulator-5582, API 37 Google APIs x86_64, mỗi máy RAM 1024 MB, hai core, SwiftShader/headless. AVD/data, file tạm và log ở ổ D. MySQL 8.0.46 riêng cổng 61889, schema ngẫu nhiên. Một số dịch vụ Google nền bị tắt riêng trong hai AVD test để giảm tải; không tắt service trong máy ảo cá nhân. Không xác minh FCM hoặc dịch vụ Google trong đợt này.
+
+| Checklist hai Android | Kết quả |
+| --- | --- |
+| A tạo Poll, B tự thấy; B vote, A tự thấy 1 phiếu | PASS |
+| A giao Task cho B; B cập nhật IN_PROGRESS, A tự thấy | PASS |
+| Chat TEXT → form Smart Action → Task; B mở nguồn cũ sau 35 tin mới, highlight đúng | PASS |
+| B tắt Wi-Fi/data 50 giây, A sửa khi backend xác nhận B offline; B tự rejoin/REST sync, không trùng Task/listener | PASS |
+| A xóa B; B không nhận event mới, GET Space/Chat bị từ chối, join ACK thất bại | PASS |
+| Token 3 giây → REST refresh → cùng Socket reauth và nhận Poll mới; logout ngắt/không còn listener | PASS |
+| Chat A ↔ B và quay lại Collaboration trên cùng Socket, đúng một listener TV4 | PASS |
+| Truyền file/voice, gọi AUDIO/VIDEO với media thật | SKIP, chưa nghiệm thu trong cấu hình headless này |
+
+Kết quả cuối AndroidJUnitRunner: Owner OK (1 test), 96.510 giây; Member OK (1 test), 95.202 giây. Hai lượt role bao phủ các mốc trên, không phải bảy JUnit test riêng. Không dùng Node peer thay cho Android trong lượt này. Cần phân biệt tạo/sửa/xóa qua transport app với thao tác UI đã ghi ở trên; chưa phải toàn bộ checklist thao tác thủ công.
+
+Lúc dựng harness đã sửa cách mở màn lồng nhau để tránh NEW_TASK|CLEAR_TASK của ActivityScenario, sửa tên mốc phối hợp và chờ network routing hồi phục. Một lượt bị Android startup ANR khi dịch vụ nền quá tải. Chỉ lượt cuối hoàn tất cả hai role được tính PASS; các lượt thử không hoàn tất được giữ trong log riêng trên máy, không cộng vào kết quả nghiệm thu.
