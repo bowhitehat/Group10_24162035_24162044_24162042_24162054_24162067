@@ -105,6 +105,32 @@ export class SpaceService {
     assert(access.isOwner, 403, 'SPACE_OWNER_REQUIRED', 'Chỉ chủ UniSpace có quyền thực hiện');
   }
 
+  transferOwner(spaceId, userId, newOwnerId) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      this.requireOwner(access);
+      assert(newOwnerId !== userId, 422, 'INVALID_NEW_OWNER', 'Chọn thành viên khác để tiếp quản UniSpace');
+      const successor = members.find((member) => member.userId === newOwnerId);
+      assert(successor, 422, 'INVALID_NEW_OWNER', 'Người tiếp quản phải đang là thành viên UniSpace');
+      const activeUser = await tx.findActiveUser(successor.username);
+      assert(activeUser?.id === newOwnerId, 422, 'INVALID_NEW_OWNER', 'Tài khoản tiếp quản phải đang hoạt động');
+      const roles = await tx.listRoles(spaceId);
+      const ownerRole = roles.find((role) => role.name === 'Owner' && role.position === 100);
+      const adminRole = roles.find((role) => role.name === 'Admin' && role.position === 50);
+      assert(ownerRole && adminRole, 409, 'SPACE_ROLES_REQUIRED', 'UniSpace cần có vai trò hệ thống Owner và Admin');
+      await tx.setOwner(spaceId, newOwnerId);
+      await tx.setMember(spaceId, userId, adminRole.id);
+      await tx.setMember(spaceId, newOwnerId, ownerRole.id);
+      const updatedSpace = { ...space, ownerId: newOwnerId };
+      await this.syncMembership(tx, updatedSpace, { userId, role: adminRole });
+      await this.syncMembership(tx, updatedSpace, { userId: newOwnerId, role: ownerRole });
+      await tx.appendAudit(spaceId, userId, 'OWNER_TRANSFERRED', newOwnerId,
+        'Chuyển Owner cho ' + successor.displayName + ' (@' + successor.username + ')',
+        { before: { ownerId: userId }, after: { ownerId: newOwnerId },
+          previousOwnerRole: 'Admin', username: successor.username });
+      return { ownerId: newOwnerId, previousOwnerId: userId, previousOwnerRole: 'Admin' };
+    });
+  }
+
   createChannel(spaceId, userId, input) {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
       requirePermission(access, 'manageChannels');

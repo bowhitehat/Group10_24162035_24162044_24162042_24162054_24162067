@@ -90,6 +90,10 @@ export class MySqlSpaceRepository {
     return { id: result.insertId, ownerId, name, description, visibility: 'INVITE_ONLY' };
   }
 
+  setOwner(spaceId, ownerId) {
+    return this.rows('UPDATE spaces SET owner_id = ? WHERE id = ?', [ownerId, spaceId]);
+  }
+
   updateSpace(spaceId, { name, description }) {
     return this.rows('UPDATE spaces SET name = ?, description = ? WHERE id = ?', [name, description, spaceId]);
   }
