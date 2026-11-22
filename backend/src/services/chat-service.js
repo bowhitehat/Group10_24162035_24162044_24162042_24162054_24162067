@@ -174,36 +174,10 @@ export class ChatService {
     return { messageId, messages: [...before.reverse(), ...after].map((row) => this._formatMessage(row)) };
   }
 
-  async _ensureMessageBlocksTable() {
-    if (this._tableChecked) return;
-    try {
-      await this.pool.query(`
-        CREATE TABLE IF NOT EXISTS message_blocks (
-          blocker_id BIGINT UNSIGNED NOT NULL,
-          blocked_id BIGINT UNSIGNED NOT NULL,
-          created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-          PRIMARY KEY (blocker_id, blocked_id),
-          KEY idx_message_blocks_blocked (blocked_id)
-        ) ENGINE=InnoDB;
-      `);
-    } catch {
-      // Table may already exist
-    }
-    try {
-      await this.pool.query(`
-        ALTER TABLE messages MODIFY COLUMN type ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER') NOT NULL DEFAULT 'TEXT'
-      `);
-    } catch {
-      // Column may already be updated or using memory engine
-    }
-    this._tableChecked = true;
-  }
-
   async blockMessages(blockerId, blockedId) {
     if (Number(blockerId) === Number(blockedId)) {
       throw new ApiError(400, 'CANNOT_BLOCK_SELF', 'Không thể chặn tin nhắn chính mình');
     }
-    await this._ensureMessageBlocksTable();
     await this.pool.query(
       `INSERT IGNORE INTO message_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, NOW(3))`,
       [blockerId, blockedId]
@@ -212,7 +186,6 @@ export class ChatService {
   }
 
   async unblockMessages(blockerId, blockedId) {
-    await this._ensureMessageBlocksTable();
     await this.pool.query(
       `DELETE FROM message_blocks WHERE blocker_id = ? AND blocked_id = ?`,
       [blockerId, blockedId]
@@ -221,7 +194,6 @@ export class ChatService {
   }
 
   async getMessageBlockStatus(userId, targetUserId) {
-    await this._ensureMessageBlocksTable();
     const [rows] = await this.pool.query(
       `SELECT blocker_id, blocked_id FROM message_blocks
        WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`,

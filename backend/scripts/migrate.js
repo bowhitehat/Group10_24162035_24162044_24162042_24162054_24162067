@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { loadConfig } from '../src/config.js';
 import { splitSqlStatements } from '../src/utils/sql.js';
+import { migrateChatSchema } from '../src/services/chat-migration.js';
 
 const config = loadConfig();
 const connection = await mysql.createConnection({
@@ -21,9 +22,7 @@ try {
   for (const statement of statements) {
     await connection.query(statement);
   }
-  try {
-    await connection.query("ALTER TABLE messages MODIFY COLUMN type ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER') NOT NULL DEFAULT 'TEXT'");
-  } catch {}
+  await migrateChatSchema(connection);
   console.info(`Applied ${statements.length} SQL statements from ${schemaPath}`);
 } finally {
   await connection.end();
