@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import express from 'express';
 import mysql from 'mysql2/promise';
 import { Server } from 'socket.io';
+import { io as connectPeer } from 'socket.io-client';
 import { createApp } from '../src/app.js';
 import { createContainer } from '../src/container.js';
 import { testConfig } from '../src/config.js';
@@ -32,7 +33,48 @@ const repository = new MySqlRepository(pool);
 await seedDemo(repository);
 const config = testConfig({ DB_MODE:'mysql', COLLABORATION_UNISPACE_ENABLED:'true', COLLABORATION_REALTIME_ENABLED:'true' });
 const container = createContainer(config, {repository, otpProvider:new CapturingOtpProvider()});
+let refreshCount = 0;
+const refreshSession = container.authService.refresh.bind(container.authService);
+container.authService.refresh = async (...args) => {
+    refreshCount++;
+    return refreshSession(...args);
+};
 const app = express();
+app.get('/__test/stats', (_req, res) => res.json({ refreshCount }));
+app.post('/__test/peer-change', express.json(), async (req, res, next) => {
+    let peer, session;
+    try {
+        const user = await repository.findUserByUsername('bao.tran');
+        session = await container.authService.issueSession(user, {deviceUid:randomUUID()}, {ip:'127.0.0.1'});
+        peer = connectPeer('http://127.0.0.1:' + server.address().port, {
+            auth:{token:session.accessToken}, reconnection:false, autoConnect:false,
+        });
+        await new Promise((resolve, reject) => {
+            peer.once('connect', resolve);
+            peer.once('connect_error', reject);
+            peer.connect();
+        });
+        const joined = await peer.timeout(3000).emitWithAck('collaboration_join', {spaceId:req.body.spaceId});
+        if (!joined.success) throw new Error('Peer could not join the test Space');
+        async function create(suffix, body) {
+            const response = await fetch('http://127.0.0.1:' + server.address().port
+                + '/api/v1/collaboration/groups/' + req.body.spaceId + '/' + suffix, {
+                method:'POST', headers:{Authorization:'Bearer '+session.accessToken,'Content-Type':'application/json'},
+                body:JSON.stringify(body),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error('Peer API operation failed');
+            return result.data;
+        }
+        const poll = await create('polls', {question:req.body.question, options:['A','B']});
+        const task = await create('tasks', {title:req.body.title, description:null, assigneeId:null, dueDate:null});
+        res.json({poll,task});
+    } catch (error) { next(error); }
+    finally {
+        if (peer) peer.disconnect();
+        if (session) await container.authService.logout(session.user.id, session.refreshToken);
+    }
+});
 app.post('/__test/token-ttl', express.text({type:'*/*', limit:'16b'}), (req,res) => {
     if (!['3s','15m'].includes(req.body)) return res.sendStatus(400);
     config.jwt.accessTtl=req.body;

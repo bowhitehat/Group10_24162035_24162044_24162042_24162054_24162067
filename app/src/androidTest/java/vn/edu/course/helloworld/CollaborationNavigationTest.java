@@ -31,9 +31,16 @@ public class CollaborationNavigationTest {
     private Context context;
 
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
         instrumentation = InstrumentationRegistry.getInstrumentation();
         context = instrumentation.getTargetContext();
+        if (Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("tv4Integration", "false"))) {
+            ZoloApi api = ZoloApi.get(context);
+            api.clearSession();
+            ZoloApi.LoginData login = api.login("minh.nguyen@gmail.com", "123456");
+            if (login.requiresOtp) api.verifyLogin(login.challengeToken, login.devOtp);
+            return;
+        }
         new SecureSessionStore(context).save("navigation-test-access", "navigation-test-refresh");
     }
 

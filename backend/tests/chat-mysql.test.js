@@ -1,0 +1,220 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import mysql from 'mysql2/promise';
+import request from 'supertest';
+import { Server } from 'socket.io';
+import { io as connect } from 'socket.io-client';
+import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { testConfig } from '../src/config.js';
+import { createContainer } from '../src/container.js';
+import { createPool } from '../src/db/pool.js';
+import { MySqlRepository } from '../src/repositories/mysql-repository.js';
+import { CapturingOtpProvider } from '../src/providers/otp-provider.js';
+import { seedDemo } from '../src/services/demo-seed.js';
+import { splitSqlStatements } from '../src/utils/sql.js';
+import { migrateChatSchema } from '../src/services/chat-migration.js';
+import { setupChatSocket } from '../src/chat-socket.js';
+
+const testUrl = process.env.ZOLO_TEST_MYSQL_URL;
+const schema = 'zolo_tv4_chat_' + randomUUID().replaceAll('-', '');
+let admin, pool, container, api, server, io, owner, member, outsider, statements;
+const sockets = [];
+async function send(actor, method, path, body, status = 200) {
+  const pending = api[method]('/api/v1' + path).set('Authorization', 'Bearer ' + actor.accessToken);
+  const response = await (body === undefined ? pending : pending.send(body)).expect(status);
+  return status < 400 ? response.body.data : response.body.error;
+}
+async function group() {
+  const space = await send(owner, 'post', '/spaces', { name: 'Chat ' + randomUUID() }, 201);
+  await send(owner, 'post', '/spaces/' + space.id + '/members', { username: 'bao.tran' }, 201);
+  const detail = await send(owner, 'get', '/spaces/' + space.id);
+  return { spaceId: space.id, conversationId: detail.channels[0].conversationId };
+}
+async function socketFor(actor) {
+  const socket = connect('http://127.0.0.1:' + server.address().port, {
+    auth: { token: actor.accessToken }, autoConnect: false, reconnection: false,
+  });
+  sockets.push(socket);
+  await new Promise((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('connect_error', reject);
+    socket.connect();
+  });
+  return socket;
+}
+const ack = (socket, event, payload) => socket.timeout(3000).emitWithAck(event, payload);
+
+describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
+  beforeAll(async () => {
+    const url = new URL(testUrl);
+    if (url.protocol !== 'mysql:' || !['', '/'].includes(url.pathname)) throw new Error('Test server URL must omit database');
+    const connection = {host:url.hostname, port:Number(url.port || 3306),
+      user:decodeURIComponent(url.username), password:decodeURIComponent(url.password)};
+    admin = await mysql.createConnection(connection);
+    const sql = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
+    statements = splitSqlStatements(sql.replaceAll('`zolo`', '`' + schema + '`'));
+    for (const statement of statements) await admin.query(statement);
+    pool = createPool({...connection, name:schema, connectionLimit:6});
+    const repository = new MySqlRepository(pool);
+    await seedDemo(repository);
+    container = createContainer(testConfig({DB_MODE:'mysql', COLLABORATION_UNISPACE_ENABLED:'true'}),
+      {repository, otpProvider:new CapturingOtpProvider()});
+    const app = createApp(container);
+    api = request(app);
+    server = createServer(app);
+    io = new Server(server);
+    setupChatSocket(io, container);
+    await new Promise((resolve) => server.listen(0,'127.0.0.1',resolve));
+    async function session(name) {
+      return container.authService.issueSession(await repository.findUserByUsername(name),
+        {deviceUid:randomUUID()}, {ip:'127.0.0.1'});
+    }
+    [owner,member,outsider] = await Promise.all([session('minh.nguyen'),session('bao.tran'),session('ha.linh')]);
+  }, 30000);
+
+  afterAll(async () => {
+    for (const socket of sockets) socket.disconnect();
+    if (io) await new Promise((resolve) => io.close(resolve));
+    if (pool) await pool.end();
+    if (admin) {
+      try { await admin.query('DROP DATABASE IF EXISTS `' + schema + '`'); }
+      finally { await admin.end(); }
+    }
+  });
+
+  it('migrates the old enum repeatedly while preserving messages and blocks and reports DDL errors', async () => {
+    const {conversationId} = await group();
+    const message = await container.chatService.sendMessage(conversationId, owner.user.id, {content:'Dữ liệu cũ'});
+    await pool.query("ALTER TABLE messages MODIFY type ENUM('TEXT','IMAGE','VIDEO','AUDIO','FILE','SYSTEM','CALL','LEGACY') NOT NULL DEFAULT 'TEXT'");
+    await pool.execute('INSERT INTO message_blocks (blocker_id, blocked_id) VALUES (?, ?)', [owner.user.id, member.user.id]);
+    const [[before]] = await pool.query('SELECT * FROM messages WHERE id = ?', [message.id]);
+    const [blocks] = await pool.query('SELECT * FROM message_blocks');
+    await migrateChatSchema(pool);
+    await migrateChatSchema(pool);
+    expect((await pool.query('SELECT * FROM messages WHERE id = ?', [message.id]))[0][0]).toEqual(before);
+    expect((await pool.query('SELECT * FROM message_blocks'))[0]).toEqual(blocks);
+    const sticker = await container.chatService.sendMessage(conversationId, owner.user.id, {content:'/sticker.png', type:'STICKER'});
+    expect(sticker.type).toBe('STICKER');
+    const [[column]] = await pool.query("SHOW COLUMNS FROM messages LIKE 'type'");
+    expect(column.Type).toContain("'LEGACY'");
+    expect(column.Type).toContain("'STICKER'");
+    await expect(migrateChatSchema({query:async () => {throw new Error('DDL denied');}})).rejects.toThrow('DDL denied');
+    await pool.query('DELETE FROM message_blocks');
+  });
+
+  it('applies both directions of DIRECT blocking without blocking GROUP over REST or Socket.IO', async () => {
+    const {conversationId} = await group();
+    const direct = await send(owner, 'post', '/conversations/direct', {targetUserId:member.user.id}, 201);
+    const a = await socketFor(owner);
+    const b = await socketFor(member);
+    for (const socket of [a,b]) await ack(socket,'join_conversation',{conversationId});
+    await send(owner, 'post', '/message-blocks/' + member.user.id, {}, 201);
+    expect(await send(owner,'post','/conversations/'+direct.id+'/messages',{content:'Blocked'},403)).toMatchObject({code:'YOU_BLOCKED_MESSAGES'});
+    expect(await send(member,'post','/conversations/'+direct.id+'/messages',{content:'Blocked'},403)).toMatchObject({code:'MESSAGE_BLOCKED'});
+    expect(await ack(a,'send_message',{conversationId:direct.id,content:'Blocked'})).toMatchObject({success:false,error:{code:'YOU_BLOCKED_MESSAGES'}});
+    expect(await ack(b,'send_message',{conversationId:direct.id,content:'Blocked'})).toMatchObject({success:false,error:{code:'MESSAGE_BLOCKED'}});
+    expect(await send(owner,'post','/conversations/'+conversationId+'/messages',{content:'Group A'},201)).toMatchObject({content:'Group A'});
+    expect(await ack(b,'send_message',{conversationId,content:'Group B'})).toMatchObject({success:true,data:{message:{content:'Group B'}}});
+    expect(await send(owner,'get','/conversations/'+conversationId)).toMatchObject({type:'GROUP',isBlocked:false});
+    await send(owner, 'delete', '/message-blocks/' + member.user.id);
+    expect(await send(member,'post','/conversations/'+direct.id+'/messages',{content:'Unblocked'},201)).toMatchObject({content:'Unblocked'});
+    a.disconnect(); b.disconnect();
+  });
+
+  it('loads bounded context for old and recent sources and denies deleted, foreign or unreadable messages', async () => {
+    const {conversationId,spaceId} = await group();
+    const ids = [];
+    for (let i=0;i<75;i++) ids.push((await container.chatService.sendMessage(conversationId,owner.user.id,{content:'History '+i})).id);
+    const path = '/conversations/'+conversationId+'/messages/';
+    for (const id of [ids[0],ids[35],ids[74]]) {
+      const context = await send(owner,'get',path+id+'/context');
+      expect(context.messages.length).toBeLessThanOrEqual(31);
+      expect(context.messages.some((m) => m.id===id)).toBe(true);
+    }
+    const other = await group();
+    await send(owner,'get','/conversations/'+other.conversationId+'/messages/'+ids[0]+'/context',undefined,404);
+    await send(outsider,'get',path+ids[0]+'/context',undefined,403);
+    await pool.execute('UPDATE messages SET deleted_at=NOW(3) WHERE id=?',[ids[0]]);
+    await send(owner,'get',path+ids[0]+'/context',undefined,404);
+    await send(owner,'delete','/spaces/'+spaceId+'/members/'+member.user.id);
+    await send(member,'get',path+ids[74]+'/context',undefined,403);
+  });
+
+  it('ACKs concurrent Sticker retries once, preserves REST fallback and rejects lost permissions', async () => {
+    const {conversationId,spaceId} = await group();
+    const a = await socketFor(owner), b = await socketFor(member);
+    await ack(a,'join_conversation',{conversationId});
+    await ack(b,'join_conversation',{conversationId});
+    const messages = [];
+    b.on('new_message',({message})=>messages.push(message));
+    const input = {conversationId,content:'/uploads/stickers/sticker_heart.png',type:'STICKER',clientMessageId:randomUUID()};
+    const results = await Promise.all([ack(a,'send_message',input),ack(a,'send_message',input)]);
+    expect(results[0].success).toBe(true);
+    expect(results[1].data.message.id).toBe(results[0].data.message.id);
+    await vi.waitFor(()=>expect(messages).toHaveLength(1));
+    a.disconnect();
+    const reconnected = await socketFor(owner);
+    expect(await ack(reconnected,'send_message',input)).toMatchObject({success:true,data:{message:{id:results[0].data.message.id}}});
+    const fallback = await send(owner,'post','/conversations/'+conversationId+'/messages',input,201);
+    expect(fallback.id).toBe(results[0].data.message.id);
+    const [[row]] = await pool.query('SELECT COUNT(*) AS total FROM messages WHERE conversation_id=? AND client_message_id=?',
+      [conversationId,input.clientMessageId]);
+    expect(row.total).toBe(1);
+    await send(owner,'delete','/spaces/'+spaceId+'/members/'+member.user.id);
+    expect(await ack(b,'send_message',{...input,clientMessageId:randomUUID()})).toMatchObject({success:false,error:{code:'NOT_A_MEMBER'}});
+    expect(await ack(reconnected,'send_message',{conversationId,content:''})).toMatchObject({success:false,error:{code:'VALIDATION_ERROR'}});
+    b.disconnect(); reconnected.disconnect();
+  });
+
+  it('preserves AUDIO and VIDEO call signaling on the shared authenticated Socket.IO connection', async () => {
+    const direct = await send(owner, 'post', '/conversations/direct', {targetUserId:member.user.id}, 201);
+    const a = await socketFor(owner), b = await socketFor(member);
+    const event = (socket, name) => once(socket, name, {signal:AbortSignal.timeout(3000)});
+    for (const type of ['AUDIO', 'VIDEO']) {
+      const initiated = event(a, 'call:initiated'), incoming = event(b, 'call:incoming');
+      a.emit('call:initiate', {conversationId:direct.id,targetUserId:member.user.id,type});
+      const [[started], [notification]] = await Promise.all([initiated, incoming]);
+      expect(started.call.type).toBe(type);
+      expect(notification.call.id).toBe(started.call.id);
+      const accepted = event(a, 'call:accepted');
+      const payload = {callId:started.call.id,signalingRoomId:started.call.signalingRoomId};
+      b.emit('call:accept', payload);
+      expect((await accepted)[0].acceptedBy).toBe(member.user.id);
+      for (const [sender, receiver, signal] of [
+        [a,b,{type:'offer',sdp:'test-offer'}],
+        [b,a,{type:'answer',sdp:'test-answer'}],
+        [a,b,{candidate:'test-ice'}],
+      ]) {
+        const relayed = event(receiver, 'call:signal');
+        sender.emit('call:signal', {...payload,signal});
+        expect((await relayed)[0]).toMatchObject({signalingRoomId:payload.signalingRoomId,signal});
+      }
+      const ended = event(b, 'call:ended');
+      a.emit('call:end', payload);
+      expect((await ended)[0].call.status).toBe('ENDED');
+    }
+    a.disconnect(); b.disconnect();
+  });
+
+  it('keeps TEXT, IMAGE, AUDIO, VIDEO and FILE messages and stops revoked sockets receiving Chat', async () => {
+    const {conversationId} = await group();
+    const a = await socketFor(owner), b = await socketFor(member);
+    await ack(a,'join_conversation',{conversationId});
+    await ack(b,'join_conversation',{conversationId});
+    const incoming = [];
+    b.on('new_message',({message})=>incoming.push(message));
+    for (const type of ['TEXT','IMAGE','AUDIO','VIDEO','FILE']) {
+      expect(await ack(a,'send_message',{conversationId,content:'/example/'+type,type}))
+        .toMatchObject({success:true,data:{message:{type}}});
+    }
+    await vi.waitFor(()=>expect(incoming).toHaveLength(5));
+    await container.authService.logout(member.user.id,member.refreshToken);
+    await ack(a,'send_message',{conversationId,content:'After revoke'});
+    await vi.waitFor(()=>expect(b.connected).toBe(false));
+    expect(incoming).toHaveLength(5);
+    a.disconnect();
+  });
+});

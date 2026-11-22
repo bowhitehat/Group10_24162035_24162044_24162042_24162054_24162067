@@ -224,6 +224,22 @@ public class CollaborationRealtimeTest {
         assertTrue(retries.pending.isEmpty());
     }
 
+    @Test
+    public void connectErrorRequestsOneRestRefreshAndDetachesWithTheScreen() {
+        FakeSocket socket = new FakeSocket();
+        List<Long> refreshes = new ArrayList<>();
+        CollaborationRealtime realtime = new CollaborationRealtime(socket, Runnable::run, Runnable::run,
+                new FakeRetries(), refreshes::add);
+        realtime.watchSpace(42);
+        socket.fire(Socket.EVENT_CONNECT_ERROR);
+        socket.fire(Socket.EVENT_CONNECT_ERROR);
+        assertEquals(List.of(42L), refreshes);
+        realtime.watchSpace(0);
+        socket.fire(Socket.EVENT_CONNECT_ERROR);
+        assertEquals(List.of(42L), refreshes);
+        assertFalse(socket.hasListeners(Socket.EVENT_CONNECT_ERROR));
+    }
+
     private static final class FakeRetries implements CollaborationRealtime.RetryScheduler {
         final ArrayDeque<Runnable> pending = new ArrayDeque<>();
         final List<Long> delays = new ArrayList<>();
