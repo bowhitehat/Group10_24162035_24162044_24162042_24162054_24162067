@@ -165,6 +165,10 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (manageChannels) {
             button(binding.spaceContent, "+ Tạo kênh", () -> nameDialog(
                     "Tạo kênh", "", "", 100, 300, "POST", base + "/channels", refresh));
+            JSONArray archived = space.optJSONArray("archivedChannels");
+            int count = archived == null ? 0 : archived.length();
+            button(binding.spaceContent, "Kênh đã lưu trữ (" + count + ")",
+                    () -> archivedChannels(archived, base, refresh));
         }
 
         label("Thành viên", true);
@@ -250,6 +254,30 @@ public class UniSpaceActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    private void archivedChannels(@Nullable JSONArray channels, String base, Runnable refresh) {
+        if (channels == null || channels.length() == 0) {
+            new MaterialAlertDialogBuilder(this).setTitle("Kênh đã lưu trữ")
+                    .setMessage("Chưa có kênh đã lưu trữ.").setPositiveButton("Đóng", null).show();
+            return;
+        }
+        String[] names = new String[channels.length()];
+        for (int i = 0; i < channels.length(); i++) {
+            names[i] = "# " + channels.optJSONObject(i).optString("name");
+        }
+        new MaterialAlertDialogBuilder(this).setTitle("Kênh đã lưu trữ")
+                .setItems(names, (dialog, index) -> {
+                    JSONObject channel = channels.optJSONObject(index);
+                    LinearLayout fields = form();
+                    TextView explanation = new TextView(this);
+                    explanation.setText("Thành viên hiện tại của UniSpace sẽ được mở lại kênh "
+                            + "với lịch sử trò chuyện và bình chọn đã có.");
+                    fields.addView(explanation);
+                    mutationDialog("Khôi phục " + names[index] + "?", "Khôi phục", fields,
+                            "POST", base + "/channels/" + channel.optLong("id") + "/restore",
+                            JSONObject::new, refresh);
+                }).setNegativeButton("Đóng", null).show();
+    }
+
     private void memberActions(JSONObject member, JSONArray roles, String base, boolean owner, Runnable refresh) {
         String path = base + "/members/" + member.optLong("userId");
         String[] items = owner ? new String[]{"Đổi vai trò", "Xóa khỏi UniSpace"}
@@ -318,7 +346,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         channels.setChecked(permissions != null && permissions.optBoolean("manageChannels"));
         members.setChecked(permissions != null && permissions.optBoolean("manageMembers"));
         String path = base + "/roles" + (creating ? "" : "/" + role.optLong("id"));
-        roleMutationDialog(creating ? "Tạo vai trò" : "Sửa vai trò", "Lưu", fields,
+        mutationDialog(creating ? "Tạo vai trò" : "Sửa vai trò", "Lưu", fields,
                 creating ? "POST" : "PATCH", path, () -> {
                     String value = requireName(name);
                     if (value.isEmpty()) return null;
@@ -358,14 +386,14 @@ public class UniSpaceActivity extends AppCompatActivity {
         replacement.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
         replacement.setSelection(defaultIndex);
         fields.addView(replacement);
-        roleMutationDialog("Xóa vai trò " + role.optString("name"), "Xóa", fields,
+        mutationDialog("Xóa vai trò " + role.optString("name"), "Xóa", fields,
                 "DELETE", base + "/roles/" + role.optLong("id"),
                 () -> new JSONObject().put("replacementRoleId", ids.get(replacement.getSelectedItemPosition())),
                 refresh);
     }
 
-    private void roleMutationDialog(String title, String action, LinearLayout fields,
-                                    String method, String path, RolePayload payload, Runnable refresh) {
+    private void mutationDialog(String title, String action, LinearLayout fields,
+                                String method, String path, MutationPayload payload, Runnable refresh) {
         if (busy) return;
         TextView error = new TextView(this);
         error.setTextColor(getColor(R.color.zolo_primary_dark));
@@ -382,7 +410,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             try {
                 body = payload.read();
             } catch (JSONException invalid) {
-                error.setText("Dữ liệu vai trò chưa hợp lệ.");
+                error.setText("Dữ liệu chưa hợp lệ.");
                 error.setVisibility(View.VISIBLE);
                 return;
             }
@@ -619,7 +647,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         void accept(Object data);
     }
 
-    private interface RolePayload {
+    private interface MutationPayload {
         @Nullable JSONObject read() throws JSONException;
     }
 

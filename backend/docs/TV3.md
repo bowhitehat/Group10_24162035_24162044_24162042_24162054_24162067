@@ -69,6 +69,20 @@ Backend dùng cùng `spaces.id` ở hai màn hình. Cộng tác gắn vào kênh
 
 Số thành viên bên dưới mỗi vai trò tính các thành viên đang ở trong UniSpace. Đổi quyền hoặc xóa vai trò cập nhật quyền hội thoại trong cùng giao dịch. Các tài khoản đã rời nhóm và các kênh đã lưu trữ giữ trạng thái truy cập hiện tại.
 
+## Test khôi phục kênh đã lưu trữ
+
+Dùng MySQL và bật Cộng tác theo phần hướng dẫn ở trên để kiểm tra cả chat và bình chọn.
+
+1. Đăng nhập Minh, mở UniSpace, thêm Bảo Trân và mở kênh **# chung**. Ghi lại **ID hội thoại** trước khi bấm **Mở trò chuyện**, rồi gửi tin nhắn "Trước khi lưu trữ".
+2. Chọn **Mở Cộng tác**, bật Cộng tác cho cùng UniSpace nếu cần. Tạo một bình chọn, bỏ phiếu và tạo một công việc. Ghi lại số phiếu.
+3. Quay lại UniSpace, chạm **# chung → Quản lý → Lưu trữ kênh** và xác nhận. Kênh biến mất khỏi danh sách đang hoạt động. Nút **Kênh đã lưu trữ (1)** xuất hiện. Truy cập chat bị chặn khi kênh được lưu trữ.
+4. Bấm **Kênh đã lưu trữ (1) → # chung → Khôi phục**. Kênh xuất hiện trở lại. Mở kênh và kiểm tra **ID hội thoại** giống bước 1, tin nhắn cũ còn nguyên và gửi được tin nhắn mới.
+5. Mở **Cộng tác** của cùng UniSpace. Bình chọn, lựa chọn, số phiếu và công việc cũ vẫn còn. Thử đổi phiếu hoặc tạo bình chọn mới.
+6. Lưu trữ lại kênh. Trong lúc đó, xóa Bảo Trân, thêm `ha.linh` và gán vai trò có quyền **Quản lý kênh** cho Linh. Sau khi khôi phục, Linh truy cập được kênh và tin nhắn cũ. Bảo Trân mất quyền truy cập. Đăng nhập Linh để kiểm tra cả nút khôi phục.
+7. Thử tài khoản Member. Mục **Kênh đã lưu trữ** chỉ hiển thị với Owner, Admin hoặc vai trò có quyền **Quản lý kênh**. Các kênh khác vẫn giữ trạng thái lưu trữ khi bạn khôi phục một kênh.
+
+Danh sách trống hiển thị "Chưa có kênh đã lưu trữ.". Nếu khôi phục gặp lỗi kết nối, hộp thoại giữ lại kênh đã chọn và cho phép thử lại. Ở chế độ RAM, có thể thử danh sách và quyền khôi phục bằng lệnh khởi động ở đầu tài liệu. Dữ liệu RAM chỉ tồn tại đến khi dừng backend.
+
 ## API cho các module
 
 Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access token từ TV1 qua `Authorization: Bearer <token>`. Giá trị trả về nằm trong `data`.
@@ -77,12 +91,13 @@ Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access to
 | --- | --- | --- |
 | GET | `/` | Danh sách UniSpace đã tham gia |
 | POST | `/` | `name`, `description` |
-| GET | `/:spaceId` | Chi tiết, `access`, `roles`, `members`, `channels` |
+| GET | `/:spaceId` | Chi tiết, `access`, `roles`, `members`, `channels`, `archivedChannels` |
 | PATCH | `/:spaceId` | Tên và mô tả mới |
 | DELETE | `/:spaceId` | Lưu trữ UniSpace |
 | POST | `/:spaceId/channels` | `name`, `description` |
 | PATCH | `/:spaceId/channels/:channelId` | Tên và mô tả mới |
 | DELETE | `/:spaceId/channels/:channelId` | Lưu trữ kênh |
+| POST | `/:spaceId/channels/:channelId/restore` | Khôi phục kênh đã lưu trữ |
 | POST | `/:spaceId/roles` | `name`, `permissions.manageChannels`, `permissions.manageMembers` |
 | PATCH | `/:spaceId/roles/:roleId` | Tên hoặc các quyền cần đổi của vai trò tùy chỉnh |
 | DELETE | `/:spaceId/roles/:roleId` | `replacementRoleId`, bắt buộc khi có thành viên đang sử dụng |
@@ -96,6 +111,8 @@ Mỗi kênh chữ mới tạo một `GROUP` trong `conversations`. TV2 dùng tr�
 Chi tiết UniSpace trả `roles[].isSystem` và `roles[].memberCount`. Owner được sửa/xóa vai trò tùy chỉnh. Vai trò thay thế phải thuộc cùng UniSpace, khác vai trò đang xóa và khác Owner. Khi xóa vai trò trống mà không gửi `replacementRoleId`, backend dùng Member. Các liên kết vai trò của thành viên đã rời cũng được chuyển sang vai trò thay thế và giữ nguyên `left_at`.
 
 Kênh mới hiển thị cho toàn bộ thành viên trong UniSpace. Owner quản lý cài đặt, vai trò và có thể xóa thành viên khác. Admin quản lý kênh và có thể thêm hoặc xóa Member. Với vai trò tùy chỉnh, Owner chọn hai quyền độc lập. Owner không thể tự rời nhóm. Tên kênh đã lưu trữ được giữ để bảo toàn liên kết với dữ liệu của các module dùng chung.
+
+`archivedChannels` chỉ chứa kênh công khai đã lưu trữ mà người dùng có quyền quản lý. API khôi phục giữ nguyên `channelId` và `conversationId`, mở lại đúng hội thoại và đồng bộ quyền theo thành viên, vai trò hiện tại trong một giao dịch. Người đã rời UniSpace giữ trạng thái mất quyền. Kênh riêng tư không thuộc luồng khôi phục này. Gửi lại yêu cầu khôi phục cho kênh đang hoạt động trả kết quả thành công và giữ nguyên quyền cùng thời điểm tham gia. Bình chọn và liên kết Cộng tác hiện có tiếp tục trỏ tới kênh cũ.
 
 ## Kiểm thử backend
 

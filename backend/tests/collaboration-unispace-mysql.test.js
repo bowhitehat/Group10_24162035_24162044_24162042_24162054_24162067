@@ -229,6 +229,150 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     });
   }, 60_000);
 
+  it('restores the original channel, chat history and TV4 polls for current Space members only', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Khôi phục kênh dùng chung' });
+    const spacePath = '/spaces/' + space.id;
+    const groupPath = groups + '/' + space.id;
+    const { channels: [original] } = await send(api, owner, 'get', spacePath, 200);
+    const channelPath = spacePath + '/channels/' + original.id;
+    const messagesPath = '/conversations/' + original.conversationId + '/messages';
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'bao.tran' });
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'ha.linh' });
+    const message = await send(api, custom, 'post', messagesPath, 201, { content: 'Lịch sử trước khi lưu trữ' });
+    await send(api, owner, 'post', groupPath + '/enable', 200);
+    const poll = await send(api, owner, 'post', groupPath + '/polls', 201,
+      { question: 'Giữ bình chọn cũ?', options: ['Có', 'Không'] });
+    const task = await send(api, owner, 'post', groupPath + '/tasks', 201,
+      { title: 'Giữ công việc cũ', description: null, assigneeId: member.user.id, dueDate: null });
+    const { polls: [{ options: [first, second] }] } = await send(api, owner, 'get', groupPath, 200);
+    const votePath = groupPath + '/polls/' + poll.id + '/vote';
+    await send(api, owner, 'put', votePath, 200, { optionId: first.id });
+    await send(api, member, 'put', votePath, 200, { optionId: second.id });
+    const before = await send(api, owner, 'get', groupPath, 200);
+    const [oldMessages] = await pool.execute('SELECT * FROM messages WHERE conversation_id = ?', [original.conversationId]);
+    const [oldPolls] = await pool.execute('SELECT * FROM polls WHERE id = ?', [poll.id]);
+    const [oldVotes] = await pool.execute('SELECT * FROM poll_votes WHERE poll_id = ? ORDER BY user_id', [poll.id]);
+
+    const otherArchived = await send(api, owner, 'post', spacePath + '/channels', 201, { name: 'vẫn-lưu-trữ' });
+    const privateChannel = await send(api, owner, 'post', spacePath + '/channels', 201, { name: 'riêng-tư' });
+    await send(api, owner, 'delete', spacePath + '/channels/' + otherArchived.id, 200);
+    await send(api, owner, 'delete', spacePath + '/channels/' + privateChannel.id, 200);
+    await pool.execute('UPDATE channels SET is_private = TRUE WHERE id = ?', [privateChannel.id]);
+    await send(api, owner, 'delete', channelPath, 200);
+    const archived = await send(api, owner, 'get', spacePath, 200);
+    expect(archived.channels).toEqual([]);
+    expect(archived.archivedChannels.map((channel) => channel.id)).toEqual([original.id, otherArchived.id]);
+    expect((await send(api, member, 'get', spacePath, 200)).archivedChannels).toEqual([]);
+    await send(api, owner, 'get', messagesPath, 403);
+    await send(api, owner, 'put', votePath, 409, { optionId: first.id });
+    expect(await send(api, member, 'post', channelPath + '/restore', 403)).toMatchObject({ code: 'SPACE_FORBIDDEN' });
+    await send(api, outsider, 'post', channelPath + '/restore', 404);
+    await send(api, owner, 'post', spacePath + '/channels/0/restore', 422);
+    const foreign = await send(api, owner, 'post', '/spaces', 201, { name: 'Không nhầm UniSpace' });
+    await send(api, owner, 'post', '/spaces/' + foreign.id + '/channels/' + original.id + '/restore', 404);
+    await send(api, owner, 'post', spacePath + '/channels/' + privateChannel.id + '/restore', 404);
+
+    // Membership changed while the channel was archived.
+    await send(api, owner, 'delete', spacePath + '/members/' + custom.user.id, 200);
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'tv4.outsider' });
+    const moderator = await send(api, owner, 'post', spacePath + '/roles', 201,
+      { name: 'Người khôi phục', permissions: { manageChannels: true } });
+    await send(api, owner, 'patch', spacePath + '/members/' + member.user.id, 200, { roleId: moderator.id });
+    const restored = await send(api, member, 'post', channelPath + '/restore', 200);
+    expect(restored).toMatchObject({ ...original, archived: false });
+    const after = await send(api, owner, 'get', spacePath, 200);
+    expect(after.channels).toEqual([original]);
+    expect(after.archivedChannels.map((channel) => channel.id)).toEqual([otherArchived.id]);
+    const [activeMembers] = await pool.execute(
+      'SELECT user_id AS userId, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL ORDER BY user_id',
+      [original.conversationId],
+    );
+    expect(activeMembers).toEqual([
+      { userId: owner.user.id, role: 'OWNER' },
+      { userId: member.user.id, role: 'ADMIN' },
+      { userId: outsider.user.id, role: 'MEMBER' },
+    ].sort((left, right) => left.userId - right.userId));
+    expect(await send(api, outsider, 'get', messagesPath, 200))
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: message.id, content: 'Lịch sử trước khi lưu trữ' })]));
+    await send(api, custom, 'get', messagesPath, 403);
+    await send(api, custom, 'post', channelPath + '/restore', 404);
+    expect(await send(api, owner, 'get', groupPath, 200)).toMatchObject({
+      channelId: original.id, conversationId: original.conversationId,
+      channelAvailable: true, canCreatePoll: true, polls: before.polls, tasks: before.tasks,
+    });
+    expect(before.tasks).toContainEqual(expect.objectContaining({ id: task.id }));
+    expect((await pool.execute('SELECT * FROM messages WHERE conversation_id = ?', [original.conversationId]))[0])
+      .toEqual(oldMessages);
+    expect((await pool.execute('SELECT * FROM polls WHERE id = ?', [poll.id]))[0]).toEqual(oldPolls);
+    expect((await pool.execute('SELECT * FROM poll_votes WHERE poll_id = ? ORDER BY user_id', [poll.id]))[0])
+      .toEqual(oldVotes);
+    const [[otherState]] = await pool.execute(
+      'SELECT deleted_at FROM conversations WHERE id = ?', [otherArchived.conversationId],
+    );
+    expect(otherState.deleted_at).not.toBeNull();
+    const [[otherAccess]] = await pool.execute(
+      'SELECT COUNT(*) AS total FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL',
+      [otherArchived.conversationId],
+    );
+    expect(otherAccess.total).toBe(0);
+    await send(api, member, 'put', votePath, 200, { optionId: first.id });
+    await send(api, outsider, 'post', messagesPath, 201, { content: 'Chat tiếp sau khôi phục' });
+    await send(api, owner, 'post', groupPath + '/polls', 201,
+      { question: 'Bình chọn sau khôi phục?', options: ['A', 'B'] });
+  }, 30_000);
+
+  it('rolls back partial restoration and makes repeated Admin restores safe', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Khôi phục nguyên tử' });
+    const spacePath = '/spaces/' + space.id;
+    const { channels: [channel], roles } = await send(api, owner, 'get', spacePath, 200);
+    const channelPath = spacePath + '/channels/' + channel.id;
+    await send(api, owner, 'post', spacePath + '/members', 201, { username: 'bao.tran' });
+    await send(api, owner, 'patch', spacePath + '/members/' + member.user.id, 200,
+      { roleId: roles.find((role) => role.name === 'Admin').id });
+    await send(api, member, 'delete', channelPath, 200);
+    const memberRows = async () => (await pool.execute(
+      'SELECT * FROM conversation_members WHERE conversation_id = ? ORDER BY user_id', [channel.conversationId],
+    ))[0];
+    const archivedMembers = await memberRows();
+    const setMember = MySqlSpaceRepository.prototype.setConversationMember;
+    const failure = vi.spyOn(MySqlSpaceRepository.prototype, 'setConversationMember')
+      .mockImplementation(function (conversationId, userId, role) {
+        if (conversationId === channel.conversationId && userId === member.user.id) {
+          throw new Error('Simulated restoration failure after restoring Owner');
+        }
+        return setMember.call(this, conversationId, userId, role);
+      });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await send(api, owner, 'post', channelPath + '/restore', 500);
+    } finally {
+      failure.mockRestore();
+      errors.mockRestore();
+    }
+    expect(await memberRows()).toEqual(archivedMembers);
+    const [[archivedConversation]] = await pool.execute(
+      'SELECT deleted_at FROM conversations WHERE id = ?', [channel.conversationId],
+    );
+    expect(archivedConversation.deleted_at).not.toBeNull();
+    expect((await send(api, member, 'get', spacePath, 200)).archivedChannels)
+      .toEqual([expect.objectContaining({ id: channel.id })]);
+    await send(api, member, 'post', channelPath + '/restore', 200);
+    const restoredMembers = await memberRows();
+    await Promise.all([
+      send(api, owner, 'post', channelPath + '/restore', 200),
+      send(api, member, 'post', channelPath + '/restore', 200),
+    ]);
+    expect(await memberRows()).toEqual(restoredMembers);
+    expect(restoredMembers.every((row) => row.left_at === null)).toBe(true);
+    const final = await send(api, owner, 'get', spacePath, 200);
+    expect(final.channels).toEqual([channel]);
+    expect(final.archivedChannels).toEqual([]);
+    await send(api, owner, 'delete', spacePath, 200);
+    await send(api, owner, 'post', channelPath + '/restore', 404);
+  }, 30_000);
+
   it('delivers changes in a shared UniSpace and stops after TV3 removes a member', async () => {
     const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'UniSpace realtime' });

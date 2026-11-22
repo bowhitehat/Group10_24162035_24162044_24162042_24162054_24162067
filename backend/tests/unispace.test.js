@@ -117,9 +117,27 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
   expect(spaceRepository.data.conversationMembers.some((item) => item.conversationId === channel.conversationId))
     .toBe(false);
 
+  expect((await get(member, path).expect(200)).body.data.archivedChannels)
+    .toEqual([expect.objectContaining({ id: channel.id })]);
+  await send(outsider, 'post', path + '/channels/' + channel.id + '/restore').expect(404);
+  await send(owner, 'post', '/spaces/' + other.id + '/channels/' + channel.id + '/restore').expect(404);
+  const restores = await Promise.all([
+    send(member, 'post', path + '/channels/' + channel.id + '/restore').expect(200),
+    send(owner, 'post', path + '/channels/' + channel.id + '/restore').expect(200),
+  ]);
+  restores.forEach((result) => expect(result.body.data).toMatchObject({
+    id: channel.id, conversationId: channel.conversationId, archived: false,
+  }));
+  expect(spaceRepository.data.conversationMembers.filter((item) => item.conversationId === channel.conversationId))
+    .toHaveLength(2);
+  expect((await get(owner, path).expect(200)).body.data.archivedChannels).toEqual([]);
+  await send(member, 'delete', path + '/channels/' + channel.id).expect(200);
+
   const fallback = detail.roles.find((role) => role.name === 'Member');
   const deleted = await send(owner, 'delete', rolePath, { replacementRoleId: fallback.id }).expect(200);
   expect(deleted.body.data).toMatchObject({ deleted: true, affectedMembers: 1 });
+  await send(member, 'post', path + '/channels/' + channel.id + '/restore').expect(403);
+  expect((await get(member, path).expect(200)).body.data.archivedChannels).toEqual([]);
   const afterDelete = (await get(owner, path).expect(200)).body.data;
   expect(afterDelete.roles.some((role) => role.id === moderator.id)).toBe(false);
   expect(afterDelete.members.find((item) => item.userId === member.user.id).role.id).toBe(fallback.id);

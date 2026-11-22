@@ -56,6 +56,10 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     respond((request) => spaceService.archiveChannel(
       spaceId(request), actor(request), id.parse(request.params.channelId),
     )));
+  router.post('/:spaceId/channels/:channelId/restore',
+    respond((request) => spaceService.restoreChannel(
+      spaceId(request), actor(request), id.parse(request.params.channelId),
+    )));
   router.post('/:spaceId/roles', validateBody(roleInput),
     respond((request) => spaceService.createRole(spaceId(request), actor(request), request.body), 201));
   router.patch('/:spaceId/roles/:roleId', validateBody(roleUpdateInput),

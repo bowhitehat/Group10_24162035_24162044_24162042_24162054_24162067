@@ -92,6 +92,11 @@ export class MemorySpaceRepository {
     return this.data.channels.filter((channel) => channel.spaceId === spaceId && (includeArchived || !channel.archived));
   }
 
+  listArchivedChannels(spaceId) {
+    return this.data.channels.filter((channel) => channel.spaceId === spaceId && channel.archived
+      && !channel.isPrivate && ['TEXT', 'ANNOUNCEMENT'].includes(channel.type) && channel.conversationId != null);
+  }
+
   createChannel(spaceId, _userId, { name, description }) {
     const id = this.data.channels.length + 1;
     const channel = { id, spaceId, conversationId: id, name, description, type: 'TEXT' };
@@ -108,6 +113,10 @@ export class MemorySpaceRepository {
     this.data.conversationMembers = this.data.conversationMembers.filter(
       (member) => member.conversationId !== channel.conversationId,
     );
+  }
+
+  restoreChannel(channel) {
+    channel.archived = false;
   }
 
   setConversationMember(conversationId, userId, role) {
