@@ -307,7 +307,6 @@ public class ChatActivity extends AppCompatActivity {
             });
         }
 
-        setupSocket();
         loadInitialMessages();
         fetchConversationDetails();
         applySavedBackground();
@@ -799,8 +798,15 @@ public class ChatActivity extends AppCompatActivity {
                 .show();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // A source-message Chat can temporarily own the shared Chat callbacks.
+        // Reclaim them when returning to this Activity without replacing the socket.
+        setupSocket();
+    }
+
     private void setupSocket() {
-        String baseUrl = getString(R.string.zolo_api_url);
         socketManager = SharedSocketManager.get(this);
         socketManager.claimChat(this);
 
