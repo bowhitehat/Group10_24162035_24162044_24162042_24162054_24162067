@@ -5,7 +5,7 @@ import mysql from 'mysql2/promise';
 import { Server } from 'socket.io';
 import { io as connectSocket } from 'socket.io-client';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { setupChatSocket } from '../src/chat-socket.js';
 import { setupCollaborationSocket } from '../src/collaboration-socket.js';
@@ -284,6 +284,122 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       await io.close();
     }
   }, 20_000);
+
+  it('edits and deletes custom roles atomically without rejoining former members or archived channels', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Quản lý vai trò' });
+    const spacePath = '/spaces/' + space.id;
+    const groupPath = groups + '/' + space.id;
+    const role = await send(api, owner, 'post', spacePath + '/roles', 201,
+      { name: 'Điều phối viên', permissions: { manageChannels: true, manageMembers: false } });
+    const rolePath = spacePath + '/roles/' + role.id;
+    for (const username of ['bao.tran', 'ha.linh', 'tv4.outsider']) {
+      const person = await send(api, owner, 'post', spacePath + '/members', 201, { username });
+      await send(api, owner, 'patch', spacePath + '/members/' + person.userId, 200, { roleId: role.id });
+    }
+    const archived = await send(api, owner, 'post', spacePath + '/channels', 201, { name: 'lưu-trữ' });
+    await send(api, owner, 'delete', spacePath + '/channels/' + archived.id, 200);
+    await send(api, owner, 'delete', spacePath + '/members/' + outsider.user.id, 200);
+    await send(api, owner, 'post', groupPath + '/enable', 200);
+    const before = await send(api, owner, 'get', spacePath, 200);
+    const original = before.channels[0];
+    const memberRows = async () => (await pool.execute(
+      'SELECT user_id, role_id, joined_at, left_at FROM space_members WHERE space_id = ? ORDER BY user_id',
+      [space.id],
+    ))[0];
+    const previousMembers = await memberRows();
+    const oldMessages = await send(api, owner, 'post',
+      '/conversations/' + original.conversationId + '/messages', 201, { content: 'Giữ nguyên lịch sử' });
+    const poll = await send(api, owner, 'post', groupPath + '/polls', 201, { question: 'Vai trò?', options: ['A', 'B'] });
+    const task = await send(api, owner, 'post', groupPath + '/tasks', 201,
+      { title: 'Kiểm tra', description: null, assigneeId: member.user.id, dueDate: null });
+    expect(before.roles.find((item) => item.id === role.id)).toMatchObject({ isSystem: false, memberCount: 2 });
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failingSync = vi.spyOn(MySqlSpaceRepository.prototype, 'setConversationMember')
+      .mockRejectedValueOnce(new Error('Injected conversation write failure'));
+    try {
+      await send(api, owner, 'patch', rolePath, 500, { name: 'Phải hoàn tác', permissions: { manageChannels: false } });
+    } finally {
+      failingSync.mockRestore();
+      errors.mockRestore();
+    }
+    expect((await send(api, owner, 'get', spacePath, 200)).roles.find((item) => item.id === role.id))
+      .toMatchObject({ name: 'Điều phối viên', permissions: { manageChannels: true } });
+    expect(await memberRows()).toEqual(previousMembers);
+
+    await send(api, owner, 'patch', rolePath, 200, { name: 'Hỗ trợ', permissions: { manageChannels: false } });
+    const [changed] = await pool.execute(
+      'SELECT user_id, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL ORDER BY user_id',
+      [original.conversationId],
+    );
+    expect(changed).toEqual([
+      { user_id: owner.user.id, role: 'OWNER' },
+      { user_id: member.user.id, role: 'MEMBER' },
+      { user_id: custom.user.id, role: 'MEMBER' },
+    ]);
+    expect(await memberRows()).toEqual(previousMembers);
+    await send(api, member, 'post', spacePath + '/channels', 403, { name: 'bị-chặn' });
+    await send(api, outsider, 'get', spacePath, 404);
+    await send(api, outsider, 'get', groupPath, 404);
+    expect(await send(api, member, 'get', groupPath, 200)).toMatchObject({ canManage: false });
+
+    const adminRole = before.roles.find((item) => item.name === 'Admin');
+    const deleteErrors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failingDelete = vi.spyOn(MySqlSpaceRepository.prototype, 'deleteRole')
+      .mockRejectedValueOnce(new Error('Injected role deletion failure'));
+    try {
+      await send(api, owner, 'delete', rolePath, 500, { replacementRoleId: adminRole.id });
+    } finally {
+      failingDelete.mockRestore();
+      deleteErrors.mockRestore();
+    }
+    expect(await memberRows()).toEqual(previousMembers);
+    expect((await send(api, owner, 'get', spacePath, 200)).roles.some((item) => item.id === role.id)).toBe(true);
+    const [[unchangedChatRole]] = await pool.execute(
+      'SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+      [original.conversationId, member.user.id],
+    );
+    expect(unchangedChatRole.role).toBe('MEMBER');
+
+    expect(await send(api, owner, 'delete', rolePath, 200, { replacementRoleId: adminRole.id }))
+      .toMatchObject({ deleted: true, affectedMembers: 2 });
+    const after = await send(api, owner, 'get', spacePath, 200);
+    expect(after.roles.some((item) => item.id === role.id)).toBe(false);
+    expect(after.roles.find((item) => item.id === adminRole.id).memberCount).toBe(2);
+    expect((await memberRows()).map((item) => item.user_id === owner.user.id
+      ? item : { ...item, role_id: role.id })).toEqual(previousMembers);
+    expect(await send(api, member, 'get', groupPath, 200)).toMatchObject({
+      canManage: true, channelId: original.id, conversationId: original.conversationId,
+      polls: [expect.objectContaining({ id: poll.id })], tasks: [expect.objectContaining({ id: task.id })],
+    });
+    const [[archivedMembers]] = await pool.execute(
+      'SELECT COUNT(*) AS total FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL',
+      [archived.conversationId],
+    );
+    expect(archivedMembers.total).toBe(0);
+    const [messages] = await pool.execute('SELECT id FROM messages WHERE conversation_id = ?', [original.conversationId]);
+    expect(messages).toEqual([{ id: oldMessages.id }]);
+
+    const temporary = await send(api, owner, 'post', spacePath + '/roles', 201,
+      { name: 'Tạm thời', permissions: { manageChannels: true } });
+    const replaceRole = before.roles.find((item) => item.name === 'Member');
+    await send(api, owner, 'patch', spacePath + '/members/' + member.user.id, 200, { roleId: temporary.id });
+    const [deleted, reassigned] = await Promise.all([
+      api.delete('/api/v1' + spacePath + '/roles/' + temporary.id)
+        .set('Authorization', 'Bearer ' + owner.accessToken).send({ replacementRoleId: replaceRole.id }),
+      api.patch('/api/v1' + spacePath + '/members/' + custom.user.id)
+        .set('Authorization', 'Bearer ' + owner.accessToken).send({ roleId: temporary.id }),
+    ]);
+    expect(deleted.status).toBe(200);
+    expect([200, 422]).toContain(reassigned.status);
+    const final = await send(api, owner, 'get', spacePath, 200);
+    expect(final.members.some((item) => item.role?.id === temporary.id)).toBe(false);
+    const [[orphan]] = await pool.execute(
+      'SELECT COUNT(*) AS total FROM space_members WHERE space_id = ? AND role_id = ?', [space.id, temporary.id],
+    );
+    expect(orphan.total).toBe(0);
+  }, 30_000);
 
   it('rolls back a failed role migration and reruns without changing legacy records', async () => {
     const old = await legacyGroup('Nhóm TV4 cũ');

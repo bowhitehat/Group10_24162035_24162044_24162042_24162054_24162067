@@ -85,6 +85,20 @@ export class MySqlSpaceRepository {
     return { id: result.insertId, name, position, permissions, isDefault };
   }
 
+  updateRole(spaceId, roleId, { name, permissions }) {
+    return this.rows('UPDATE space_roles SET name = ?, permissions = ? WHERE space_id = ? AND id = ?',
+      [name, JSON.stringify(permissions), spaceId, roleId]);
+  }
+
+  replaceRoleMembers(spaceId, roleId, replacementRoleId) {
+    return this.rows('UPDATE space_members SET role_id = ? WHERE space_id = ? AND role_id = ?',
+      [replacementRoleId, spaceId, roleId]);
+  }
+
+  deleteRole(spaceId, roleId) {
+    return this.rows('DELETE FROM space_roles WHERE space_id = ? AND id = ?', [spaceId, roleId]);
+  }
+
   async listMembers(spaceId) {
     const rows = await this.rows(`SELECT u.id AS userId, u.username, u.display_name AS displayName,
       r.id, r.name, r.position, r.permissions, r.is_default AS isDefault

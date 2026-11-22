@@ -6,6 +6,17 @@ const defaultRoles = [
   { name: 'Member', position: 0, permissions: { manageChannels: false, manageMembers: false } },
 ];
 
+function isSystemRole(role) {
+  return role.isDefault || defaultRoles.some((system) => system.name.toLowerCase() === role.name.toLowerCase());
+}
+
+function requireCustomRole(roles, roleId) {
+  const role = roles.find((item) => item.id === roleId);
+  assert(role, 404, 'ROLE_NOT_FOUND', 'Không tìm thấy vai trò trong UniSpace này');
+  assert(!isSystemRole(role), 403, 'SYSTEM_ROLE_PROTECTED', 'Vai trò Owner, Admin và Member được hệ thống quản lý');
+  return role;
+}
+
 function conversationRole(space, member) {
   if (member.userId === space.ownerId) return 'OWNER';
   return member.role?.permissions.manageChannels ? 'ADMIN' : 'MEMBER';
@@ -51,13 +62,20 @@ export class SpaceService {
   }
 
   detail(spaceId, userId) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => ({
-      ...space,
-      access,
-      members,
-      roles: await tx.listRoles(spaceId),
-      channels: await tx.listChannels(spaceId),
-    }));
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      const roles = await tx.listRoles(spaceId);
+      return {
+        ...space,
+        access,
+        members,
+        roles: roles.map((role) => ({
+          ...role,
+          isSystem: isSystemRole(role),
+          memberCount: members.filter((member) => member.role?.id === role.id).length,
+        })),
+        channels: await tx.listChannels(spaceId),
+      };
+    });
   }
 
   update(spaceId, userId, input) {
@@ -123,6 +141,45 @@ export class SpaceService {
       assert(!roles.some((item) => item.name.toLowerCase() === input.name.toLowerCase()),
         409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
       return tx.createRole(spaceId, { ...input, position: 10, isDefault: false });
+    });
+  }
+
+  updateRole(spaceId, userId, roleId, input) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      this.requireOwner(access);
+      const roles = await tx.listRoles(spaceId);
+      const role = requireCustomRole(roles, roleId);
+      const updated = { ...role, ...input, permissions: { ...role.permissions, ...input.permissions } };
+      assert(!roles.some((item) => item.id !== roleId
+        && item.name.toLowerCase() === updated.name.toLowerCase()),
+      409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
+      await tx.updateRole(spaceId, roleId, updated);
+      for (const member of members.filter((item) => item.role?.id === roleId)) {
+        await this.syncMembership(tx, space, { ...member, role: updated });
+      }
+      return updated;
+    });
+  }
+
+  deleteRole(spaceId, userId, roleId, replacementRoleId) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      this.requireOwner(access);
+      const roles = await tx.listRoles(spaceId);
+      requireCustomRole(roles, roleId);
+      const affected = members.filter((member) => member.role?.id === roleId);
+      assert(affected.length === 0 || replacementRoleId != null,
+        409, 'ROLE_IN_USE', 'Chọn vai trò thay thế cho các thành viên đang sử dụng');
+      const replacement = replacementRoleId == null
+        ? roles.find((role) => role.isDefault)
+        : roles.find((role) => role.id === replacementRoleId);
+      assert(replacement && replacement.id !== roleId && replacement.position < 100,
+        422, 'INVALID_REPLACEMENT_ROLE', 'Vai trò thay thế phải thuộc UniSpace này và khác Owner');
+      await tx.replaceRoleMembers(spaceId, roleId, replacement.id);
+      for (const member of affected) {
+        await this.syncMembership(tx, space, { ...member, role: replacement });
+      }
+      await tx.deleteRole(spaceId, roleId);
+      return { deleted: true, replacementRoleId: replacement.id, affectedMembers: affected.length };
     });
   }
 

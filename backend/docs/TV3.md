@@ -58,6 +58,17 @@ Dùng cùng tài khoản `minh.nguyen@gmail.com`, mật khẩu demo `123456` cho
 
 Backend dùng cùng `spaces.id` ở hai màn hình. Cộng tác gắn vào kênh đang có và dùng `space_members` cho quyền truy cập. Xem [hợp đồng tích hợp TV3 và TV4](TV3-TV4.md).
 
+## Test sửa và xóa vai trò tùy chỉnh
+
+1. Đăng nhập tài khoản Minh, mở UniSpace và thêm Bảo Trân.
+2. Tạo vai trò `Điều phối` có quyền **Quản lý kênh**, rồi gán cho Bảo Trân.
+3. Trong mục **Vai trò**, chạm `Điều phối → Sửa vai trò`. Đổi tên và bỏ quyền **Quản lý kênh**, rồi lưu. Tên mới xuất hiện ở danh sách thành viên. Khi Bảo Trân tải lại nhóm, thao tác tạo kênh bị chặn.
+4. Thử đổi tên vai trò thành `Admin`. Hộp thoại báo tên bị trùng và giữ lại nội dung để sửa.
+5. Chạm vai trò vừa sửa → **Xóa vai trò**. Chọn **Member** trong ô **Vai trò thay thế** và xác nhận. Vai trò tùy chỉnh biến mất, Bảo Trân có vai trò Member và tiếp tục xem được nhóm.
+6. Dùng Bảo Trân kiểm tra quyền quản lý vai trò. Owner là người được tạo, sửa và xóa vai trò tùy chỉnh. Các vai trò hệ thống Owner, Admin và Member được bảo vệ.
+
+Số thành viên bên dưới mỗi vai trò tính các thành viên đang ở trong UniSpace. Đổi quyền hoặc xóa vai trò cập nhật quyền hội thoại trong cùng giao dịch. Các tài khoản đã rời nhóm và các kênh đã lưu trữ giữ trạng thái truy cập hiện tại.
+
 ## API cho các module
 
 Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access token từ TV1 qua `Authorization: Bearer <token>`. Giá trị trả về nằm trong `data`.
@@ -73,12 +84,16 @@ Các endpoint dưới đây dùng tiền tố `/api/v1/spaces` và JWT access to
 | PATCH | `/:spaceId/channels/:channelId` | Tên và mô tả mới |
 | DELETE | `/:spaceId/channels/:channelId` | Lưu trữ kênh |
 | POST | `/:spaceId/roles` | `name`, `permissions.manageChannels`, `permissions.manageMembers` |
+| PATCH | `/:spaceId/roles/:roleId` | Tên hoặc các quyền cần đổi của vai trò tùy chỉnh |
+| DELETE | `/:spaceId/roles/:roleId` | `replacementRoleId`, bắt buộc khi có thành viên đang sử dụng |
 | POST | `/:spaceId/members` | `username` |
 | PATCH | `/:spaceId/members/:userId` | `roleId` |
 | DELETE | `/:spaceId/members/:userId` | Xóa thành viên |
 | DELETE | `/:spaceId/members/me` | Rời UniSpace |
 
 Mỗi kênh chữ mới tạo một `GROUP` trong `conversations`. TV2 dùng trường `channels[].conversationId` từ chi tiết UniSpace. Khi truy cập hội thoại, TV2 cần kiểm tra `conversations.deleted_at IS NULL` và dòng của người dùng trong `conversation_members` có `left_at IS NULL`. TV3 cập nhật các dòng đó khi thêm, xóa hoặc đổi vai trò thành viên, hoặc khi lưu trữ kênh. Giao diện hiện hiển thị và sao chép ID hội thoại để kiểm tra tích hợp.
+
+Chi tiết UniSpace trả `roles[].isSystem` và `roles[].memberCount`. Owner được sửa/xóa vai trò tùy chỉnh. Vai trò thay thế phải thuộc cùng UniSpace, khác vai trò đang xóa và khác Owner. Khi xóa vai trò trống mà không gửi `replacementRoleId`, backend dùng Member. Các liên kết vai trò của thành viên đã rời cũng được chuyển sang vai trò thay thế và giữ nguyên `left_at`.
 
 Kênh mới hiển thị cho toàn bộ thành viên trong UniSpace. Owner quản lý cài đặt, vai trò và có thể xóa thành viên khác. Admin quản lý kênh và có thể thêm hoặc xóa Member. Với vai trò tùy chỉnh, Owner chọn hai quyền độc lập. Owner không thể tự rời nhóm. Tên kênh đã lưu trữ được giữ để bảo toàn liên kết với dữ liệu của các module dùng chung.
 

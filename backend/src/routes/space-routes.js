@@ -19,6 +19,14 @@ const roleInput = z.object({
   }),
 });
 
+const roleUpdateInput = z.object({
+  name: roleInput.shape.name.optional(),
+  permissions: z.object({
+    manageChannels: z.boolean().optional(),
+    manageMembers: z.boolean().optional(),
+  }).optional(),
+}).refine((input) => Object.keys(input).length > 0, 'Cần ít nhất một trường thay đổi');
+
 export function createSpaceRouter({ spaceService, requireAuth }) {
   const router = Router();
   router.use(requireAuth);
@@ -50,6 +58,15 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     )));
   router.post('/:spaceId/roles', validateBody(roleInput),
     respond((request) => spaceService.createRole(spaceId(request), actor(request), request.body), 201));
+  router.patch('/:spaceId/roles/:roleId', validateBody(roleUpdateInput),
+    respond((request) => spaceService.updateRole(
+      spaceId(request), actor(request), id.parse(request.params.roleId), request.body,
+    )));
+  router.delete('/:spaceId/roles/:roleId', validateBody(z.object({
+    replacementRoleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  }).default({})), respond((request) => spaceService.deleteRole(
+    spaceId(request), actor(request), id.parse(request.params.roleId), request.body.replacementRoleId,
+  )));
   router.post('/:spaceId/members', validateBody(z.object({
     username: z.string().trim().toLowerCase().min(3).max(40).regex(/^[a-z0-9_.]+$/),
   })), respond((request) => spaceService.addMember(spaceId(request), actor(request), request.body.username), 201));

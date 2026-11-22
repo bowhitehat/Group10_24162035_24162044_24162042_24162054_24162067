@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [] };
+    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -49,9 +49,24 @@ export class MemorySpaceRepository {
   }
 
   createRole(spaceId, input) {
-    const role = { id: this.data.roles.length + 1, ...input };
+    const role = { id: this.data.nextRoleId++, ...input };
     this.data.roles.push({ spaceId, ...role });
     return role;
+  }
+
+  updateRole(spaceId, roleId, input) {
+    const role = this.data.roles.find((item) => item.spaceId === spaceId && item.id === roleId);
+    Object.assign(role, input);
+  }
+
+  replaceRoleMembers(spaceId, roleId, replacementRoleId) {
+    for (const member of this.data.members.filter((item) => item.spaceId === spaceId && item.roleId === roleId)) {
+      member.roleId = replacementRoleId;
+    }
+  }
+
+  deleteRole(spaceId, roleId) {
+    this.data.roles = this.data.roles.filter((role) => role.spaceId !== spaceId || role.id !== roleId);
   }
 
   async listMembers(spaceId) {

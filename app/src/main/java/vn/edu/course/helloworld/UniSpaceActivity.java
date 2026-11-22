@@ -10,9 +10,11 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,6 +32,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.util.function.Consumer;
 
 import vn.edu.course.helloworld.databinding.ActivityUniSpaceBinding;
 
@@ -39,15 +42,18 @@ public class UniSpaceActivity extends AppCompatActivity {
     private long spaceId;
     private boolean busy;
     private Runnable afterLocalNetworkPermission;
+    private Consumer<String> localNetworkFailure;
     private final ActivityResultLauncher<String> localNetworkPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 Runnable resumeRequest = afterLocalNetworkPermission;
                 afterLocalNetworkPermission = null;
+                Consumer<String> onDenied = localNetworkFailure;
+                localNetworkFailure = null;
                 if (granted) {
                     if (resumeRequest != null) resumeRequest.run();
                 } else {
                     showError("Cho phép Zolo truy cập Thiết bị ở gần để kết nối backend local. "
-                            + "Bạn có thể bật quyền trong Cài đặt ứng dụng.");
+                            + "Bạn có thể bật quyền trong Cài đặt ứng dụng.", onDenied);
                 }
             });
 
@@ -187,10 +193,14 @@ public class UniSpaceActivity extends AppCompatActivity {
             if (flags.optBoolean("manageMembers")) {
                 details = details.isEmpty() ? "Quản lý thành viên" : details + " · Quản lý thành viên";
             }
-            card(item.optString("name"), details.isEmpty() ? "Xem UniSpace và các kênh" : details, null);
+            String summary = details.isEmpty() ? "Xem UniSpace và các kênh" : details;
+            summary += "\n" + item.optInt("memberCount") + " thành viên";
+            boolean editable = owner && !item.optBoolean("isSystem", true);
+            card(item.optString("name"), summary,
+                    editable ? () -> roleActions(item, roles, base, refresh) : null);
         }
         if (owner) {
-            button(binding.spaceContent, "+ Tạo vai trò", () -> addRole(base, refresh));
+            button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
             button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
                     "Sửa UniSpace", space.optString("name"), description, 120, 500, "PATCH", base, refresh));
             button(binding.spaceContent, "Lưu trữ UniSpace", () -> confirm(
@@ -286,20 +296,117 @@ public class UniSpaceActivity extends AppCompatActivity {
         });
     }
 
-    private void addRole(String base, Runnable refresh) {
+    private void roleActions(JSONObject role, JSONArray roles, String base, Runnable refresh) {
+        new MaterialAlertDialogBuilder(this).setTitle(role.optString("name"))
+                .setItems(new String[]{"Sửa vai trò", "Xóa vai trò"}, (dialog, index) -> {
+                    if (index == 0) {
+                        editRole(role, base, refresh);
+                    } else {
+                        deleteRole(role, roles, base, refresh);
+                    }
+                }).show();
+    }
+
+    private void editRole(@Nullable JSONObject role, String base, Runnable refresh) {
+        boolean creating = role == null;
         LinearLayout fields = form();
-        EditText name = field(fields, "Tên vai trò", "", 60, InputType.TYPE_CLASS_TEXT);
+        EditText name = field(fields, "Tên vai trò", creating ? "" : role.optString("name"),
+                60, InputType.TYPE_CLASS_TEXT);
         CheckBox channels = checkBox(fields, "Quản lý kênh");
         CheckBox members = checkBox(fields, "Quản lý thành viên");
-        submitDialog("Tạo vai trò", fields, () -> {
-            String value = requireName(name);
-            if (value.isEmpty()) return false;
-            boolean manageChannels = channels.isChecked();
-            boolean manageMembers = members.isChecked();
-            run(() -> api.spaces("POST", base + "/roles", new JSONObject().put("name", value)
-                    .put("permissions", new JSONObject().put("manageChannels", manageChannels)
-                            .put("manageMembers", manageMembers))), ignored -> refresh.run());
-            return true;
+        JSONObject permissions = creating ? new JSONObject() : role.optJSONObject("permissions");
+        channels.setChecked(permissions != null && permissions.optBoolean("manageChannels"));
+        members.setChecked(permissions != null && permissions.optBoolean("manageMembers"));
+        String path = base + "/roles" + (creating ? "" : "/" + role.optLong("id"));
+        roleMutationDialog(creating ? "Tạo vai trò" : "Sửa vai trò", "Lưu", fields,
+                creating ? "POST" : "PATCH", path, () -> {
+                    String value = requireName(name);
+                    if (value.isEmpty()) return null;
+                    return new JSONObject().put("name", value)
+                            .put("permissions", new JSONObject()
+                                    .put("manageChannels", channels.isChecked())
+                                    .put("manageMembers", members.isChecked()));
+                }, refresh);
+    }
+
+    private void deleteRole(JSONObject role, JSONArray roles, String base, Runnable refresh) {
+        LinearLayout fields = form();
+        TextView description = new TextView(this);
+        description.setText(role.optInt("memberCount") + " thành viên đang dùng vai trò "
+                + role.optString("name") + ". Chọn vai trò thay thế trước khi xóa.");
+        fields.addView(description);
+
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        int defaultIndex = 0;
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject candidate = roles.optJSONObject(i);
+            if (candidate.optLong("id") != role.optLong("id") && candidate.optInt("position") < 100) {
+                if (candidate.optBoolean("isDefault")) defaultIndex = ids.size();
+                names.add(candidate.optString("name"));
+                ids.add(candidate.optLong("id"));
+            }
+        }
+        if (ids.isEmpty()) {
+            showError("UniSpace cần có vai trò thay thế trước khi xóa vai trò này.");
+            return;
+        }
+        TextView label = new TextView(this);
+        label.setText("Vai trò thay thế");
+        fields.addView(label);
+        Spinner replacement = new Spinner(this);
+        replacement.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        replacement.setSelection(defaultIndex);
+        fields.addView(replacement);
+        roleMutationDialog("Xóa vai trò " + role.optString("name"), "Xóa", fields,
+                "DELETE", base + "/roles/" + role.optLong("id"),
+                () -> new JSONObject().put("replacementRoleId", ids.get(replacement.getSelectedItemPosition())),
+                refresh);
+    }
+
+    private void roleMutationDialog(String title, String action, LinearLayout fields,
+                                    String method, String path, RolePayload payload, Runnable refresh) {
+        if (busy) return;
+        TextView error = new TextView(this);
+        error.setTextColor(getColor(R.color.zolo_primary_dark));
+        error.setVisibility(View.GONE);
+        fields.addView(error);
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(title).setView(fields).setNegativeButton("Hủy", null)
+                .setPositiveButton(action, null).show();
+        android.widget.Button save = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
+        android.widget.Button cancel = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE);
+        save.setOnClickListener(view -> {
+            if (busy || afterLocalNetworkPermission != null) return;
+            JSONObject body;
+            try {
+                body = payload.read();
+            } catch (JSONException invalid) {
+                error.setText("Dữ liệu vai trò chưa hợp lệ.");
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            if (body == null) return;
+            error.setVisibility(View.GONE);
+            save.setEnabled(false);
+            cancel.setEnabled(false);
+            dialog.setCancelable(false);
+            hideKeyboard();
+            run(() -> api.spaces(method, path, body), ignored -> {
+                dialog.dismiss();
+                refresh.run();
+            }, message -> {
+                if (!api.isSignedIn() || spaceId == 0) {
+                    dialog.dismiss();
+                    showError(message);
+                    return;
+                }
+                save.setEnabled(true);
+                cancel.setEnabled(true);
+                dialog.setCancelable(true);
+                error.setText(message);
+                error.setVisibility(View.VISIBLE);
+            });
         });
     }
 
@@ -440,12 +547,25 @@ public class UniSpaceActivity extends AppCompatActivity {
         binding.spaceStatus.setVisibility(View.VISIBLE);
     }
 
+    private void showError(String message, @Nullable Consumer<String> onFailure) {
+        if (onFailure == null) {
+            showError(message);
+        } else {
+            onFailure.accept(message);
+        }
+    }
+
     private void run(Request request, Result onSuccess) {
+        run(request, onSuccess, null);
+    }
+
+    private void run(Request request, Result onSuccess, @Nullable Consumer<String> onFailure) {
         if (busy || afterLocalNetworkPermission != null) return;
         if (UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
                         != PackageManager.PERMISSION_GRANTED) {
-            afterLocalNetworkPermission = () -> run(request, onSuccess);
+            afterLocalNetworkPermission = () -> run(request, onSuccess, onFailure);
+            localNetworkFailure = onFailure;
             localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
             return;
         }
@@ -462,19 +582,21 @@ public class UniSpaceActivity extends AppCompatActivity {
                 finishRequest(() -> {
                     if (wasSignedIn && !api.isSignedIn()) renderLogin();
                     if ("SPACE_NOT_FOUND".equals(error.code) && spaceId != 0) {
+                        spaceId = 0;
+                        showError(error.getMessage(), onFailure);
                         Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
                         loadList();
                         return;
                     }
-                    showError(error.getMessage());
+                    showError(error.getMessage(), onFailure);
                 });
             } catch (IOException error) {
                 finishRequest(() -> {
                     if (wasSignedIn && !api.isSignedIn()) renderLogin();
-                    showError("Không kết nối được backend. Kiểm tra server cổng 3000 rồi thử lại.");
+                    showError("Không kết nối được backend. Kiểm tra server cổng 3000 rồi thử lại.", onFailure);
                 });
             } catch (JSONException error) {
-                finishRequest(() -> showError("Dữ liệu phản hồi từ backend chưa hợp lệ."));
+                finishRequest(() -> showError("Dữ liệu phản hồi từ backend chưa hợp lệ.", onFailure));
             }
         });
     }
@@ -495,6 +617,10 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private interface Result {
         void accept(Object data);
+    }
+
+    private interface RolePayload {
+        @Nullable JSONObject read() throws JSONException;
     }
 
     private interface FormSubmit {

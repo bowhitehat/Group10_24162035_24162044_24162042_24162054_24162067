@@ -72,6 +72,34 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
   await send(member, 'post', path + '/channels', { name: 'ANDROID' }).expect(409);
   await send(member, 'post', path + '/members', { username: 'ha.linh' }).expect(403);
 
+  const rolePath = path + '/roles/' + moderator.id;
+  await send(member, 'patch', rolePath, { name: 'Tự nâng quyền' }).expect(403);
+  await send(member, 'delete', rolePath, {}).expect(403);
+  for (const system of detail.roles) {
+    await send(owner, 'patch', path + '/roles/' + system.id, { name: 'Đổi tên hệ thống' }).expect(403);
+    await send(owner, 'delete', path + '/roles/' + system.id, {}).expect(403);
+  }
+  const renamed = await send(owner, 'patch', rolePath, { name: 'Phụ trách kênh' }).expect(200);
+  expect(renamed.body.data.permissions).toEqual({ manageChannels: true, manageMembers: false });
+  const conflict = await send(owner, 'patch', rolePath, { name: 'Admin' }).expect(409);
+  expect(conflict.body.error.code).toBe('ROLE_NAME_EXISTS');
+  await send(owner, 'patch', rolePath, {}).expect(422);
+  await send(owner, 'patch', rolePath, { permissions: { manageChannels: 'true' } }).expect(422);
+  await send(owner, 'patch', rolePath, { permissions: { manageMembers: true } }).expect(200);
+  const changedDetail = (await get(owner, path).expect(200)).body.data;
+  expect(changedDetail.roles.find((role) => role.id === moderator.id))
+    .toMatchObject({ name: 'Phụ trách kênh', isSystem: false, memberCount: 1 });
+  expect(changedDetail.roles.find((role) => role.name === 'Member').isSystem).toBe(true);
+  const disabled = await send(owner, 'patch', rolePath, { permissions: { manageChannels: false } }).expect(200);
+  expect(disabled.body.data.permissions).toEqual({ manageChannels: false, manageMembers: true });
+  await send(member, 'post', path + '/channels', { name: 'bị chặn' }).expect(403);
+  expect(spaceRepository.data.conversationMembers.filter((item) => item.userId === member.user.id)
+    .every((item) => item.role === 'MEMBER')).toBe(true);
+  await send(owner, 'delete', rolePath, {}).expect(409);
+  await send(owner, 'delete', rolePath, { replacementRoleId: ownerRole.id }).expect(422);
+  await send(owner, 'delete', rolePath, { replacementRoleId: moderator.id }).expect(422);
+  await send(owner, 'patch', rolePath, { permissions: { manageChannels: true } }).expect(200);
+
   const expectedMembership = (conversationId, userId, role) => ({ conversationId, userId, role });
   expect(spaceRepository.data.conversationMembers).toEqual(expect.arrayContaining([
     expectedMembership(general.conversationId, member.user.id, 'ADMIN'),
@@ -81,10 +109,27 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
 
   const { body: { data: other } } = await send(owner, 'post', '/spaces', { name: 'Space khác' }).expect(201);
   await send(owner, 'patch', '/spaces/' + other.id + '/channels/' + channel.id, { name: 'sai space' }).expect(404);
+  const foreignRole = (await get(owner, '/spaces/' + other.id).expect(200)).body.data.roles[0];
+  await send(owner, 'patch', '/spaces/' + other.id + '/roles/' + moderator.id, { name: 'Sai nhóm' }).expect(404);
+  await send(owner, 'delete', rolePath, { replacementRoleId: foreignRole.id }).expect(422);
+  await send(owner, 'delete', '/spaces/' + other.id + '/roles/' + moderator.id, {}).expect(404);
   await send(member, 'delete', path + '/channels/' + channel.id).expect(200);
   expect(spaceRepository.data.conversationMembers.some((item) => item.conversationId === channel.conversationId))
     .toBe(false);
 
+  const fallback = detail.roles.find((role) => role.name === 'Member');
+  const deleted = await send(owner, 'delete', rolePath, { replacementRoleId: fallback.id }).expect(200);
+  expect(deleted.body.data).toMatchObject({ deleted: true, affectedMembers: 1 });
+  const afterDelete = (await get(owner, path).expect(200)).body.data;
+  expect(afterDelete.roles.some((role) => role.id === moderator.id)).toBe(false);
+  expect(afterDelete.members.find((item) => item.userId === member.user.id).role.id).toBe(fallback.id);
+  expect(spaceRepository.data.conversationMembers.filter((item) => item.userId === member.user.id)
+    .every((item) => item.role === 'MEMBER')).toBe(true);
+  await send(member, 'post', path + '/channels', { name: 'vẫn bị chặn' }).expect(403);
+  const unused = (await send(owner, 'post', path + '/roles',
+    { name: 'Vai trò trống', permissions: {} }).expect(201)).body.data;
+  expect(unused.id).toBeGreaterThan(moderator.id);
+  await send(owner, 'delete', path + '/roles/' + unused.id).expect(200);
   await send(member, 'delete', path + '/members/me').expect(200);
   expect((await get(member, '/spaces').expect(200)).body.data).toEqual([]);
   await get(member, path).expect(404);
