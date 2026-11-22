@@ -131,3 +131,24 @@ pnpm test --testTimeout=20000
 ```
 
 Bộ test `collaboration-unispace-mysql.test.js` dùng repository mặc định của backend để kiểm tra cùng `spaceId`, nhóm TV4 cũ đã migration, quyền thành viên và thao tác bật Cộng tác đồng thời.
+
+## Nhật ký quản trị
+
+Với MySQL đã có dữ liệu, dừng backend rồi chạy lại migration bằng lệnh sau từ gốc project.
+
+~~~powershell
+$env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+$env:COLLABORATION_UNISPACE_ENABLED = "true"
+.\run-backend.ps1 -Migrate -Seed
+~~~
+
+Migration thêm bảng space_audit_logs và giữ dữ liệu hiện tại. Nhật ký bắt đầu ghi từ bản cập nhật này. Chế độ RAM cũng hỗ trợ nhật ký, dữ liệu mất khi dừng backend.
+
+1. Chạy lại app, đăng nhập Minh rồi mở một UniSpace → **Nhật ký quản trị**. Nhóm chưa thao tác sẽ hiển thị danh sách trống.
+2. Thêm Bảo Trân, gán Admin, đổi tên UniSpace và tên kênh, rồi lưu trữ và khôi phục kênh. Mở nhật ký để kiểm tra tên người thực hiện, hành động và thời gian theo múi giờ điện thoại, hoạt động mới nhất nằm trên.
+3. Dùng Bảo Trân thực hiện sửa tên hoặc lưu trữ kênh. Minh xem lại nhật ký phải thấy Bảo Trân là người thực hiện.
+4. Tạo, sửa và xóa vai trò tùy chỉnh, sau đó xóa Bảo Trân khỏi nhóm. Nhật ký vẫn giữ tên người thao tác và nội dung thay đổi, kể cả vai trò đã xóa.
+5. Member thường không thấy nút nhật ký. Gọi API trực tiếp cũng bị chặn. Tài khoản ngoài nhóm hoặc đã rời nhóm không truy cập được.
+6. Tạo hơn 20 hoạt động, bấm **Xem hoạt động cũ hơn**, **Về hoạt động mới nhất** và **Làm mới** để kiểm tra phân trang. Nút quay lại đưa về UniSpace.
+
+API GET /api/v1/spaces/:spaceId/audit nhận limit từ 1 đến 50 (mặc định 20) và before là ID cuối trang trước. Trả items và nextBefore. Mỗi mục gồm id, actorId, actorName, actorUsername, action, targetId, summary, details trước/sau và createdAt ở UTC. Chỉ Owner hoặc vai trò có quyền quản lý kênh/thành viên được xem. API không cung cấp thao tác sửa/xóa nhật ký. Thao tác bị từ chối, rollback hoặc yêu cầu lặp lại không tạo hoạt động mới sẽ không ghi thêm nhật ký.

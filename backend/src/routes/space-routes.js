@@ -41,6 +41,11 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/', respond((request) => spaceService.list(actor(request))));
   router.post('/', validateBody(spaceInput),
     respond((request) => spaceService.create(actor(request), request.body), 201));
+  router.get('/:spaceId/audit', respond((request) => spaceService.audit(
+    spaceId(request), actor(request), z.object({
+      before: id.optional(), limit: z.coerce.number().int().min(1).max(50).default(20),
+    }).parse(request.query),
+  )));
   router.get('/:spaceId', respond((request) => spaceService.detail(spaceId(request), actor(request))));
   router.patch('/:spaceId', validateBody(spaceInput),
     respond((request) => spaceService.update(spaceId(request), actor(request), request.body)));

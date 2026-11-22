@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], nextRoleId: 1 };
+    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -15,6 +15,22 @@ export class MemorySpaceRepository {
     });
     this.pending = pending.catch(() => {});
     return pending;
+  }
+
+  async appendAudit(spaceId, actorId, action, targetId, summary, details) {
+    const actor = await this.users.findUserById(actorId);
+    this.data.auditLogs.push({
+      id: this.data.nextAuditId++, spaceId, actorId, actorName: actor.displayName,
+      actorUsername: actor.username, action, targetId, summary,
+      details: structuredClone(details), createdAt: new Date().toISOString(),
+    });
+  }
+
+  listAudit(spaceId, { before, limit }) {
+    const rows = this.data.auditLogs.filter((row) => row.spaceId === spaceId && (!before || row.id < before))
+      .sort((left, right) => right.id - left.id);
+    const items = rows.slice(0, limit).map(({ spaceId: _spaceId, ...row }) => row);
+    return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
   }
 
   list(userId) {

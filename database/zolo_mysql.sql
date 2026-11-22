@@ -433,6 +433,23 @@ CREATE TABLE IF NOT EXISTS `spaces` (
         FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS `space_audit_logs` (
+ `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+ `space_id` BIGINT UNSIGNED NOT NULL,
+ `actor_id` BIGINT UNSIGNED NULL,
+ `actor_name` VARCHAR(100) NOT NULL,
+ `actor_username` VARCHAR(40) NOT NULL,
+ `action` VARCHAR(40) NOT NULL,
+ `target_id` BIGINT UNSIGNED NULL,
+ `summary` VARCHAR(500) NOT NULL,
+ `details` JSON NOT NULL,
+ `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ PRIMARY KEY (`id`),
+ KEY `idx_space_audit_page` (`space_id`, `id`),
+ CONSTRAINT `fk_space_audit_space` FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE,
+ CONSTRAINT `fk_space_audit_actor` FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `space_roles` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `space_id` BIGINT UNSIGNED NOT NULL,

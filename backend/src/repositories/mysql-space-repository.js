@@ -44,6 +44,27 @@ export class MySqlSpaceRepository {
     return result;
   }
 
+  appendAudit(spaceId, actorId, action, targetId, summary, details) {
+    return this.rows(`INSERT INTO space_audit_logs
+      (space_id, actor_id, actor_name, actor_username, action, target_id, summary, details, created_at)
+      SELECT ?, id, display_name, username, ?, ?, ?, ?, UTC_TIMESTAMP(3) FROM users WHERE id = ?`,
+    [spaceId, action, targetId, summary, JSON.stringify(details), actorId]);
+  }
+
+  async listAudit(spaceId, { before, limit }) {
+    const rows = await this.rows(`SELECT id, actor_id AS actorId, actor_name AS actorName,
+      actor_username AS actorUsername, action, target_id AS targetId, summary, details,
+      created_at AS createdAt FROM space_audit_logs
+      WHERE space_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ${limit + 1}`,
+    [spaceId, before ?? null, before ?? null]);
+    const items = rows.slice(0, limit).map((row) => ({
+      ...row, details: typeof row.details === 'string' ? JSON.parse(row.details) : row.details,
+      createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString()
+        : new Date(row.createdAt.replace(' ', 'T') + 'Z').toISOString(),
+    }));
+    return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
+  }
+
   list(userId) {
     return this.rows(`SELECT ${spaceFields} FROM spaces s
       JOIN space_members m ON m.space_id = s.id

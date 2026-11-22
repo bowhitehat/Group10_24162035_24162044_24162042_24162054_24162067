@@ -164,3 +164,47 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
   expect(spaceRepository.data.conversationMembers.some((item) => item.conversationId === general.conversationId))
     .toBe(false);
 }, 15000);
+
+it('keeps immutable memory audit snapshots and excludes unauthorized or repeated actions', async () => {
+  const repository = new MemoryRepository();
+  const spaces = new MemorySpaceRepository(repository);
+  const container = createContainer(testConfig(), { repository, spaceRepository: spaces });
+  await seedDemo(repository);
+  const api = request(createApp(container));
+  async function actor(username) {
+    const user = await repository.findUserByUsername(username);
+    return container.authService.issueSession(user, { deviceUid: 'audit-' + username }, { ip: '127.0.0.1' });
+  }
+  const owner = await actor('minh.nguyen');
+  const member = await actor('bao.tran');
+  const outsider = await actor('ha.linh');
+  async function send(who, method, path, status, body) {
+    const req = api[method]('/api/v1' + path).set('Authorization', 'Bearer ' + who.accessToken);
+    return (await (body ? req.send(body) : req).expect(status)).body.data;
+  }
+  const space = await send(owner, 'post', '/spaces', 201, { name: 'Nhật ký RAM' });
+  const path = '/spaces/' + space.id;
+  const { channels: [channel], roles } = await send(owner, 'get', path, 200);
+  await send(owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+  await send(owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+  await send(member, 'get', path + '/audit', 403);
+  await send(outsider, 'get', path + '/audit', 404);
+  await send(member, 'delete', path + '/channels/' + channel.id, 403);
+  const admin = roles.find((role) => role.name === 'Admin');
+  await send(owner, 'patch', path + '/members/' + member.user.id, 200, { roleId: admin.id });
+  await send(owner, 'patch', path + '/members/' + member.user.id, 200, { roleId: admin.id });
+  await send(member, 'patch', path + '/channels/' + channel.id, 200, { name: 'tên-mới' });
+  await send(member, 'delete', path + '/members/me', 200);
+  const logs = await send(owner, 'get', path + '/audit', 200);
+  expect(logs.items.map((row) => row.action)).toEqual([
+    'MEMBER_LEFT', 'CHANNEL_UPDATED', 'MEMBER_ROLE_CHANGED', 'MEMBER_ADDED',
+  ]);
+  expect(logs.items[1]).toMatchObject({
+    actorUsername: 'bao.tran', details: { before: { name: 'chung' }, after: { name: 'tên-mới' } },
+  });
+  const page = await send(owner, 'get', path + '/audit?limit=2', 200);
+  const older = await send(owner, 'get', path + '/audit?limit=2&before=' + page.nextBefore, 200);
+  expect([...page.items, ...older.items]).toEqual(logs.items);
+  expect(older.nextBefore).toBeNull();
+  await send(member, 'get', path + '/audit', 404);
+}, 15000);
