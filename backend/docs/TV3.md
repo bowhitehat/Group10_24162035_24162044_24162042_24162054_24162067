@@ -152,3 +152,15 @@ Migration thêm bảng space_audit_logs và giữ dữ liệu hiện tại. Nh�
 6. Tạo hơn 20 hoạt động, bấm **Xem hoạt động cũ hơn**, **Về hoạt động mới nhất** và **Làm mới** để kiểm tra phân trang. Nút quay lại đưa về UniSpace.
 
 API GET /api/v1/spaces/:spaceId/audit nhận limit từ 1 đến 50 (mặc định 20) và before là ID cuối trang trước. Trả items và nextBefore. Mỗi mục gồm id, actorId, actorName, actorUsername, action, targetId, summary, details trước/sau và createdAt ở UTC. Chỉ Owner hoặc vai trò có quyền quản lý kênh/thành viên được xem. API không cung cấp thao tác sửa/xóa nhật ký. Thao tác bị từ chối, rollback hoặc yêu cầu lặp lại không tạo hoạt động mới sẽ không ghi thêm nhật ký.
+
+## Chuyển quyền Owner
+
+1. Minh tạo UniSpace và thêm Bảo Trân. Với nhóm chỉ có mình, nút **Chuyển quyền Owner** hướng dẫn thêm thành viên.
+2. Chọn **Chuyển quyền Owner → Bảo Trân**. Hộp thoại ghi rõ người tiếp quản và Minh sẽ thành Admin. Bấm **Hủy** để kiểm tra chưa đổi quyền.
+3. Chọn lại và bấm **Chuyển quyền**. Bảo Trân trở thành Owner, Minh thành Admin. Nhật ký ghi người chuyển, người nhận và thời gian.
+4. Đăng nhập Bảo Trân, tải lại UniSpace. Kiểm tra sửa cài đặt và quản lý vai trò được, đồng thời Owner không thể rời nhóm hoặc bị xóa.
+5. Minh chọn **Rời UniSpace**. Bảo Trân tiếp tục quản lý nhóm. Tin nhắn, bình chọn và công việc cũ vẫn còn.
+6. Kiểm tra kênh đã lưu trữ vẫn bị lưu trữ. Khi Owner mới khôi phục, quyền hội thoại cập nhật theo chủ mới.
+7. Member và Admin không có nút chuyển Owner. Gọi API trực tiếp cũng bị chặn. Chọn chính mình, người ngoài nhóm, người đã rời hoặc tài khoản không hoạt động sẽ bị từ chối.
+
+POST /api/v1/spaces/:spaceId/owner nhận newOwnerId là số nguyên dương. Chỉ Owner hiện tại được thực hiện. Backend khóa dòng UniSpace trong giao dịch để cập nhật owner_id, vai trò hai thành viên, quyền hội thoại đang hoạt động và nhật ký OWNER_TRANSFERRED cùng lúc. Hai yêu cầu chuyển từ cùng Owner được tuần tự hóa, chỉ yêu cầu đầu thành công. Owner cũ trở thành Admin và có thể rời nhóm. Không cần migration bổ sung nếu đã cài bản nhật ký quản trị.

@@ -54,6 +54,10 @@ export class MemorySpaceRepository {
     return space;
   }
 
+  setOwner(spaceId, ownerId) {
+    this.findSpaceForUpdate(spaceId).ownerId = ownerId;
+  }
+
   updateSpace(spaceId, input) {
     Object.assign(this.findSpaceForUpdate(spaceId), input);
   }

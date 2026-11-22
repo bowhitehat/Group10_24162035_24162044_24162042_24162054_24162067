@@ -51,6 +51,11 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     respond((request) => spaceService.update(spaceId(request), actor(request), request.body)));
   router.delete('/:spaceId', respond((request) => spaceService.archive(spaceId(request), actor(request))));
 
+  router.post('/:spaceId/owner', validateBody(z.object({
+    newOwnerId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  }).strict()), respond((request) => spaceService.transferOwner(
+    spaceId(request), actor(request), request.body.newOwnerId,
+  )));
   router.post('/:spaceId/channels', validateBody(channelInput),
     respond((request) => spaceService.createChannel(spaceId(request), actor(request), request.body), 201));
   router.patch('/:spaceId/channels/:channelId', validateBody(channelInput),

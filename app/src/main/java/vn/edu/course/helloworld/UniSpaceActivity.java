@@ -218,6 +218,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         }
         if (owner) {
             button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
+            button(binding.spaceContent, "Chuyển quyền Owner", () -> transferOwner(members, base, refresh));
             button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
                     "Sửa UniSpace", space.optString("name"), description, 120, 500, "PATCH", base, refresh));
             button(binding.spaceContent, "Lưu trữ UniSpace", () -> confirm(
@@ -228,6 +229,37 @@ public class UniSpaceActivity extends AppCompatActivity {
                     "Rời UniSpace?", "Bạn cần được thêm lại để xem các kênh.",
                     () -> mutate("DELETE", base + "/members/me", null, this::loadList)));
         }
+    }
+
+    private void transferOwner(JSONArray members, String base, Runnable refresh) {
+        java.util.List<JSONObject> candidates = new java.util.ArrayList<>();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject member = members.optJSONObject(i);
+            if (member.optLong("userId") != api.userId()) {
+                candidates.add(member);
+                names.add(member.optString("displayName") + " (@" + member.optString("username") + ")");
+            }
+        }
+        if (candidates.isEmpty()) {
+            new MaterialAlertDialogBuilder(this).setTitle("Chuyển quyền Owner")
+                    .setMessage("Thêm ít nhất một thành viên để chọn người tiếp quản.")
+                    .setPositiveButton("Đóng", null).show();
+            return;
+        }
+        new MaterialAlertDialogBuilder(this).setTitle("Chọn người tiếp quản")
+                .setItems(names.toArray(new String[0]), (dialog, index) -> {
+                    JSONObject successor = candidates.get(index);
+                    LinearLayout fields = form();
+                    TextView explanation = new TextView(this);
+                    explanation.setText("Chuyển quyền Owner cho " + names.get(index)
+                            + "?\nBạn sẽ trở thành Admin và có thể rời UniSpace. "
+                            + "Người tiếp quản sẽ quản lý vai trò và cài đặt của nhóm.");
+                    fields.addView(explanation);
+                    mutationDialog("Xác nhận chuyển Owner", "Chuyển quyền", fields,
+                            "POST", base + "/owner",
+                            () -> new JSONObject().put("newOwnerId", successor.optLong("userId")), refresh);
+                }).setNegativeButton("Hủy", null).show();
     }
 
     private void loadAudit(long id, long before) {

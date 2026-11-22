@@ -322,6 +322,134 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       { question: 'Bình chọn sau khôi phục?', options: ['A', 'B'] });
   }, 30_000);
 
+  it('transfers exactly one Owner, preserves shared data and lets the former Owner leave', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Chuyển chủ nhóm' });
+    const path = '/spaces/' + space.id;
+    const { channels: [channel] } = await send(api, owner, 'get', path, 200);
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    const messages = '/conversations/' + channel.conversationId + '/messages';
+    const message = await send(api, owner, 'post', messages, 201, { content: 'Trước chuyển Owner' });
+    const group = groups + '/' + space.id;
+    await send(api, owner, 'post', group + '/enable', 200);
+    const poll = await send(api, owner, 'post', group + '/polls', 201,
+      { question: 'Giữ dữ liệu?', options: ['Có', 'Không'] });
+    const task = await send(api, owner, 'post', group + '/tasks', 201,
+      { title: 'Task cũ', description: null, assigneeId: owner.user.id, dueDate: null });
+    const archived = await send(api, owner, 'post', path + '/channels', 201, { name: 'lưu-trữ' });
+    await send(api, owner, 'delete', path + '/channels/' + archived.id, 200);
+    const joined = (await pool.execute('SELECT user_id, joined_at, left_at FROM space_members WHERE space_id = ? ORDER BY user_id',
+      [space.id]))[0];
+    await send(api, member, 'post', path + '/owner', 403, { newOwnerId: member.user.id });
+    await send(api, outsider, 'post', path + '/owner', 404, { newOwnerId: outsider.user.id });
+    await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: owner.user.id });
+    await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: outsider.user.id });
+    await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: '2' });
+    await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: 0 });
+    await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: member.user.id, unexpected: true });
+    await pool.execute("UPDATE users SET account_status = 'LOCKED' WHERE id = ?", [member.user.id]);
+    try { await send(api, owner, 'post', path + '/owner', 422, { newOwnerId: member.user.id }); }
+    finally { await pool.execute("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [member.user.id]); }
+    expect(await send(api, owner, 'post', path + '/owner', 200, { newOwnerId: member.user.id }))
+      .toEqual({ ownerId: member.user.id, previousOwnerId: owner.user.id, previousOwnerRole: 'Admin' });
+    const detail = await send(api, member, 'get', path, 200);
+    expect(detail).toMatchObject({ ownerId: member.user.id, access: { isOwner: true } });
+    expect(detail.members.filter((row) => row.role.name === 'Owner').map((row) => row.userId)).toEqual([member.user.id]);
+    expect(detail.members.find((row) => row.userId === owner.user.id).role.name).toBe('Admin');
+    expect((await pool.execute('SELECT user_id, joined_at, left_at FROM space_members WHERE space_id = ? ORDER BY user_id',
+      [space.id]))[0]).toEqual(joined);
+    const [chatMembers] = await pool.execute(
+      'SELECT user_id, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL ORDER BY user_id',
+      [channel.conversationId]);
+    expect(chatMembers).toEqual([
+      { user_id: owner.user.id, role: 'ADMIN' }, { user_id: member.user.id, role: 'OWNER' },
+    ].sort((a, b) => a.user_id - b.user_id));
+    const [[archivedCount]] = await pool.execute(
+      'SELECT COUNT(*) AS total FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL', [archived.conversationId]);
+    expect(archivedCount.total).toBe(0);
+    expect(await send(api, member, 'get', group, 200)).toMatchObject({
+      role: 'OWNER', ownerId: member.user.id, conversationId: channel.conversationId,
+      polls: [expect.objectContaining({ id: poll.id })], tasks: [expect.objectContaining({ id: task.id })],
+    });
+    expect(await send(api, owner, 'get', group, 200)).toMatchObject({ role: 'ADMIN' });
+    expect(await send(api, member, 'get', messages, 200))
+      .toContainEqual(expect.objectContaining({ id: message.id, content: 'Trước chuyển Owner' }));
+    const audit = await send(api, member, 'get', path + '/audit', 200);
+    expect(audit.items[0]).toMatchObject({
+      action: 'OWNER_TRANSFERRED', actorId: owner.user.id, targetId: member.user.id,
+      details: { before: { ownerId: owner.user.id }, after: { ownerId: member.user.id } },
+    });
+    await send(api, owner, 'post', path + '/owner', 403, { newOwnerId: member.user.id });
+    await send(api, owner, 'patch', path, 403, { name: 'Không còn là Owner' });
+    await send(api, member, 'delete', path + '/members/me', 403);
+    await send(api, owner, 'delete', path + '/members/' + member.user.id, 403);
+    await send(api, member, 'patch', path + '/members/' + member.user.id, 403, { roleId: detail.roles[0].id });
+    await send(api, owner, 'delete', path + '/members/me', 200);
+    await send(api, owner, 'get', path, 404);
+    await send(api, member, 'patch', path, 200, { name: 'Owner mới quản lý' });
+    await send(api, member, 'post', path + '/channels/' + archived.id + '/restore', 200);
+    expect((await send(api, member, 'get', path, 200)).members).toHaveLength(1);
+  }, 30_000);
+
+  it('rolls back every ownership change when audit insertion fails', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Rollback Owner' });
+    const path = '/spaces/' + space.id;
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    const before = await send(api, owner, 'get', path, 200);
+    const logs = await send(api, owner, 'get', path + '/audit', 200);
+    const channelId = before.channels[0].conversationId;
+    const rows = async () => (await pool.execute('SELECT * FROM conversation_members WHERE conversation_id = ? ORDER BY user_id',
+      [channelId]))[0];
+    const chat = await rows();
+    const original = MySqlSpaceRepository.prototype.appendAudit;
+    const spy = vi.spyOn(MySqlSpaceRepository.prototype, 'appendAudit').mockImplementation(async function (...args) {
+      await original.apply(this, args);
+      throw new Error('Fail after transfer audit');
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try { await send(api, owner, 'post', path + '/owner', 500, { newOwnerId: member.user.id }); }
+    finally { spy.mockRestore(); errors.mockRestore(); }
+    expect(await send(api, owner, 'get', path, 200)).toEqual(before);
+    expect(await send(api, owner, 'get', path + '/audit', 200)).toEqual(logs);
+    expect(await rows()).toEqual(chat);
+  }, 30_000);
+
+  it('serializes competing transfers and leaving so a Space keeps one active Owner', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Owner đồng thời' });
+    const path = '/spaces/' + space.id;
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    await send(api, owner, 'post', path + '/members', 201, { username: 'ha.linh' });
+    const transfer = (target) => api.post('/api/v1' + path + '/owner')
+      .set('Authorization', 'Bearer ' + owner.accessToken).send({ newOwnerId: target.user.id });
+    const results = await Promise.all([transfer(member), transfer(custom)]);
+    expect(results.map((row) => row.status).sort()).toEqual([200, 403]);
+    const winnerId = results.find((row) => row.status === 200).body.data.ownerId;
+    const winner = winnerId === member.user.id ? member : custom;
+    const after = await send(api, winner, 'get', path, 200);
+    expect(after.ownerId).toBe(winnerId);
+    expect(after.members.filter((row) => row.role.name === 'Owner').map((row) => row.userId)).toEqual([winnerId]);
+    expect((await send(api, winner, 'get', path + '/audit', 200)).items
+      .filter((row) => row.action === 'OWNER_TRANSFERRED')).toHaveLength(1);
+
+    const another = await send(api, owner, 'post', '/spaces', 201, { name: 'Rời và chuyển' });
+    const otherPath = '/spaces/' + another.id;
+    await send(api, owner, 'post', otherPath + '/members', 201, { username: 'bao.tran' });
+    const [transferred, left] = await Promise.all([
+      api.post('/api/v1' + otherPath + '/owner').set('Authorization', 'Bearer ' + owner.accessToken)
+        .send({ newOwnerId: member.user.id }),
+      api.delete('/api/v1' + otherPath + '/members/me').set('Authorization', 'Bearer ' + member.accessToken),
+    ]);
+    expect([[200, 403], [422, 200]]).toContainEqual([transferred.status, left.status]);
+    const finalOwner = transferred.status === 200 ? member : owner;
+    const final = await send(api, finalOwner, 'get', otherPath, 200);
+    expect(final.members.filter((row) => row.role.name === 'Owner').map((row) => row.userId)).toEqual([final.ownerId]);
+    if (left.status === 200) {
+      await send(api, owner, 'post', otherPath + '/owner', 422, { newOwnerId: member.user.id });
+    }
+  }, 30_000);
+
   it('records transactional administration history with actor snapshots, permissions and cursor pagination', async () => {
     const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Audit ban đầu' });

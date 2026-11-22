@@ -208,3 +208,35 @@ it('keeps immutable memory audit snapshots and excludes unauthorized or repeated
   expect(older.nextBefore).toBeNull();
   await send(member, 'get', path + '/audit', 404);
 }, 15000);
+
+it('transfers ownership in memory while keeping one Owner and permitting the former Owner to leave', async () => {
+  const repository = new MemoryRepository();
+  const spaces = new MemorySpaceRepository(repository);
+  const container = createContainer(testConfig(), { repository, spaceRepository: spaces });
+  await seedDemo(repository);
+  const api = request(createApp(container));
+  async function actor(username) {
+    const user = await repository.findUserByUsername(username);
+    return container.authService.issueSession(user, { deviceUid: 'owner-' + username }, { ip: '127.0.0.1' });
+  }
+  const owner = await actor('minh.nguyen');
+  const member = await actor('bao.tran');
+  async function send(who, method, path, status, body) {
+    const req = api[method]('/api/v1' + path).set('Authorization', 'Bearer ' + who.accessToken);
+    return (await (body ? req.send(body) : req).expect(status)).body.data;
+  }
+  const space = await send(owner, 'post', '/spaces', 201, { name: 'Chuyển Owner RAM' });
+  const path = '/spaces/' + space.id;
+  await send(owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+  await send(owner, 'post', path + '/owner', 422, { newOwnerId: owner.user.id });
+  await send(member, 'post', path + '/owner', 403, { newOwnerId: owner.user.id });
+  await send(owner, 'post', path + '/owner', 200, { newOwnerId: member.user.id });
+  const detail = await send(member, 'get', path, 200);
+  expect(detail.ownerId).toBe(member.user.id);
+  expect(detail.members.filter((row) => row.role.name === 'Owner').map((row) => row.userId)).toEqual([member.user.id]);
+  expect(spaces.data.conversationMembers.filter((row) => row.role === 'OWNER').map((row) => row.userId))
+    .toEqual([member.user.id]);
+  await send(owner, 'delete', path + '/members/me', 200);
+  await send(member, 'delete', path + '/members/me', 403);
+  expect((await send(member, 'get', path, 200)).members).toHaveLength(1);
+}, 15000);
