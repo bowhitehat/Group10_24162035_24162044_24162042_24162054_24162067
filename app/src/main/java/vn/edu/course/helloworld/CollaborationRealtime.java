@@ -15,7 +15,7 @@ import io.socket.client.Socket;
 import io.socket.emitter.Emitter;
 import io.socket.thread.EventThread;
 
-/** Subscribes on a socket whose authentication and lifecycle belong to Chat. */
+/** Adds TV4 subscriptions without owning or disconnecting TV2's shared socket. */
 final class CollaborationRealtime {
     private static final String JOIN = "collaboration_join";
     private static final String LEAVE = "collaboration_leave";
@@ -59,13 +59,13 @@ final class CollaborationRealtime {
         changed = args -> main.execute(() -> onChange(payload(args)));
     }
 
-    // Call on the main thread. A zero ID detaches this screen's listeners.
     void watchSpace(long nextSpaceId) {
         if (spaceId == nextSpaceId) return;
         long previous = spaceId;
         resetJoin();
         spaceId = nextSpaceId;
-        if (previous != 0) onConnection(socket.id(), () -> socket.emit(LEAVE, space(previous)));
+        if (previous != 0) onConnection(socket.id(),
+                () -> socket.emit(LEAVE, space(previous)));
         if (previous == 0) {
             socket.on(Socket.EVENT_CONNECT, connected);
             socket.on(Socket.EVENT_DISCONNECT, disconnected);
@@ -102,33 +102,37 @@ final class CollaborationRealtime {
         attempts++;
         long requestedSpace = spaceId;
         long attempt = ++revision;
-        onConnection(id, () -> socket.emit(JOIN, new Object[]{space(requestedSpace)}, new AckWithTimeout(5_000) {
-            @Override public void onSuccess(Object... args) {
-                main.execute(() -> finishJoin(attempt, id, requestedSpace, payload(args), false));
-            }
+        onConnection(id, () -> socket.emit(JOIN,
+                new Object[]{space(requestedSpace)}, new AckWithTimeout(5_000) {
+                    @Override public void onSuccess(Object... args) {
+                        main.execute(() -> finishJoin(attempt, id, requestedSpace,
+                                payload(args), false));
+                    }
 
-            @Override public void onTimeout() {
-                main.execute(() -> finishJoin(attempt, id, requestedSpace, null, true));
-            }
-        }));
+                    @Override public void onTimeout() {
+                        main.execute(() -> finishJoin(attempt, id, requestedSpace,
+                                null, true));
+                    }
+                }));
     }
 
     private void onConnection(String id, Runnable emit) {
         if (id == null) return;
-        // Check on the Socket.IO thread so a disconnected emit cannot buffer and replay on a new connection.
         socketThread.execute(() -> {
             if (socket.connected() && id.equals(socket.id())) emit.run();
         });
     }
 
-    private void finishJoin(long attempt, String id, long requestedSpace, JSONObject reply, boolean timedOut) {
+    private void finishJoin(long attempt, String id, long requestedSpace,
+                            JSONObject reply, boolean timedOut) {
         if (!isCurrent(attempt, id)) return;
         long finishedAttempt = ++revision;
         JSONObject data = reply == null ? null : reply.optJSONObject("data");
         joined = reply != null && reply.optBoolean("success") && data != null
                 && data.optLong("spaceId") == requestedSpace;
         JSONObject error = reply == null ? null : reply.optJSONObject("error");
-        boolean retryable = timedOut || (error != null && RETRYABLE_ERROR.equals(error.optString("code")));
+        boolean retryable = timedOut || (error != null
+                && RETRYABLE_ERROR.equals(error.optString("code")));
         if (!joined && retryable && attempts < MAX_JOIN_ATTEMPTS) {
             cancelRetry = retries.schedule(() -> {
                 if (!isCurrent(finishedAttempt, id)) return;
@@ -136,7 +140,6 @@ final class CollaborationRealtime {
                 emitJoin(id);
             }, INITIAL_RETRY_DELAY_MS * attempts);
         }
-        // Also recheck REST access if an earlier transient failure is followed by a denial.
         if (joined || attempts == 1 || !retryable) refresh.accept(requestedSpace);
     }
 
@@ -145,8 +148,9 @@ final class CollaborationRealtime {
     }
 
     private void onChange(JSONObject change) {
-        if (joined && socket.connected() && connectionId.equals(socket.id())
-                && change != null && change.optLong("spaceId") == spaceId
+        if (joined && socket.connected() && connectionId != null
+                && connectionId.equals(socket.id()) && change != null
+                && change.optLong("spaceId") == spaceId
                 && CHANGES.contains(change.optString("type"))) {
             refresh.accept(spaceId);
         }

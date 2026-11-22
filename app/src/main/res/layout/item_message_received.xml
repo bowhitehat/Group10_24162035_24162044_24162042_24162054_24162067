@@ -1,24 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="start"
     android:orientation="horizontal"
-    android:paddingStart="4dp"
-    android:paddingTop="3dp"
-    android:paddingEnd="64dp"
-    android:paddingBottom="3dp">
+    android:paddingStart="10dp"
+    android:paddingTop="2dp"
+    android:paddingEnd="56dp"
+    android:paddingBottom="2dp">
+
+    <!-- Avatar circle -->
+    <TextView
+        android:id="@+id/msgAvatar"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_circle_soft"
+        android:gravity="center"
+        android:text="?"
+        android:textColor="@color/zolo_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <LinearLayout
+        android:id="@+id/msgBubbleContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_chat_bubble_received"
         android:elevation="1dp"
         android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:maxWidth="260dp">
 
         <TextView
             android:id="@+id/msgSenderName"
@@ -26,7 +43,8 @@
             android:layout_height="wrap_content"
             android:textColor="@color/zolo_primary"
             android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:layout_marginBottom="3dp" />
 
         <ImageView
             android:id="@+id/msgImage"
@@ -36,7 +54,7 @@
             android:maxHeight="220dp"
             android:scaleType="centerCrop"
             android:visibility="gone"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:layout_marginBottom="4dp" />
 
         <LinearLayout
@@ -46,14 +64,15 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:visibility="gone"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:layout_marginBottom="4dp">
             <ImageButton
                 android:id="@+id/msgPlayBtn"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/bg_circle_soft"
+                android:background="@drawable/bg_circle_primary"
                 android:src="@drawable/ic_play"
+                app:tint="@color/white"
                 android:padding="8dp" />
             <TextView
                 android:id="@+id/msgAudioDuration"
@@ -61,7 +80,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:text="Tin nhắn thoại"
-                android:textColor="@color/zolo_text"
+                android:textColor="@color/zolo_text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -69,16 +88,16 @@
             android:id="@+id/msgContent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
             android:textColor="@color/zolo_text"
-            android:textSize="15sp" />
+            android:textSize="15sp"
+            android:lineSpacingExtra="2dp" />
 
         <TextView
             android:id="@+id/msgTime"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="start"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="3dp"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="10sp" />
     </LinearLayout>

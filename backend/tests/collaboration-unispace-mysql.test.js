@@ -132,7 +132,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
   it('keeps legacy mode and rolls back if the TV3 repository still excludes mapped spaces', async () => {
     const space = await send(legacyApi, owner, 'post', '/spaces', 201, { name: 'UniSpace hiện tại' });
     const path = groups + '/' + space.id;
-    expect(await send(legacyApi, owner, 'get', groups + '/capabilities', 200)).toEqual({ unispaceEnabled: false });
+    expect(await send(legacyApi, owner, 'get', groups + '/capabilities', 200)).toEqual({ unispaceEnabled: false, realtimeEnabled: false });
     expect(await send(legacyApi, owner, 'post', path + '/enable', 503)).toMatchObject({ code: 'UNISPACE_INTEGRATION_DISABLED' });
     expect(await send(sharedApi, outsider, 'post', path + '/enable', 404)).toMatchObject({ code: 'GROUP_NOT_FOUND' });
     expect(await send(sharedApi, owner, 'post', path + '/tasks', 409,

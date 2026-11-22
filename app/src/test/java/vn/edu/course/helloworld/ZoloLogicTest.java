@@ -1,6 +1,7 @@
 package vn.edu.course.helloworld;
 
 import org.junit.Test;
+import org.json.JSONObject;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -33,5 +34,12 @@ public class ZoloLogicTest {
     public void normalizesVietnameseSearchWithoutDiacritics() {
         assertEquals("nguyen thi ha linh", SearchNormalizer.normalize("Nguyễn Thị Hà Linh"));
         assertEquals("tran", SearchNormalizer.normalize("Trần"));
+    }
+
+    @Test
+    public void readsUniSpaceIdFromAConversation() throws Exception {
+        ChatApi.ConversationDto conversation = ChatApi.ConversationDto.from(
+                new JSONObject().put("id", 9).put("spaceId", 42));
+        assertEquals(42, conversation.spaceId);
     }
 }

@@ -1,5 +1,7 @@
 package vn.edu.course.helloworld;
 
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.view.View;
@@ -11,6 +13,8 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import org.json.JSONException;
+
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -20,8 +24,14 @@ import vn.edu.course.helloworld.databinding.ActivityUserProfileBinding;
 
 public class UserProfileActivity extends AppCompatActivity {
     public static final String EXTRA_USER_ID = "user_id";
+
+    public static Intent newIntent(Context context, long userId) {
+        return new Intent(context, UserProfileActivity.class)
+                .putExtra(EXTRA_USER_ID, userId);
+    }
     private ActivityUserProfileBinding binding;
     private ZoloApi api;
+    private ChatApi chatApi;
     private long userId;
     private ZoloApi.UserDto loadedProfile;
 
@@ -32,9 +42,10 @@ public class UserProfileActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api = ZoloApi.get(this);
+        String baseUrl = getString(R.string.zolo_api_url);
+        chatApi = new ChatApi(baseUrl, api);
         binding.backButton.setOnClickListener(view -> finish());
-        binding.messageButton.setOnClickListener(view -> Toast.makeText(this,
-                "TV2 sẽ mở cuộc trò chuyện từ hồ sơ này", Toast.LENGTH_SHORT).show());
+        binding.messageButton.setOnClickListener(view -> openDirectChat());
         userId = getIntent().getLongExtra(EXTRA_USER_ID, 0);
         if (userId <= 0) {
             finish();
@@ -43,6 +54,27 @@ public class UserProfileActivity extends AppCompatActivity {
         binding.blockButton.setOnClickListener(view -> showBlockDialog());
         binding.reportButton.setOnClickListener(view -> showReportCategories());
         loadProfile(userId);
+    }
+
+    private void openDirectChat() {
+        binding.messageButton.setEnabled(false);
+        ZoloApi.IO.execute(() -> {
+            try {
+                ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(userId);
+                String convName = loadedProfile != null ? displayName(loadedProfile) : conv.displayName();
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    binding.messageButton.setEnabled(true);
+                    startActivity(ChatActivity.newIntent(this, conv.id, convName, 0, userId));
+                });
+            } catch (IOException | JSONException e) {
+                runOnUiThread(() -> {
+                    if (!isUsable()) return;
+                    binding.messageButton.setEnabled(true);
+                    Toast.makeText(this, "Không thể mở hội thoại: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     private void loadProfile(long userId) {

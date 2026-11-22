@@ -37,6 +37,7 @@ public final class CollaborationViewModel extends ViewModel {
     JSONObject taskSource;
     String taskRequestId;
     boolean signedIn;
+    boolean usingSharedSession;
     boolean unispaceEnabled;
     boolean realtimeEnabled;
     String groupsError;
@@ -61,6 +62,26 @@ public final class CollaborationViewModel extends ViewModel {
         } catch (Exception error) {
             throw new IllegalStateException("Không thể thiết lập kết nối Cộng tác", error);
         }
+    }
+
+    void useSharedSession(CollaborationApi.AuthenticatedTransport sharedTransport) {
+        setAuthenticatedTransport((method, path, body) -> {
+            try {
+                return sharedTransport.send(method, path, body);
+            } catch (ZoloApi.ApiException error) {
+                throw new CollaborationApi.ApiException(error.status, error.code, error.getMessage(), null);
+            }
+        });
+        usingSharedSession = true;
+        if (signedIn) return;
+        challenge = null;
+        signedIn = true;
+        loadGroups();
+    }
+
+    void endSharedSession() {
+        resetSession();
+        redraw();
     }
 
     void login(String account, String password) {
@@ -94,6 +115,10 @@ public final class CollaborationViewModel extends ViewModel {
     }
 
     void logout() {
+        if (usingSharedSession) {
+            message.setValue("Đăng xuất tài khoản Zolo trong mục Tài khoản & bảo mật.");
+            return;
+        }
         run(() -> {
             try {
                 api.logout();

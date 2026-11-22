@@ -21,6 +21,9 @@ try {
   for (const statement of statements) {
     await connection.query(statement);
   }
+  try {
+    await connection.query("ALTER TABLE messages MODIFY COLUMN type ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER') NOT NULL DEFAULT 'TEXT'");
+  } catch {}
   console.info(`Applied ${statements.length} SQL statements from ${schemaPath}`);
 } finally {
   await connection.end();

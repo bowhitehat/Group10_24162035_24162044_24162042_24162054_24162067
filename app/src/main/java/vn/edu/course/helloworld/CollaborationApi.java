@@ -102,11 +102,17 @@ final class CollaborationApi {
 
     static final class ApiException extends IOException {
         final int status;
+        final String code;
         final String validationMessage;
 
         ApiException(int status, String message, String validationMessage) {
+            this(status, "HTTP_" + status, message, validationMessage);
+        }
+
+        ApiException(int status, String code, String message, String validationMessage) {
             super(message);
             this.status = status;
+            this.code = code;
             this.validationMessage = validationMessage;
         }
     }

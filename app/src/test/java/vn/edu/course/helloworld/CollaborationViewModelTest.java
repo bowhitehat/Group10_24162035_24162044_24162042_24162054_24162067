@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class CollaborationViewModelTest {
     private CollaborationViewModel model;
@@ -54,6 +55,27 @@ public class CollaborationViewModelTest {
         assertEquals(List.of("POST /collaboration/groups/42/tasks/from-message", "saved",
                 "GET /collaboration/groups/42"), requests);
         assertEquals("UniSpace", model.group.getString("name"));
+    }
+
+    @Test
+    public void sharedZoloSessionSkipsCollaborationLoginAndLoadsCapabilities() throws Exception {
+        model.signedIn = false;
+        model.group = null;
+        List<String> requests = new ArrayList<>();
+        model.useSharedSession((method, path, payload) -> {
+            requests.add(method + " " + path);
+            if (path.endsWith("/capabilities")) {
+                return new JSONObject().put("unispaceEnabled", true)
+                        .put("realtimeEnabled", true);
+            }
+            return new JSONArray().put(new JSONObject().put("id", 42));
+        });
+        assertTrue(model.signedIn);
+        assertTrue(model.usingSharedSession);
+        assertTrue(model.unispaceEnabled);
+        assertTrue(model.realtimeEnabled);
+        assertEquals(List.of("GET /collaboration/groups/capabilities",
+                "GET /collaboration/groups"), requests);
     }
 
     @Test
@@ -100,6 +122,41 @@ public class CollaborationViewModelTest {
         model.refreshRealtimeGroup(42);
         assertNull(model.group);
         assertEquals("Không tìm thấy nhóm", model.message.getValue());
+    }
+
+    @Test
+    public void sharedRefreshFailureClearsCollaborationState() {
+        model.signedIn = false;
+        model.useSharedSession((method, path, body) -> {
+            throw new ZoloApi.ApiException(401, "INVALID_REFRESH_TOKEN", "Đăng nhập lại Zolo");
+        });
+        assertFalse(model.signedIn);
+        assertTrue(model.usingSharedSession);
+        assertNull(model.group);
+        assertEquals("Đăng nhập lại Zolo", model.message.getValue());
+    }
+
+    @Test
+    public void requestedMessageLoadsThroughSharedSessionOnFirstOpen() throws Exception {
+        model.signedIn = false;
+        model.group = null;
+        model.requestSpace(42);
+        model.requestMessage(42, 9);
+        List<String> paths = new ArrayList<>();
+        model.useSharedSession((method, path, body) -> {
+            paths.add(path);
+            if (path.endsWith("/capabilities")) return new JSONObject().put("unispaceEnabled", true);
+            if (path.equals("/collaboration/groups")) return new JSONArray().put(new JSONObject().put("id", 42));
+            if (path.endsWith("/source-messages/9")) return new JSONObject().put("id", 9).put("content", "Báo cáo");
+            return new JSONObject().put("id", 42).put("canCreateTask", true);
+        });
+        assertEquals(9, model.taskSource.getLong("id"));
+        assertEquals(List.of("/collaboration/groups/capabilities", "/collaboration/groups",
+                "/collaboration/groups/42", "/collaboration/groups/42/source-messages/9"), paths);
+        model.endSharedSession();
+        assertFalse(model.signedIn);
+        assertNull(model.taskSource);
+        assertNull(model.group);
     }
 
     private static final class InlineExecutor extends AbstractExecutorService {

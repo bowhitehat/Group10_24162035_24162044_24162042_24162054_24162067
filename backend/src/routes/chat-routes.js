@@ -27,6 +27,16 @@ export function createChatRouter({ chatService, requireAuth }) {
     }
   });
 
+  router.get('/conversations/:id', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const data = await chatService.getConversation(convId, req.auth.userId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/conversations/:id/messages', async (req, res, next) => {
     try {
       const convId = pathId.parse(req.params.id);
@@ -45,7 +55,7 @@ export function createChatRouter({ chatService, requireAuth }) {
       content: z.string().trim().min(1, 'Nội dung tin nhắn không được để trống').max(4000),
       clientMessageId: z.string().max(64).optional(),
       replyToMessageId: id.optional().nullable(),
-      type: z.enum(['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE']).optional().default('TEXT'),
+      type: z.enum(['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'STICKER']).optional().default('TEXT'),
     })),
     async (req, res, next) => {
       try {
@@ -73,6 +83,36 @@ export function createChatRouter({ chatService, requireAuth }) {
       }
     }
   );
+
+  router.post('/message-blocks/:targetUserId', async (req, res, next) => {
+    try {
+      const targetUserId = pathId.parse(req.params.targetUserId);
+      const data = await chatService.blockMessages(req.auth.userId, targetUserId);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/message-blocks/:targetUserId', async (req, res, next) => {
+    try {
+      const targetUserId = pathId.parse(req.params.targetUserId);
+      const data = await chatService.unblockMessages(req.auth.userId, targetUserId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/message-blocks/status/:targetUserId', async (req, res, next) => {
+    try {
+      const targetUserId = pathId.parse(req.params.targetUserId);
+      const data = await chatService.getMessageBlockStatus(req.auth.userId, targetUserId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   return router;
 }

@@ -130,6 +130,42 @@ final class ChatApi {
         }
     }
 
+    ConversationDto getConversation(long convId) throws IOException, JSONException {
+        JSONObject resp = get("/conversations/" + convId);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    void blockMessages(long targetUserId) throws IOException, JSONException {
+        post("/message-blocks/" + targetUserId, new JSONObject());
+    }
+
+    void unblockMessages(long targetUserId) throws IOException, JSONException {
+        delete("/message-blocks/" + targetUserId);
+    }
+
+    MessageBlockStatus getMessageBlockStatus(long targetUserId) throws IOException, JSONException {
+        JSONObject resp = get("/message-blocks/status/" + targetUserId);
+        return MessageBlockStatus.from(resp.getJSONObject("data"));
+    }
+
+    private JSONObject delete(String path) throws IOException, JSONException {
+        Request request = new Request.Builder()
+                .url(baseUrl + path)
+                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .delete()
+                .build();
+        try (Response response = http.newCall(request).execute()) {
+            String text = response.body() == null ? "{}" : response.body().string();
+            JSONObject json = new JSONObject(text);
+            if (!json.optBoolean("success")) {
+                throw new IOException(json.optJSONObject("error") != null
+                        ? json.getJSONObject("error").optString("message", "Lỗi không xác định")
+                        : "Lỗi " + response.code());
+            }
+            return json;
+        }
+    }
+
     private void patch(String path, JSONObject body) throws IOException, JSONException {
         Request request = new Request.Builder()
                 .url(baseUrl + path)
@@ -149,6 +185,10 @@ final class ChatApi {
         String name;
         String lastMessageAt;
         int unreadCount;
+        long spaceId;
+        boolean isMessageBlocked;
+        boolean isBlockedByMe;
+        boolean isBlockedByOther;
         MessageDto lastMessage;
         List<MemberDto> otherMembers = new ArrayList<>();
 
@@ -159,6 +199,10 @@ final class ChatApi {
             d.name = j.optString("name", null);
             d.lastMessageAt = j.optString("lastMessageAt", null);
             d.unreadCount = j.optInt("unreadCount", 0);
+            d.spaceId = j.optLong("spaceId", 0);
+            d.isMessageBlocked = j.optBoolean("isBlocked", false);
+            d.isBlockedByMe = j.optBoolean("isBlockedByMe", false);
+            d.isBlockedByOther = j.optBoolean("isBlockedByOther", false);
             if (!j.isNull("lastMessage")) d.lastMessage = MessageDto.from(j.getJSONObject("lastMessage"));
             JSONArray members = j.optJSONArray("otherMembers");
             if (members != null) {
@@ -176,6 +220,20 @@ final class ChatApi {
         String avatarUrl() {
             if (!otherMembers.isEmpty()) return otherMembers.get(0).avatarUrl;
             return null;
+        }
+    }
+
+    static final class MessageBlockStatus {
+        boolean isBlocked;
+        boolean isBlockedByMe;
+        boolean isBlockedByOther;
+
+        static MessageBlockStatus from(JSONObject j) {
+            MessageBlockStatus s = new MessageBlockStatus();
+            s.isBlocked = j.optBoolean("isBlocked", false);
+            s.isBlockedByMe = j.optBoolean("isBlockedByMe", false);
+            s.isBlockedByOther = j.optBoolean("isBlockedByOther", false);
+            return s;
         }
     }
 

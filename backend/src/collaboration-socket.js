@@ -2,9 +2,9 @@ import jwt from 'jsonwebtoken';
 import { assert } from './utils/api-error.js';
 
 const room = (spaceId) => `space:${spaceId}`;
-const joinEvent = 'collaboration_join';
-const leaveEvent = 'collaboration_leave';
-const changeEvent = 'collaboration_changed';
+const JOIN = 'collaboration_join';
+const LEAVE = 'collaboration_leave';
+const CHANGED = 'collaboration_changed';
 
 function authenticatedSession(socket, config) {
   let claims;
@@ -44,7 +44,7 @@ export function setupCollaborationSocket(io, { config, collaboration }) {
       requestedSpace = null;
     }
 
-    socket.on(joinEvent, async (payload, callback) => {
+    socket.on(JOIN, async (payload, callback) => {
       if (typeof callback !== 'function') return;
       const spaceId = payload?.spaceId;
       if (!Number.isSafeInteger(spaceId) || spaceId <= 0) {
@@ -56,17 +56,20 @@ export function setupCollaborationSocket(io, { config, collaboration }) {
       const requestRevision = revision;
       try {
         await withAccess(socket, spaceId, async () => {
-          assert(socket.connected && revision === requestRevision, 409, 'SUBSCRIPTION_CHANGED',
-            'Đăng ký nhận cập nhật đã thay đổi');
+          assert(socket.connected && revision === requestRevision, 409,
+            'SUBSCRIPTION_CHANGED', 'Đăng ký nhận cập nhật đã thay đổi');
           await socket.join(room(spaceId));
         });
         callback({ success: true, data: { spaceId } });
       } catch (error) {
         if (revision === requestRevision) leave();
-        callback({ success: false, error: { code: error.status < 500 ? error.code : 'COLLABORATION_UNAVAILABLE' } });
+        callback({
+          success: false,
+          error: { code: error.status < 500 ? error.code : 'COLLABORATION_UNAVAILABLE' },
+        });
       }
     });
-    socket.on(leaveEvent, (payload) => {
+    socket.on(LEAVE, (payload) => {
       if (payload?.spaceId === requestedSpace) leave();
     });
   });
@@ -79,10 +82,9 @@ export function setupCollaborationSocket(io, { config, collaboration }) {
       if (!socket) return;
       try {
         await withAccess(socket, change.spaceId, () => {
-          if (socket.connected && socket.rooms.has(name)) socket.emit(changeEvent, change);
+          if (socket.connected && socket.rooms.has(name)) socket.emit(CHANGED, change);
         });
       } catch {
-        // Fail closed on membership or session changes before delivering an event.
         socket.leave(name);
       }
     }));

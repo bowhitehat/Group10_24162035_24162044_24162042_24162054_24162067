@@ -64,6 +64,7 @@ export class ChatService {
     const [rows] = await this.pool.query(`
       SELECT
         c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
+        ch.space_id,
         m.last_read_at,
         (
           SELECT COUNT(*)
@@ -76,6 +77,7 @@ export class ChatService {
       FROM conversations c
       JOIN conversation_members m
         ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
+      LEFT JOIN channels ch ON ch.conversation_id = c.id
       WHERE c.deleted_at IS NULL
       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
       LIMIT 100
@@ -106,6 +108,7 @@ export class ChatService {
         lastMessageAt: row.last_message_at,
         createdAt: row.created_at,
         unreadCount: Number(row.unread_count || 0),
+        spaceId: row.space_id == null ? null : Number(row.space_id),
         lastReadAt: row.last_read_at,
         lastMessage,
         otherMembers,
@@ -149,10 +152,121 @@ export class ChatService {
     return rows.reverse().map((r) => this._formatMessage(r));
   }
 
+  async _ensureMessageBlocksTable() {
+    if (this._tableChecked) return;
+    try {
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS message_blocks (
+          blocker_id BIGINT UNSIGNED NOT NULL,
+          blocked_id BIGINT UNSIGNED NOT NULL,
+          created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (blocker_id, blocked_id),
+          KEY idx_message_blocks_blocked (blocked_id)
+        ) ENGINE=InnoDB;
+      `);
+    } catch {
+      // Table may already exist
+    }
+    try {
+      await this.pool.query(`
+        ALTER TABLE messages MODIFY COLUMN type ENUM('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE', 'SYSTEM', 'CALL', 'STICKER') NOT NULL DEFAULT 'TEXT'
+      `);
+    } catch {
+      // Column may already be updated or using memory engine
+    }
+    this._tableChecked = true;
+  }
+
+  async blockMessages(blockerId, blockedId) {
+    if (Number(blockerId) === Number(blockedId)) {
+      throw new ApiError(400, 'CANNOT_BLOCK_SELF', 'Không thể chặn tin nhắn chính mình');
+    }
+    await this._ensureMessageBlocksTable();
+    await this.pool.query(
+      `INSERT IGNORE INTO message_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, NOW(3))`,
+      [blockerId, blockedId]
+    );
+    return { success: true, blocked: true };
+  }
+
+  async unblockMessages(blockerId, blockedId) {
+    await this._ensureMessageBlocksTable();
+    await this.pool.query(
+      `DELETE FROM message_blocks WHERE blocker_id = ? AND blocked_id = ?`,
+      [blockerId, blockedId]
+    );
+    return { success: true, unblocked: true };
+  }
+
+  async getMessageBlockStatus(userId, targetUserId) {
+    await this._ensureMessageBlocksTable();
+    const [rows] = await this.pool.query(
+      `SELECT blocker_id, blocked_id FROM message_blocks
+       WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`,
+      [userId, targetUserId, targetUserId, userId]
+    );
+    let isBlockedByMe = false;
+    let isBlockedByOther = false;
+    for (const r of rows) {
+      if (Number(r.blocker_id) === Number(userId)) isBlockedByMe = true;
+      if (Number(r.blocker_id) === Number(targetUserId)) isBlockedByOther = true;
+    }
+    return {
+      isBlocked: isBlockedByMe || isBlockedByOther,
+      isBlockedByMe,
+      isBlockedByOther,
+    };
+  }
+
+  async getConversation(convId, userId) {
+    await this._assertMember(convId, userId);
+    const [rows] = await this.pool.query(
+      `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
+              ch.space_id
+       FROM conversations c
+       LEFT JOIN channels ch ON ch.conversation_id = c.id
+       WHERE c.id = ? AND c.deleted_at IS NULL`,
+      [convId]
+    );
+    if (rows.length === 0) {
+      throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Không tìm thấy cuộc trò chuyện');
+    }
+    const conv = rows[0];
+    const otherMembers = await this._getOtherMembers(convId, userId);
+    let blockStatus = { isBlocked: false, isBlockedByMe: false, isBlockedByOther: false };
+    if (otherMembers.length > 0) {
+      blockStatus = await this.getMessageBlockStatus(userId, otherMembers[0].id);
+    }
+    return {
+      id: conv.id,
+      type: conv.type,
+      title: conv.title,
+      avatarUrl: conv.avatar_url,
+      directKey: conv.direct_key,
+      lastMessageAt: conv.last_message_at,
+      createdAt: conv.created_at,
+      spaceId: conv.space_id || 0,
+      otherMembers,
+      ...blockStatus,
+    };
+  }
+
   async sendMessage(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
     await this._assertMember(convId, userId);
     if (!content || !content.trim()) {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
+    }
+
+    const otherMembers = await this._getOtherMembers(convId, userId);
+    if (otherMembers.length > 0) {
+      const targetUserId = otherMembers[0].id;
+      const blockStatus = await this.getMessageBlockStatus(userId, targetUserId);
+      if (blockStatus.isBlockedByMe) {
+        throw new ApiError(403, 'YOU_BLOCKED_MESSAGES', 'Bạn đã chặn tin nhắn của người này');
+      }
+      if (blockStatus.isBlockedByOther) {
+        throw new ApiError(403, 'MESSAGE_BLOCKED', 'Bạn không thể gửi tin nhắn cho người dùng này do đã bị chặn');
+      }
     }
 
     let insertId;
@@ -224,13 +338,30 @@ export class ChatService {
   }
 
   async _getOtherMembers(convId, myUserId) {
-    const [rows] = await this.pool.query(`
-      SELECT u.id, u.display_name, u.avatar_url, u.username
-      FROM conversation_members cm
-      JOIN users u ON u.id = cm.user_id
-      WHERE cm.conversation_id = ? AND cm.left_at IS NULL AND cm.user_id != ?
-      LIMIT 10
-    `, [convId, myUserId]);
+    let rows;
+    try {
+      const [r] = await this.pool.query(`
+        SELECT u.id,
+               COALESCE(NULLIF(fp.alias_name, ''), u.display_name) AS display_name,
+               u.avatar_url,
+               u.username
+        FROM conversation_members cm
+        JOIN users u ON u.id = cm.user_id
+        LEFT JOIN friend_preferences fp ON fp.owner_id = ? AND fp.friend_id = u.id
+        WHERE cm.conversation_id = ? AND cm.left_at IS NULL AND cm.user_id != ?
+        LIMIT 10
+      `, [myUserId, convId, myUserId]);
+      rows = r;
+    } catch {
+      const [r] = await this.pool.query(`
+        SELECT u.id, u.display_name, u.avatar_url, u.username
+        FROM conversation_members cm
+        JOIN users u ON u.id = cm.user_id
+        WHERE cm.conversation_id = ? AND cm.left_at IS NULL AND cm.user_id != ?
+        LIMIT 10
+      `, [convId, myUserId]);
+      rows = r;
+    }
     return rows.map((r) => ({
       id: r.id,
       displayName: r.display_name,
