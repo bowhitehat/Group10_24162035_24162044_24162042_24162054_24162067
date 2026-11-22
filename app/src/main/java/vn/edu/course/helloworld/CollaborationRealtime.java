@@ -34,6 +34,7 @@ final class CollaborationRealtime {
     private final LongConsumer refresh;
     private final Emitter.Listener connected;
     private final Emitter.Listener disconnected;
+    private final Emitter.Listener connectionFailed;
     private final Emitter.Listener changed;
     private long spaceId;
     private long revision;
@@ -41,6 +42,7 @@ final class CollaborationRealtime {
     private int attempts;
     private Runnable cancelRetry;
     private boolean joined;
+    private boolean connectionFailureReported;
 
     CollaborationRealtime(Socket socket, Handler main, LongConsumer refresh) {
         this(socket, main::post, EventThread::exec, (task, delayMs) -> {
@@ -64,6 +66,12 @@ final class CollaborationRealtime {
         this.refresh = refresh;
         connected = args -> main.execute(this::joinIfConnected);
         disconnected = args -> main.execute(this::resetJoin);
+        connectionFailed = args -> main.execute(() -> {
+            if (spaceId > 0 && !connectionFailureReported) {
+                connectionFailureReported = true;
+                refresh.accept(spaceId);
+            }
+        });
         changed = args -> main.execute(() -> onChange(payload(args)));
     }
 
@@ -77,10 +85,12 @@ final class CollaborationRealtime {
         if (previous == 0) {
             socket.on(Socket.EVENT_CONNECT, connected);
             socket.on(Socket.EVENT_DISCONNECT, disconnected);
+            socket.on(Socket.EVENT_CONNECT_ERROR, connectionFailed);
             socket.on(CHANGED, changed);
         } else if (nextSpaceId == 0) {
             socket.off(Socket.EVENT_CONNECT, connected);
             socket.off(Socket.EVENT_DISCONNECT, disconnected);
+            socket.off(Socket.EVENT_CONNECT_ERROR, connectionFailed);
             socket.off(CHANGED, changed);
         }
         joinIfConnected();
@@ -95,6 +105,7 @@ final class CollaborationRealtime {
         connectionId = null;
         attempts = 0;
         joined = false;
+        connectionFailureReported = false;
     }
 
     private void joinIfConnected() {

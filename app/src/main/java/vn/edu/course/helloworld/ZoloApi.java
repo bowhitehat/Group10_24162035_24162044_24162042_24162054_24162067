@@ -47,6 +47,7 @@ final class ZoloApi {
     private final SecureSessionStore sessionStore;
     private final String deviceUid;
     private volatile SecureSessionStore.Credentials credentials;
+    private long sessionEpoch;
 
     static ZoloApi get(Context context) {
         if (instance == null) {
@@ -102,9 +103,14 @@ final class ZoloApi {
             throw new CollaborationApi.ApiException(401,
                     "Phiên Zolo đã hết hạn. Hãy đăng nhập lại.", null);
         }
-        SecureSessionStore.Credentials sent = credentials;
+        SecureSessionStore.Credentials sent;
+        long epoch;
+        synchronized (this) {
+            sent = credentials;
+            epoch = sessionEpoch;
+        }
         SharedResponse response = executeShared(method, path, body);
-        if (response.status == 401 && refreshSession(sent)) {
+        if (response.status == 401 && refreshSession(sent, epoch)) {
             sent = credentials;
             response = executeShared(method, path, body);
         }
@@ -372,6 +378,7 @@ final class ZoloApi {
     }
 
     synchronized void clearSession() {
+        sessionEpoch++;
         credentials = null;
         sessionStore.clear();
         SharedSocketManager.reset();
@@ -386,7 +393,8 @@ final class ZoloApi {
         if (credentials == sent) clearSession();
     }
 
-    private synchronized boolean refreshSession(SecureSessionStore.Credentials sent) throws IOException {
+    private synchronized boolean refreshSession(SecureSessionStore.Credentials sent, long epoch) throws IOException {
+        if (epoch != sessionEpoch) return false;
         SecureSessionStore.Credentials current = credentials;
         if (current == null) return false;
         if (current != sent) return true;
@@ -402,9 +410,14 @@ final class ZoloApi {
     }
 
     private <T> T executeAuthenticated(Supplier<Call<Envelope<T>>> factory) throws IOException {
-        SecureSessionStore.Credentials sent = credentials;
+        SecureSessionStore.Credentials sent;
+        long epoch;
+        synchronized (this) {
+            sent = credentials;
+            epoch = sessionEpoch;
+        }
         Response<Envelope<T>> response = factory.get().execute();
-        if (response.code() == 401 && refreshSession(sent)) {
+        if (response.code() == 401 && refreshSession(sent, epoch)) {
             sent = credentials;
             response = factory.get().execute();
         }
@@ -457,7 +470,10 @@ final class ZoloApi {
             throw new IllegalStateException("Backend không trả về phiên đăng nhập");
         }
         sessionStore.save(accessToken, refreshToken);
-        if (!refreshed) SharedSocketManager.reset();
+        if (!refreshed) {
+            sessionEpoch++;
+            SharedSocketManager.reset();
+        }
         credentials = new SecureSessionStore.Credentials(accessToken, refreshToken);
         if (refreshed) SharedSocketManager.sessionRefreshed(accessToken);
     }

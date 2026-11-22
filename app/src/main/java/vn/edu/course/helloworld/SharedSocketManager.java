@@ -95,6 +95,7 @@ final class SharedSocketManager {
             requestedToken = token;
             auth.put("token", token);
             IO.Options options = IO.Options.builder()
+                    .setForceNew(true)
                     .setAuth(auth)
                     .setReconnection(true)
                     .build();
@@ -198,7 +199,7 @@ final class SharedSocketManager {
     void sendMessage(long conversationId, String content, String clientMessageId,
                      Long replyTo, String type, Long attachmentId) {
         Socket current = socket;
-        if (current == null || !current.connected()) return;
+        if (!isConnected()) return;
         try {
             JSONObject payload = new JSONObject()
                     .put("conversationId", conversationId)
@@ -215,7 +216,7 @@ final class SharedSocketManager {
 
     void sendTyping(long conversationId, boolean isTyping) {
         Socket current = socket;
-        if (current == null || !current.connected()) return;
+        if (!isConnected()) return;
         try {
             current.emit("typing", new JSONObject().put("conversationId", conversationId)
                     .put("isTyping", isTyping));
@@ -230,7 +231,7 @@ final class SharedSocketManager {
 
     void markRead(long conversationId, long lastReadMessageId) {
         Socket current = socket;
-        if (current == null || !current.connected()) return;
+        if (!isConnected()) return;
         try {
             current.emit("mark_read", new JSONObject().put("conversationId", conversationId)
                     .put("lastReadMessageId", lastReadMessageId));
