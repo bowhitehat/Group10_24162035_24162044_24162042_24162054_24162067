@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
+import java.util.function.BooleanSupplier;
 
 import io.socket.client.AckWithTimeout;
 import io.socket.client.Socket;
@@ -29,6 +30,7 @@ final class CollaborationRealtime {
     private final Executor main;
     private final Executor socketThread;
     private final RetryScheduler retries;
+    private BooleanSupplier authenticated;
     private final LongConsumer refresh;
     private final Emitter.Listener connected;
     private final Emitter.Listener disconnected;
@@ -47,9 +49,15 @@ final class CollaborationRealtime {
         }, refresh);
     }
 
+    CollaborationRealtime(Socket socket, Handler main, BooleanSupplier authenticated, LongConsumer refresh) {
+        this(socket, main, refresh);
+        this.authenticated = authenticated;
+    }
+
     CollaborationRealtime(Socket socket, Executor main, Executor socketThread,
                           RetryScheduler retries, LongConsumer refresh) {
         this.socket = socket;
+        this.authenticated = socket::connected;
         this.main = main;
         this.socketThread = socketThread;
         this.retries = retries;
@@ -90,7 +98,7 @@ final class CollaborationRealtime {
     }
 
     private void joinIfConnected() {
-        if (spaceId == 0 || !socket.connected()) return;
+        if (spaceId == 0 || !authenticated.getAsBoolean()) return;
         String id = socket.id();
         if (id == null || id.equals(connectionId)) return;
         resetJoin();
@@ -119,7 +127,7 @@ final class CollaborationRealtime {
     private void onConnection(String id, Runnable emit) {
         if (id == null) return;
         socketThread.execute(() -> {
-            if (socket.connected() && id.equals(socket.id())) emit.run();
+            if (authenticated.getAsBoolean() && id.equals(socket.id())) emit.run();
         });
     }
 
@@ -144,11 +152,11 @@ final class CollaborationRealtime {
     }
 
     private boolean isCurrent(long expectedRevision, String id) {
-        return revision == expectedRevision && socket.connected() && id.equals(socket.id());
+        return revision == expectedRevision && authenticated.getAsBoolean() && id.equals(socket.id());
     }
 
     private void onChange(JSONObject change) {
-        if (joined && socket.connected() && connectionId != null
+        if (joined && authenticated.getAsBoolean() && connectionId != null
                 && connectionId.equals(socket.id()) && change != null
                 && change.optLong("spaceId") == spaceId
                 && CHANGES.contains(change.optString("type"))) {

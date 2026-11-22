@@ -7,10 +7,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.URI;
-import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.socket.client.IO;
 import io.socket.client.Socket;
+import io.socket.thread.EventThread;
 
 /** One authenticated Socket.IO connection shared by Chat, Collaboration and calls. */
 final class SharedSocketManager {
@@ -19,7 +22,10 @@ final class SharedSocketManager {
 
     private final String serverUrl;
     private final ZoloApi api;
-    private Socket socket;
+    private volatile Socket socket;
+    private final Map<String, String> auth = new ConcurrentHashMap<>();
+    private volatile String requestedToken;
+    private volatile boolean reauthenticating;
     private MessageListener messageListener;
     private TypingListener typingListener;
     private ReadListener readListener;
@@ -51,6 +57,25 @@ final class SharedSocketManager {
         }
     }
 
+    static void sessionRefreshed(String token) {
+        SharedSocketManager current = instance;
+        if (current != null) current.updateToken(token);
+    }
+
+    private synchronized void updateToken(String token) {
+        if (Objects.equals(requestedToken, token)) return;
+        requestedToken = token;
+        Socket current = socket;
+        if (current == null) return;
+        reauthenticating = true;
+        EventThread.exec(() -> {
+            if (socket != current || !Objects.equals(requestedToken, token) || !api.hasSession()) return;
+            current.disconnect();
+            auth.put("token", token);
+            current.connect();
+        });
+    }
+
     private SharedSocketManager(Context context) {
         api = ZoloApi.get(context);
         serverUrl = context.getString(R.string.zolo_api_url)
@@ -58,15 +83,18 @@ final class SharedSocketManager {
     }
 
     synchronized Socket connect() {
-        if (socket != null) {
-            if (!socket.connected()) socket.connect();
-            return socket;
-        }
         String token = api.getAccessToken();
         if (token == null || token.isEmpty()) return null;
+        if (socket != null) {
+            updateToken(token);
+            if (!reauthenticating && !socket.connected()) socket.connect();
+            return socket;
+        }
         try {
+            requestedToken = token;
+            auth.put("token", token);
             IO.Options options = IO.Options.builder()
-                    .setAuth(Collections.singletonMap("token", token))
+                    .setAuth(auth)
                     .setReconnection(true)
                     .build();
             socket = IO.socket(URI.create(serverUrl), options);
@@ -86,6 +114,9 @@ final class SharedSocketManager {
 
     private void bindEvents(Socket target) {
         target.on(Socket.EVENT_CONNECT, args -> {
+            if (socket != target) return;
+            reauthenticating = !Objects.equals(auth.get("token"), api.getAccessToken());
+            if (reauthenticating) return;
             Log.d(TAG, "Connected");
             Long conversation = currentConversationId;
             if (conversation != null) emitConversation("join_conversation", conversation);
@@ -155,7 +186,7 @@ final class SharedSocketManager {
 
     private void emitConversation(String event, long conversationId) {
         Socket current = socket;
-        if (current == null || !current.connected()) return;
+        if (!isConnected()) return;
         try {
             current.emit(event, new JSONObject().put("conversationId", conversationId));
         } catch (JSONException error) {
@@ -204,7 +235,9 @@ final class SharedSocketManager {
     }
 
     boolean isConnected() {
-        return socket != null && socket.connected();
+        Socket current = socket;
+        return current != null && current.connected() && !reauthenticating
+                && Objects.equals(auth.get("token"), api.getAccessToken());
     }
 
     private synchronized void disconnectAll() {
@@ -212,9 +245,16 @@ final class SharedSocketManager {
         if (owner != null) clearChatListeners(owner);
         currentConversationId = null;
         if (socket != null) {
-            socket.disconnect();
-            socket.off();
+            Socket previous = socket;
             socket = null;
+            requestedToken = null;
+            reauthenticating = false;
+            EventThread.exec(() -> {
+                previous.io().reconnection(false);
+                previous.disconnect();
+                previous.off();
+                auth.clear();
+            });
         }
     }
 }

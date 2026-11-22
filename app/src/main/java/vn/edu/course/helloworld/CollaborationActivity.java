@@ -175,7 +175,8 @@ public class CollaborationActivity extends AppCompatActivity {
         if (!realtimeStarted || realtimeSocket == null) return;
         if (realtime == null) {
             realtime = new CollaborationRealtime(
-                    realtimeSocket, realtimeMain, this::scheduleRealtimeReload);
+                    realtimeSocket, realtimeMain, () -> SharedSocketManager.get(this).isConnected(),
+                    this::scheduleRealtimeReload);
         }
         long spaceId = ZoloApi.get(this).hasSession() && model.signedIn && model.realtimeEnabled && model.group != null
                 ? model.group.optLong("id") : 0;
