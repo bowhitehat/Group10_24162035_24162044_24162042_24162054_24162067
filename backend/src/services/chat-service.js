@@ -256,7 +256,7 @@ export class ChatService {
     const conv = rows[0];
     const otherMembers = await this._getOtherMembers(convId, userId);
     let blockStatus = { isBlocked: false, isBlockedByMe: false, isBlockedByOther: false };
-    if (otherMembers.length > 0) {
+    if (conv.type === 'DIRECT' && otherMembers.length > 0) {
       blockStatus = await this.getMessageBlockStatus(userId, otherMembers[0].id);
     }
     return {
@@ -279,7 +279,8 @@ export class ChatService {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
     }
 
-    const otherMembers = await this._getOtherMembers(convId, userId);
+    const [[conversation]] = await this.pool.query('SELECT type FROM conversations WHERE id = ?', [convId]);
+    const otherMembers = conversation.type === 'DIRECT' ? await this._getOtherMembers(convId, userId) : [];
     if (otherMembers.length > 0) {
       const targetUserId = otherMembers[0].id;
       const blockStatus = await this.getMessageBlockStatus(userId, targetUserId);

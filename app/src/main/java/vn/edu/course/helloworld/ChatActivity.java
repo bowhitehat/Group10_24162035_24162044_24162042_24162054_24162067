@@ -90,6 +90,7 @@ public class ChatActivity extends AppCompatActivity {
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
     private boolean isBlockedByOther = false;
+    private boolean isDirectConversation;
 
     private View chatRoot;
     private RecyclerView recyclerView;
@@ -427,6 +428,8 @@ public class ChatActivity extends AppCompatActivity {
         TextView blockMsgText = view.findViewById(R.id.chatBlockMessagesText);
         ImageView blockMsgIcon = view.findViewById(R.id.chatBlockMessagesIcon);
         View blockUserAction = view.findViewById(R.id.chatActionBlockUser);
+        blockMsgAction.setVisibility(isDirectConversation ? View.VISIBLE : View.GONE);
+        blockUserAction.setVisibility(isDirectConversation ? View.VISIBLE : View.GONE);
 
         if (isBlockedByMe) {
             blockMsgText.setText("Bỏ chặn tin nhắn");
@@ -650,7 +653,8 @@ public class ChatActivity extends AppCompatActivity {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
-                    if (targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
+                    isDirectConversation = "DIRECT".equals(conv.type);
+                    if (isDirectConversation && targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
                         targetUserId = conv.otherMembers.get(0).id;
                     }
                     if (conv.name != null && !conv.name.isEmpty()) {
@@ -669,8 +673,8 @@ public class ChatActivity extends AppCompatActivity {
                         convName = defaultConvName;
                     }
                     runOnUiThread(() -> updateChatTitleAndAvatar(convName));
-                    isBlockedByMe = conv.isBlockedByMe;
-                    isBlockedByOther = conv.isBlockedByOther;
+                    isBlockedByMe = isDirectConversation && conv.isBlockedByMe;
+                    isBlockedByOther = isDirectConversation && conv.isBlockedByOther;
                     updateBlockUi();
                 }
             } catch (Exception ignored) {}
@@ -723,6 +727,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void blockMessages() {
+        if (!isDirectConversation || targetUserId <= 0) return;
         ZoloApi.IO.execute(() -> {
             try {
                 chatApi.blockMessages(targetUserId);
@@ -736,6 +741,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void unblockMessages() {
+        if (!isDirectConversation || targetUserId <= 0) return;
         ZoloApi.IO.execute(() -> {
             try {
                 chatApi.unblockMessages(targetUserId);
