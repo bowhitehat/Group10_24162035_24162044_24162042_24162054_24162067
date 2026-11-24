@@ -128,19 +128,40 @@
         android:layout_height="1dp"
         android:background="@color/zolo_outline" />
 
-    <!-- Chat messages list -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/chatRecycler"
+    <!-- Conversation wallpaper and messages -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingStart="8dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="10dp"
-        android:scrollbarStyle="outsideOverlay"
-        android:scrollbars="vertical" />
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/chatWallpaper"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Ảnh nền cuộc trò chuyện"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/chatWallpaperScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#55F6F7FB"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/chatRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clipToPadding="false"
+            android:paddingStart="8dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="10dp"
+            android:scrollbarStyle="outsideOverlay"
+            android:scrollbars="vertical" />
+    </FrameLayout>
 
     <!-- Blocked message banner -->
     <LinearLayout

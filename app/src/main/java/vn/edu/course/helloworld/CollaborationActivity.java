@@ -5,11 +5,15 @@ import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -21,9 +25,11 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.json.JSONArray;
@@ -243,75 +249,78 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void renderGroups(LinearLayout content) {
-        heading(content, model.unispaceEnabled ? "UniSpace của bạn" : "Nhóm của bạn");
+        String title = model.unispaceEnabled ? "UniSpace của bạn" : "Nhóm của bạn";
+        sectionHeader(content, title, model.unispaceEnabled ? null : "Tạo nhóm",
+                R.drawable.ic_add_person, model.unispaceEnabled ? null : () -> groupName(null));
+        subtitle(content, model.unispaceEnabled
+                ? "Chọn không gian để mở bình chọn và công việc chung."
+                : "Chọn nhóm để quản lý thành viên và cộng tác cùng nhau.");
         if (model.groupsError != null) {
-            label(content, model.groupsError, 16);
-            button(content, "Thử lại", model::loadGroups);
+            LinearLayout errorCard = card(content);
+            label(errorCard, model.groupsError, 15);
+            button(errorCard, "Thử lại", model::loadGroups);
         } else {
-            if (!model.unispaceEnabled) button(content, "Tạo nhóm", () -> groupName(null));
             if (model.groups.length() == 0 && !Boolean.TRUE.equals(model.busy.getValue())) {
-                label(content, "Chưa có nhóm nào.", 16);
+                emptyState(content, "Chưa có nhóm nào", "Tạo hoặc tham gia một nhóm để bắt đầu cộng tác.");
             }
         }
         for (int i = 0; i < model.groups.length(); i++) {
             JSONObject group = model.groups.optJSONObject(i);
-            String name = group.optString("name");
-            long id = group.optLong("id");
-            if (group.optBoolean("enabled", true)) {
-                button(content, name, () -> model.openGroup(id));
-            } else if (group.optBoolean("canEnable")) {
-                button(content, "Bật Cộng tác · " + name, () -> model.enableGroup(id));
-            } else {
-                label(content, name + " · Chưa bật Cộng tác", 16);
-            }
+            renderGroupChoice(content, group);
         }
         if (!model.usingSharedSession) {
             button(content, "Đăng xuất Cộng tác", model::logout);
         } else {
-            label(content, "Đang dùng chung phiên đăng nhập Zolo", 14);
+            statusPill(content, "Đang dùng chung phiên đăng nhập Zolo");
         }
     }
 
     private void renderGroup(LinearLayout content, JSONObject group) {
         JSONArray members = group.optJSONArray("members");
+        if (members == null) members = new JSONArray();
         long userId = group.optLong("userId");
         String myRole = group.optString("role");
         boolean legacyManagement = group.optBoolean("legacyManagement", true);
-        heading(content, "Thành viên");
-        if (legacyManagement && group.optBoolean("canManage")) {
-            button(content, "Đổi tên nhóm", () -> groupName(group));
-            button(content, "Thêm bạn vào nhóm", model::pickFriend);
-        }
+        boolean canManage = legacyManagement && group.optBoolean("canManage");
+
+        renderGroupHero(content, group, members.length(), myRole, canManage);
+        sectionHeader(content, "Thành viên", canManage ? "Thêm thành viên" : null,
+                R.drawable.ic_add_person, canManage ? model::pickFriend : null);
+        LinearLayout memberCard = card(content);
         for (int i = 0; i < members.length(); i++) {
             JSONObject member = members.optJSONObject(i);
             String name = member.optString("displayName");
             String role = member.optString("role");
             long id = member.optLong("id");
-            label(content, name + " · " + roleLabel(role) + (id == userId ? " · Bạn" : ""), 16);
-            if (legacyManagement && id != userId && !"OWNER".equals(role)
-                    && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)))) {
-                button(content, "Xóa " + name, () -> confirm("Xóa " + name + " khỏi nhóm?",
-                        () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
-            }
+            boolean canRemove = legacyManagement && id != userId && !"OWNER".equals(role)
+                    && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)));
+            renderMemberRow(memberCard, name, roleLabel(role), id == userId, canRemove,
+                    () -> confirm("Xóa " + name + " khỏi nhóm?",
+                            () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
+            if (i < members.length() - 1) divider(memberCard);
         }
         if (legacyManagement && userId != group.optLong("ownerId")) {
-            button(content, "Rời nhóm", () -> confirm("Rời nhóm này?",
+            destructiveButton(content, "Rời nhóm", () -> confirm("Rời nhóm này?",
                     () -> model.mutateGroup("DELETE", "/members/" + userId, null, true)));
         }
 
-        heading(content, "Bình chọn");
         boolean channelAvailable = group.optBoolean("channelAvailable", true);
-        if (group.optBoolean("canCreatePoll", true)) button(content, "Tạo bình chọn", this::newPoll);
-        if (!channelAvailable) label(content, "Kênh bình chọn đã lưu trữ hoặc không khả dụng.", 16);
         JSONArray polls = group.optJSONArray("polls");
-        if (polls.length() == 0) label(content, "Chưa có bình chọn.", 16);
-        for (int i = 0; i < polls.length(); i++) renderPoll(content, polls.optJSONObject(i));
+        if (polls == null) polls = new JSONArray();
+        sectionHeader(content, "Bình chọn", group.optBoolean("canCreatePoll", true) ? "Tạo bình chọn" : null,
+                R.drawable.ic_poll, group.optBoolean("canCreatePoll", true) ? this::newPoll : null);
+        LinearLayout pollCard = card(content);
+        if (!channelAvailable) label(pollCard, "Kênh bình chọn đã lưu trữ hoặc không khả dụng.", 15);
+        if (polls.length() == 0) compactEmptyState(pollCard, "Chưa có bình chọn", "Tạo câu hỏi để cả nhóm cùng quyết định.");
+        for (int i = 0; i < polls.length(); i++) renderPoll(pollCard, polls.optJSONObject(i));
 
-        heading(content, "Công việc");
-        if (group.optBoolean("canCreateTask", true)) button(content, "Tạo công việc", () -> editTask(null));
         JSONArray tasks = group.optJSONArray("tasks");
-        if (tasks.length() == 0) label(content, "Chưa có công việc.", 16);
-        for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
+        if (tasks == null) tasks = new JSONArray();
+        sectionHeader(content, "Công việc", group.optBoolean("canCreateTask", true) ? "Tạo công việc" : null,
+                R.drawable.ic_task, group.optBoolean("canCreateTask", true) ? () -> editTask(null) : null);
+        LinearLayout taskCard = card(content);
+        if (tasks.length() == 0) compactEmptyState(taskCard, "Chưa có công việc", "Giao việc, đặt hạn và theo dõi tiến độ tại đây.");
+        for (int i = 0; i < tasks.length(); i++) renderTask(taskCard, tasks.optJSONObject(i));
         if (model.taskSource != null && sourceTaskDialog == null) editTask(null, model.taskSource);
     }
 
@@ -590,15 +599,282 @@ public class CollaborationActivity extends AppCompatActivity {
         return panel;
     }
 
+    private void renderGroupChoice(LinearLayout parent, JSONObject group) {
+        if (group == null) return;
+        long id = group.optLong("id");
+        String name = group.optString("name", "Nhóm chưa đặt tên");
+        boolean enabled = group.optBoolean("enabled", true);
+        boolean canEnable = group.optBoolean("canEnable");
+        LinearLayout row = card(parent);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView avatar = avatar(name, false);
+        row.addView(avatar);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        infoParams.setMarginStart(dp(14));
+        info.setLayoutParams(infoParams);
+        TextView title = text(name, 16, R.color.zolo_text, true);
+        info.addView(title);
+        String description = enabled ? "Mở không gian cộng tác"
+                : canEnable ? "Chạm để bật Cộng tác" : "Cộng tác chưa được bật";
+        TextView subtitle = text(description, 13, R.color.zolo_text_secondary, false);
+        subtitle.setPadding(0, dp(4), 0, 0);
+        info.addView(subtitle);
+        row.addView(info);
+
+        TextView chevron = text("›", 30, enabled || canEnable ? R.color.zolo_primary : R.color.zolo_disabled, false);
+        chevron.setGravity(Gravity.CENTER);
+        row.addView(chevron, new LinearLayout.LayoutParams(dp(36), dp(48)));
+
+        MaterialCardView wrapper = (MaterialCardView) row.getParent();
+        wrapper.setClickable(enabled || canEnable);
+        wrapper.setFocusable(enabled || canEnable);
+        if (enabled) wrapper.setOnClickListener(view -> model.openGroup(id));
+        else if (canEnable) wrapper.setOnClickListener(view -> model.enableGroup(id));
+    }
+
+    private void renderGroupHero(LinearLayout parent, JSONObject group, int memberCount,
+                                 String role, boolean canManage) {
+        LinearLayout hero = card(parent);
+        hero.setPadding(dp(18), dp(18), dp(18), dp(16));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String name = group.optString("name", "Nhóm");
+        top.addView(avatar(name, true));
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        infoParams.setMarginStart(dp(16));
+        info.setLayoutParams(infoParams);
+        info.addView(text(name, 21, R.color.zolo_text, true));
+        TextView meta = text(memberCount + " thành viên · " + roleLabel(role),
+                13, R.color.zolo_text_secondary, false);
+        meta.setPadding(0, dp(5), 0, 0);
+        info.addView(meta);
+        top.addView(info);
+
+        if (canManage) {
+            MaterialButton rename = compactButton("Đổi tên nhóm", R.drawable.ic_edit, () -> groupName(group));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            params.topMargin = dp(16);
+            hero.addView(rename, params);
+        }
+    }
+
+    private void renderMemberRow(LinearLayout parent, String name, String role, boolean isMe,
+                                 boolean canRemove, Runnable remove) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        parent.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
+
+        row.addView(avatar(name, false));
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        infoParams.setMarginStart(dp(14));
+        info.setLayoutParams(infoParams);
+        info.addView(text(name + (isMe ? " (Bạn)" : ""), 15, R.color.zolo_text, true));
+        TextView roleView = text(role, 13, R.color.zolo_text_secondary, false);
+        roleView.setPadding(0, dp(3), 0, 0);
+        info.addView(roleView);
+        row.addView(info);
+
+        if (canRemove) {
+            MaterialButton removeButton = compactButton("Xóa", R.drawable.ic_delete, remove);
+            removeButton.setTextColor(ContextCompat.getColor(this, R.color.zolo_coral));
+            removeButton.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
+            removeButton.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_surface)));
+            row.addView(removeButton, new LinearLayout.LayoutParams(dp(110), dp(44)));
+        }
+    }
+
+    private void sectionHeader(LinearLayout parent, String title, String actionText,
+                               int icon, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(14);
+        params.bottomMargin = dp(8);
+        parent.addView(row, params);
+
+        TextView titleView = text(title, 20, R.color.zolo_text, true);
+        row.addView(titleView, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        titleView.setGravity(Gravity.CENTER_VERTICAL);
+        if (actionText != null && action != null) {
+            row.addView(compactButton(actionText, icon, action),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        }
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(ContextCompat.getColor(this, R.color.zolo_surface));
+        card.setStrokeColor(ContextCompat.getColor(this, R.color.zolo_outline));
+        card.setStrokeWidth(dp(1));
+        card.setRadius(dp(18));
+        card.setCardElevation(0);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(12);
+        parent.addView(card, cardParams);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(12), dp(16), dp(12));
+        card.addView(content, new MaterialCardView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return content;
+    }
+
+    private TextView avatar(String name, boolean large) {
+        TextView avatar = new TextView(this);
+        int size = dp(large ? 64 : 48);
+        avatar.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        avatar.setBackgroundResource(large ? R.drawable.bg_circle_primary : R.drawable.bg_circle_soft);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setText(initials(name));
+        avatar.setTextColor(ContextCompat.getColor(this, large ? R.color.white : R.color.zolo_primary));
+        avatar.setTextSize(large ? 21 : 16);
+        avatar.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return avatar;
+    }
+
+    private MaterialButton compactButton(String text, int icon, Runnable action) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setTextSize(13);
+        button.setMaxLines(1);
+        button.setAllCaps(false);
+        button.setCornerRadius(dp(14));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
+        button.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.zolo_primary_soft)));
+        if (icon != 0) {
+            button.setIconResource(icon);
+            button.setIconSize(dp(18));
+            button.setIconPadding(dp(7));
+            button.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_primary)));
+        }
+        button.setOnClickListener(view -> {
+            if (!Boolean.TRUE.equals(model.busy.getValue())) action.run();
+        });
+        return button;
+    }
+
+    private void subtitle(LinearLayout parent, String value) {
+        TextView view = text(value, 14, R.color.zolo_text_secondary, false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(14);
+        parent.addView(view, params);
+    }
+
+    private void emptyState(LinearLayout parent, String title, String detail) {
+        LinearLayout content = card(parent);
+        content.setGravity(Gravity.CENTER);
+        content.setPadding(dp(20), dp(26), dp(20), dp(26));
+        compactEmptyState(content, title, detail);
+    }
+
+    private void compactEmptyState(LinearLayout parent, String title, String detail) {
+        TextView titleView = text(title, 15, R.color.zolo_text, true);
+        titleView.setGravity(Gravity.CENTER);
+        parent.addView(titleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView detailView = text(detail, 13, R.color.zolo_text_secondary, false);
+        detailView.setGravity(Gravity.CENTER);
+        detailView.setPadding(0, dp(5), 0, dp(4));
+        parent.addView(detailView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void statusPill(LinearLayout parent, String value) {
+        TextView pill = text(value, 13, R.color.zolo_primary, true);
+        pill.setBackgroundResource(R.drawable.bg_pill_soft);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(14), dp(9), dp(14), dp(9));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.CENTER_HORIZONTAL;
+        params.topMargin = dp(4);
+        params.bottomMargin = dp(18);
+        parent.addView(pill, params);
+    }
+
+    private void destructiveButton(LinearLayout parent, String value, Runnable action) {
+        MaterialButton button = compactButton(value, R.drawable.ic_delete, action);
+        button.setTextColor(ContextCompat.getColor(this, R.color.zolo_coral));
+        button.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
+        button.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_surface)));
+        button.setStrokeWidth(dp(1));
+        button.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        params.bottomMargin = dp(8);
+        parent.addView(button, params);
+    }
+
+    private void divider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(ContextCompat.getColor(this, R.color.zolo_outline));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        params.setMarginStart(dp(62));
+        parent.addView(divider, params);
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(ContextCompat.getColor(this, color));
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private String initials(String name) {
+        if (name == null || name.trim().isEmpty()) return "N";
+        String[] parts = name.trim().split("\\s+");
+        String first = parts[0].substring(0, 1);
+        String last = parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "";
+        return (first + last).toUpperCase(Locale.ROOT);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void heading(LinearLayout parent, String text) {
-        label(parent, text, 22);
+        TextView view = text(text, 21, R.color.zolo_text, true);
+        view.setPadding(0, dp(16), 0, dp(8));
+        parent.addView(view);
     }
 
     private void label(LinearLayout parent, String text, int size) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(size);
-        view.setPadding(0, 12, 0, 8);
+        TextView view = text(text, size, size >= 18 ? R.color.zolo_text : R.color.zolo_text_secondary,
+                size >= 18);
+        view.setPadding(0, dp(8), 0, dp(6));
         parent.addView(view);
     }
 
@@ -614,7 +890,16 @@ public class CollaborationActivity extends AppCompatActivity {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
         button.setAllCaps(false);
-        parent.addView(button);
+        button.setCornerRadius(dp(14));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        params.topMargin = dp(5);
+        params.bottomMargin = dp(5);
+        parent.addView(button, params);
         return button;
     }
 
