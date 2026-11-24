@@ -2,12 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/zolo_background"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/collaborationToolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize" />
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/zolo_surface"
+        android:elevation="3dp" />
 
     <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/collaborationProgress"
@@ -20,6 +23,7 @@
         android:id="@+id/collaborationScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:background="@color/zolo_background"
         android:layout_weight="1"
         android:fillViewport="true">
 

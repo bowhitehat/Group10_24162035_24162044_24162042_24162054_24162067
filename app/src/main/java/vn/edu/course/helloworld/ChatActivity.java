@@ -8,11 +8,13 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.Editable;
@@ -73,6 +75,7 @@ public class ChatActivity extends AppCompatActivity {
     public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
     private static final int REQ_PICK_ATTACHMENT = 201;
     private static final int REQ_RECORD_AUDIO = 202;
+    private static final int REQ_PICK_WALLPAPER = 203;
 
     private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(4);
     private static final LruCache<String, Bitmap> BITMAP_CACHE = new LruCache<String, Bitmap>(
@@ -95,6 +98,8 @@ public class ChatActivity extends AppCompatActivity {
 
     private View chatRoot;
     private RecyclerView recyclerView;
+    private ImageView wallpaperView;
+    private View wallpaperScrim;
     private MessageAdapter adapter;
     private EditText inputField;
     private ImageButton sendButton;
@@ -208,6 +213,8 @@ public class ChatActivity extends AppCompatActivity {
 
         typingIndicator = findViewById(R.id.chatTypingIndicator);
         recyclerView = findViewById(R.id.chatRecycler);
+        wallpaperView = findViewById(R.id.chatWallpaper);
+        wallpaperScrim = findViewById(R.id.chatWallpaperScrim);
         inputField = findViewById(R.id.chatInput);
         sendButton = findViewById(R.id.chatSendButton);
         attachButton = findViewById(R.id.chatAttachButton);
@@ -613,17 +620,28 @@ public class ChatActivity extends AppCompatActivity {
     };
 
     private void showThemePickerDialog() {
-        String[] titles = new String[CHAT_THEMES.length];
+        String[] titles = new String[CHAT_THEMES.length + 2];
         for (int i = 0; i < CHAT_THEMES.length; i++) titles[i] = CHAT_THEMES[i].name;
+        titles[CHAT_THEMES.length] = "Chọn ảnh từ thiết bị";
+        titles[CHAT_THEMES.length + 1] = "Khôi phục nền mặc định";
 
         new AlertDialog.Builder(this)
                 .setTitle("Đổi chủ đề / Hình nền")
                 .setItems(titles, (dialog, which) -> {
+                    if (which == CHAT_THEMES.length) {
+                        pickConversationWallpaper();
+                        return;
+                    }
+                    if (which == CHAT_THEMES.length + 1) {
+                        clearConversationWallpaper();
+                        return;
+                    }
                     ChatTheme selected = CHAT_THEMES[which];
                     getSharedPreferences("zolo_chat_theme", MODE_PRIVATE)
                             .edit()
                             .putInt("chat_bg_" + conversationId, selected.bgColor)
                             .putInt("chat_bubble_" + conversationId, selected.bubbleColor)
+                            .remove("chat_wallpaper_" + conversationId)
                             .apply();
                     applyTheme(selected.bgColor, selected.bubbleColor);
                     Toast.makeText(this, "Đã đổi chủ đề đoạn chat!", Toast.LENGTH_SHORT).show();
@@ -637,9 +655,12 @@ public class ChatActivity extends AppCompatActivity {
         int bgColor = sp.getInt("chat_bg_" + conversationId, 0);
         int bubbleColor = sp.getInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"));
         applyTheme(bgColor, bubbleColor);
+        String wallpaper = sp.getString("chat_wallpaper_" + conversationId, null);
+        if (wallpaper != null && !wallpaper.isEmpty()) loadConversationWallpaper(Uri.parse(wallpaper));
     }
 
     private void applyTheme(int bgColor, int bubbleColor) {
+        hideConversationWallpaper();
         if (chatRoot != null) {
             if (bgColor == 0) {
                 chatRoot.setBackgroundColor(ContextCompat.getColor(this, R.color.zolo_background));
@@ -669,6 +690,97 @@ public class ChatActivity extends AppCompatActivity {
         if (adapter != null) {
             adapter.setThemeColor(bubbleColor);
         }
+    }
+
+    private void pickConversationWallpaper() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQ_PICK_WALLPAPER);
+    }
+
+    private void saveConversationWallpaper(Uri uri) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Some gallery providers keep document access without exposing persistable flags.
+        }
+        getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit()
+                .putString("chat_wallpaper_" + conversationId, uri.toString())
+                .apply();
+        loadConversationWallpaper(uri);
+        Toast.makeText(this, "Đã đặt ảnh nền cho cuộc trò chuyện", Toast.LENGTH_SHORT).show();
+    }
+
+    private void clearConversationWallpaper() {
+        getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit()
+                .remove("chat_wallpaper_" + conversationId)
+                .remove("chat_bg_" + conversationId)
+                .putInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"))
+                .apply();
+        applyTheme(0, Color.parseColor("#4F46E5"));
+        Toast.makeText(this, "Đã khôi phục nền mặc định", Toast.LENGTH_SHORT).show();
+    }
+
+    private void loadConversationWallpaper(Uri uri) {
+        if (wallpaperView == null) return;
+        MEDIA_EXECUTOR.execute(() -> {
+            try {
+                Bitmap bitmap;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
+                    int width = Math.max(getResources().getDisplayMetrics().widthPixels, 720);
+                    int height = Math.max(getResources().getDisplayMetrics().heightPixels, 1280);
+                    bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, source1) -> {
+                        int sourceWidth = info.getSize().getWidth();
+                        int sourceHeight = info.getSize().getHeight();
+                        float scale = Math.min(1f, Math.min((float) width / sourceWidth,
+                                (float) height / sourceHeight));
+                        decoder.setTargetSize(Math.max(1, Math.round(sourceWidth * scale)),
+                                Math.max(1, Math.round(sourceHeight * scale)));
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    });
+                } else {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        BitmapFactory.decodeStream(input, null, bounds);
+                    }
+                    int sample = 1;
+                    while (bounds.outWidth / sample > 1440 || bounds.outHeight / sample > 2560) sample *= 2;
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sample;
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        bitmap = BitmapFactory.decodeStream(input, null, options);
+                    }
+                }
+                if (bitmap == null) throw new IOException("Không đọc được ảnh");
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || wallpaperView == null) return;
+                    wallpaperView.setImageBitmap(bitmap);
+                    wallpaperView.setVisibility(View.VISIBLE);
+                    if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.VISIBLE);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit()
+                            .remove("chat_wallpaper_" + conversationId).apply();
+                    hideConversationWallpaper();
+                    Toast.makeText(this, "Không thể mở ảnh nền đã chọn", Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    private void hideConversationWallpaper() {
+        if (wallpaperView != null) {
+            wallpaperView.setImageDrawable(null);
+            wallpaperView.setVisibility(View.GONE);
+        }
+        if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.GONE);
     }
 
     private void fetchConversationDetails() {
@@ -866,6 +978,11 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            saveConversationWallpaper(data.getData());
+            return;
+        }
         if (requestCode == REQ_PICK_ATTACHMENT && resultCode == RESULT_OK && data != null && data.getData() != null) {
             uploadAndSendAttachment(data.getData());
         }
