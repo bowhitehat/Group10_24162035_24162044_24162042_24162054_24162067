@@ -1,6 +1,9 @@
 // Disposable backend for CollaborationSharedIntegrationTest. Never deploy this test server.
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { SpaceIconStore } from '../src/services/space-icon-store.js';
 import { createServer } from 'node:http';
 import express from 'express';
 import mysql from 'mysql2/promise';
@@ -32,7 +35,9 @@ const pool = createPool({ ...connection, name: schema, connectionLimit: 6 });
 const repository = new MySqlRepository(pool);
 await seedDemo(repository);
 const config = testConfig({ DB_MODE:'mysql', COLLABORATION_UNISPACE_ENABLED:'true', COLLABORATION_REALTIME_ENABLED:'true' });
-const container = createContainer(config, {repository, otpProvider:new CapturingOtpProvider()});
+const iconDirectory = await mkdtemp(join(tmpdir(), 'zolo-space-icon-android-'));
+const container = createContainer(config, {repository, otpProvider:new CapturingOtpProvider(),
+    spaceIconStore:new SpaceIconStore(iconDirectory)});
 let refreshCount = 0;
 const refreshSession = container.authService.refresh.bind(container.authService);
 container.authService.refresh = async (...args) => {
@@ -102,6 +107,9 @@ app.post('/__test/shutdown', (req,res) => {
         await pool.end();
         await admin.query('DROP DATABASE `' + schema + '`');
         await admin.end();
+        if (dirname(resolve(iconDirectory)) !== resolve(tmpdir())
+            || !basename(iconDirectory).startsWith('zolo-space-icon-android-')) throw new Error('Invalid icon fixture path');
+        await rm(iconDirectory, {recursive:true, force:true});
         process.exit(0);
     }, 50);
 });

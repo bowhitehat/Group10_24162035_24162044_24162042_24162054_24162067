@@ -29,9 +29,10 @@ function requirePermission(access, permission) {
 }
 
 export class SpaceService {
-  constructor(spaces, friendService = null) {
+  constructor(spaces, friendService = null, iconStore = null) {
     this.spaces = spaces;
     this.friendService = friendService;
+    this.iconStore = iconStore;
   }
 
   list(userId) {
@@ -101,6 +102,28 @@ export class SpaceService {
       await tx.updateSpace(spaceId, input);
       return { ...space, ...input };
     });
+  }
+
+  async setIcon(spaceId, userId, dataUrl) {
+    let upload;
+    try {
+      return await this.inSpace(spaceId, userId, async (tx, space, access) => {
+        this.requireOwner(access);
+        const before = space.iconUrl ?? null;
+        if (dataUrl != null) upload = await this.iconStore.save(spaceId, dataUrl);
+        const iconUrl = upload?.iconUrl ?? null;
+        if (before !== iconUrl) {
+          await tx.setSpaceIcon(spaceId, iconUrl);
+          await tx.appendAudit(spaceId, userId, 'SPACE_ICON_UPDATED', spaceId,
+            iconUrl ? 'Đổi ảnh đại diện UniSpace' : 'Xóa ảnh đại diện UniSpace',
+            { before, after: iconUrl });
+        }
+        return { spaceId, iconUrl };
+      });
+    } catch (error) {
+      if (upload) await this.iconStore.remove(upload).catch(() => {});
+      throw error;
+    }
   }
 
   requireOwner(access) {

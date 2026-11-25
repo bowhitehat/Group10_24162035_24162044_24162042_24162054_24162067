@@ -143,9 +143,13 @@ export class MemorySpaceRepository {
   }
 
   createSpace(ownerId, { name, description }) {
-    const space = { id: this.data.spaces.length + 1, ownerId, name, description, visibility: 'INVITE_ONLY' };
+    const space = { id: this.data.spaces.length + 1, ownerId, name, description, visibility: 'INVITE_ONLY', iconUrl: null };
     this.data.spaces.push(space);
     return space;
+  }
+
+  setSpaceIcon(spaceId, iconUrl) {
+    this.findSpaceForUpdate(spaceId).iconUrl = iconUrl;
   }
 
   setOwner(spaceId, ownerId) {

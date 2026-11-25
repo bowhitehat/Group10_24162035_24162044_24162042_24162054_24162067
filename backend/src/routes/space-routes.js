@@ -84,6 +84,11 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/', respond((request) => spaceService.list(actor(request))));
   router.post('/', validateBody(spaceInput),
     respond((request) => spaceService.create(actor(request), request.body), 201));
+  router.post('/:spaceId/icon', validateBody(z.object({
+    dataUrl: z.string().max(450000),
+  }).strict()), respond((request) => spaceService.setIcon(spaceId(request), actor(request), request.body.dataUrl), 201));
+  router.delete('/:spaceId/icon', respond((request) => spaceService.setIcon(spaceId(request), actor(request), null)));
+
   router.get('/:spaceId/audit', respond((request) => spaceService.audit(
     spaceId(request), actor(request), z.object({
       before: id.optional(), limit: z.coerce.number().int().min(1).max(50).default(20),

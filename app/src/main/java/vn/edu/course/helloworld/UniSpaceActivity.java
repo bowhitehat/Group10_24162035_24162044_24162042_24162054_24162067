@@ -42,6 +42,12 @@ public class UniSpaceActivity extends AppCompatActivity {
     private final UniSpaceApi api = UniSpaceApi.INSTANCE;
     private ActivityUniSpaceBinding binding;
     private long spaceId;
+    private long iconEditSpaceId;
+    private String pendingIconUri;
+    private final ActivityResultLauncher<String> spaceIconPicker = registerForActivityResult(
+            new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) { pendingIconUri = uri.toString(); drainIconPick(); }
+            });
     private boolean busy;
     private boolean viewingAudit;
     private boolean viewingMemberInvitations;
@@ -92,6 +98,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         pendingInvite = SpaceInviteLink.tokenFrom(getIntent().getStringExtra("invite_token"));
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
+            iconEditSpaceId = savedInstanceState.getLong("iconEditSpaceId");
+            pendingIconUri = savedInstanceState.getString("pendingIconUri");
             viewingAudit = savedInstanceState.getBoolean("viewingAudit");
             viewingMemberInvitations = savedInstanceState.getBoolean("viewingMemberInvitations");
             memberInvitationsBefore = savedInstanceState.getLong("memberInvitationsBefore");
@@ -125,6 +133,8 @@ public class UniSpaceActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putLong("spaceId", spaceId);
+        outState.putLong("iconEditSpaceId", iconEditSpaceId);
+        outState.putString("pendingIconUri", pendingIconUri);
         outState.putBoolean("viewingAudit", viewingAudit);
         outState.putBoolean("viewingMemberInvitations", viewingMemberInvitations);
         outState.putLong("memberInvitationsBefore", memberInvitationsBefore);
@@ -355,6 +365,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
             if (owner) {
                 label("Quản lý UniSpace", true);
+                button(binding.spaceContent, "Ảnh đại diện UniSpace", () -> editSpaceIcon(space));
                 button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
                         "Sửa UniSpace", space.optString("name"), space.optString("description", ""),
                         120, 500, "PATCH", base, refresh));
@@ -518,23 +529,88 @@ public class UniSpaceActivity extends AppCompatActivity {
             JSONObject space = knownSpaces.optJSONObject(i);
             long id = space.optLong("id");
             railButton(initials(space.optString("name")), "Mở UniSpace " + space.optString("name"),
-                    id == spaceId, () -> loadSpace(id));
+                    id == spaceId, space.isNull("iconUrl") ? null : space.optString("iconUrl"), () -> loadSpace(id));
         }
         railButton("+", "Tạo UniSpace", false, () -> nameDialog(
                 "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
     }
 
     private void railButton(String title, String description, boolean active, Runnable action) {
+        railButton(title, description, active, null, action);
+    }
+
+    private void railButton(String title, String description, boolean active, @Nullable String url, Runnable action) {
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.setBackground(shape(active ? R.color.us_accent : R.color.us_surface, active ? 16 : 24));
+        frame.setClipToOutline(true);
         TextView icon = text(title, 16, active ? R.color.us_on_accent : R.color.us_text, true);
         icon.setGravity(android.view.Gravity.CENTER);
-        icon.setContentDescription(description);
-        icon.setFocusable(true);
-        icon.setBackground(shape(active ? R.color.us_accent : R.color.us_surface, active ? 16 : 24));
-        icon.setSelected(active);
-        icon.setOnClickListener(view -> { if (!busy) action.run(); });
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(icon, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        NetworkImageView image = new NetworkImageView(this);
+        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        image.setBackground(shape(R.color.us_panel, active ? 14 : 22));
+        image.setClipToOutline(true);
+        android.widget.FrameLayout.LayoutParams photo = new android.widget.FrameLayout.LayoutParams(-1, -1);
+        photo.setMargins(dp(2), dp(2), dp(2), dp(2));
+        frame.addView(image, photo);
+        image.setImageUrl(url);
+        frame.setContentDescription(description);
+        frame.setFocusable(true);
+        frame.setSelected(active);
+        frame.setOnClickListener(view -> { if (!busy) action.run(); });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
         params.bottomMargin = dp(10);
-        binding.spaceRail.addView(icon, params);
+        binding.spaceRail.addView(frame, params);
+    }
+
+    private void editSpaceIcon(JSONObject space) {
+        long targetId = space.optLong("id");
+        String[] actions = space.isNull("iconUrl") || space.optString("iconUrl").isEmpty()
+                ? new String[]{"Chọn ảnh từ máy"} : new String[]{"Chọn ảnh từ máy", "Xóa ảnh hiện tại"};
+        new MaterialAlertDialogBuilder(this).setTitle("Ảnh đại diện UniSpace")
+                .setItems(actions, (dialog, index) -> {
+                    if (index == 0) {
+                        iconEditSpaceId = targetId;
+                        spaceIconPicker.launch("image/*");
+                    } else {
+                        confirm("Xóa ảnh UniSpace?", "Thanh chọn nhóm sẽ hiển thị chữ viết tắt.",
+                                () -> mutate("DELETE", "/" + targetId + "/icon", null, () -> loadSpace(targetId)));
+                    }
+                }).setNegativeButton("Đóng", null).show();
+    }
+
+    private void drainIconPick() {
+        if (binding == null || busy || pendingIconUri == null || iconEditSpaceId == 0
+                || isFinishing() || isDestroyed()) return;
+        android.net.Uri uri = android.net.Uri.parse(pendingIconUri);
+        long targetId = iconEditSpaceId;
+        pendingIconUri = null;
+        run(() -> {
+            try { return new JSONObject().put("dataUrl", SpaceIconImage.encode(this, uri)); }
+            catch (IOException | RuntimeException error) {
+                return new JSONObject().put("imageError", "Không thể đọc ảnh đã chọn. Hãy chọn ảnh khác.");
+            }
+        }, result -> {
+            JSONObject data = (JSONObject) result;
+            if (data.has("imageError")) { showError(data.optString("imageError")); return; }
+            String encoded = data.optString("dataUrl");
+            byte[] bytes = android.util.Base64.decode(encoded.substring(encoded.indexOf(',') + 1), android.util.Base64.DEFAULT);
+            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            LinearLayout fields = form();
+            TextView info = text("Ảnh được cắt vuông để hiển thị trên thanh chọn nhóm.", 13, R.color.us_muted, false);
+            fields.addView(info);
+            android.widget.ImageView preview = new android.widget.ImageView(this);
+            preview.setContentDescription("Xem trước ảnh UniSpace");
+            preview.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            preview.setImageBitmap(bitmap);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(180));
+            params.topMargin = dp(12);
+            fields.addView(preview, params);
+            mutationDialog("Xem trước ảnh UniSpace", "Lưu ảnh", fields, "POST", "/" + targetId + "/icon",
+                    () -> new JSONObject().put("dataUrl", encoded), () -> loadSpace(targetId));
+        });
     }
 
     private void profile(String role) {
@@ -1487,6 +1563,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             binding.spaceRefresh.setEnabled(true);
             binding.spaceProgress.setVisibility(View.GONE);
             update.run();
+            drainIconPick();
         });
     }
 

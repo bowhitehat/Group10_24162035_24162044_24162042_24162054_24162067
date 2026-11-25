@@ -2,7 +2,7 @@ import { ApiError } from '../utils/api-error.js';
 
 const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WHERE g.space_id = s.id))';
 
-const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility';
+const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility, s.icon_url AS iconUrl';
 const roleFields = 'id, name, position, permissions, is_default AS isDefault';
 const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type';
 
@@ -209,7 +209,11 @@ export class MySqlSpaceRepository {
   async createSpace(ownerId, { name, description }) {
     const result = await this.rows('INSERT INTO spaces (owner_id, name, description) VALUES (?, ?, ?)',
       [ownerId, name, description]);
-    return { id: result.insertId, ownerId, name, description, visibility: 'INVITE_ONLY' };
+    return { id: result.insertId, ownerId, name, description, visibility: 'INVITE_ONLY', iconUrl: null };
+  }
+
+  setSpaceIcon(spaceId, iconUrl) {
+    return this.rows('UPDATE spaces SET icon_url = ? WHERE id = ?', [iconUrl, spaceId]);
   }
 
   setOwner(spaceId, ownerId) {

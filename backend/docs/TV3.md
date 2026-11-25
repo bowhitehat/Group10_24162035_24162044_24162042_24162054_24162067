@@ -315,3 +315,16 @@ Migration chỉ tạo bảng còn thiếu, giữ dữ liệu cũ. Sau đó Run l
 6. Kiểm tra lại tin nhắn, Poll/Task đã có; dữ liệu giữ nguyên.
 
 `space-member-invitations.test.js` chạy chung hợp đồng RAM/MySQL thật: quyền, quyền riêng tư ảnh, đồng thời, từ chối/mời lại, thu hồi, hết hạn, tài khoản bị khóa, rollback, phân trang, migration lặp và dữ liệu chat/TV4. `UniSpaceFriendInvitationIntegrationTest` kiểm tra giao diện gửi bằng tên/ảnh, thu hồi, để sau/từ chối/chấp nhận, xoay màn hình hộp thư và người đã tham gia, với `tv3Integration=true` và backend fixture riêng.
+
+## Ảnh đại diện UniSpace
+
+Owner mở **Quản trị → Ảnh đại diện UniSpace → Chọn ảnh từ máy**, xem trước rồi chọn **Lưu ảnh**. Có thể **Xóa ảnh hiện tại** để trở về chữ viết tắt. Thành viên được xem ảnh trên thanh chọn nhóm nhưng không được đổi/xóa.
+
+Android đọc ảnh có giới hạn kích thước, áp dụng hướng EXIF, cắt vuông và nén trước khi gửi. Backend kiểm tra dữ liệu ảnh, quyền Owner rồi ghi ảnh và `icon_url` trong cùng luồng cập nhật có nhật ký. Nếu giao dịch thất bại sẽ dọn file mới. URL ảnh do backend tạo là đường dẫn tương đối, dùng được với emulator và điện thoại thật theo API URL của từng máy.
+
+Không cần tạo bảng/cột mới vì `spaces.icon_url` đã có. Đổi tên UniSpace không xóa ảnh. Đổi/xóa ảnh giữ nguyên `spaceId`, kênh, hội thoại, thành viên, lịch sử chat và dữ liệu Cộng tác. Khi ảnh chưa có hoặc tải lỗi, thanh chọn nhóm vẫn hiện chữ viết tắt.
+
+- `POST /api/v1/spaces/:spaceId/icon`: body `{ "dataUrl": "data:image/jpeg;base64,..." }`; chỉ Owner; ảnh tối đa 320 KB sau nén, chiều ảnh tối đa 1024.
+- `DELETE /api/v1/spaces/:spaceId/icon`: xóa ảnh hiện tại; gọi lại an toàn.
+- Danh sách và chi tiết UniSpace trả thêm `iconUrl`.
+- Kiểm thử riêng: `space-icons.test.js` chạy cả RAM/MySQL và phục vụ file ảnh thật; `UniSpaceIconIntegrationTest` kiểm tra thư viện ảnh, xem trước, EXIF, ảnh thanh chọn nhóm, xoay màn hình, xóa ảnh và quyền Member.
