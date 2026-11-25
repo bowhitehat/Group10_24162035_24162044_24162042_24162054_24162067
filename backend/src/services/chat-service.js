@@ -52,8 +52,48 @@ export class ChatService {
       id: convId,
       type: 'DIRECT',
       title: null,
+      name: null,
       avatarUrl: null,
       directKey,
+      lastMessageAt: null,
+      createdAt: new Date(),
+      otherMembers,
+    };
+  }
+
+  async createGroup(myUserId, title, memberIds) {
+    if (!title || !title.trim()) {
+      throw new ApiError(400, 'INVALID_TITLE', 'Tên nhóm không được để trống');
+    }
+    const cleanTitle = title.trim();
+    const allMemberIds = Array.from(new Set([myUserId, ...(memberIds || []).map(Number)])).filter((id) => id > 0);
+    if (allMemberIds.length < 2) {
+      throw new ApiError(400, 'NOT_ENOUGH_MEMBERS', 'Nhóm cần có ít nhất 2 thành viên');
+    }
+
+    const [result] = await this.pool.query(
+      `INSERT INTO conversations (type, title, created_by, created_at)
+       VALUES ('GROUP', ?, ?, NOW(3))`,
+      [cleanTitle, myUserId]
+    );
+    const convId = result.insertId;
+
+    for (const uid of allMemberIds) {
+      await this.pool.query(
+        `INSERT INTO conversation_members (conversation_id, user_id, role, joined_at)
+         VALUES (?, ?, ?, NOW(3))`,
+        [convId, uid, uid === myUserId ? 'OWNER' : 'MEMBER']
+      );
+    }
+
+    const otherMembers = await this._getOtherMembers(convId, myUserId);
+    return {
+      id: convId,
+      type: 'GROUP',
+      title: cleanTitle,
+      name: cleanTitle,
+      avatarUrl: null,
+      directKey: null,
       lastMessageAt: null,
       createdAt: new Date(),
       otherMembers,
@@ -103,6 +143,7 @@ export class ChatService {
         id: row.id,
         type: row.type,
         title: row.title,
+        name: row.title,
         avatarUrl: row.avatar_url,
         directKey: row.direct_key,
         lastMessageAt: row.last_message_at,
@@ -235,6 +276,7 @@ export class ChatService {
       id: conv.id,
       type: conv.type,
       title: conv.title,
+      name: conv.title,
       avatarUrl: conv.avatar_url,
       directKey: conv.direct_key,
       lastMessageAt: conv.last_message_at,
@@ -353,7 +395,7 @@ export class ChatService {
     try {
       const [r] = await this.pool.query(`
         SELECT u.id,
-               COALESCE(NULLIF(fp.alias_name, ''), u.display_name) AS display_name,
+               COALESCE(NULLIF(fp.alias_name, ''), u.display_name, u.username) AS display_name,
                u.avatar_url,
                u.username
         FROM conversation_members cm
@@ -365,7 +407,10 @@ export class ChatService {
       rows = r;
     } catch {
       const [r] = await this.pool.query(`
-        SELECT u.id, u.display_name, u.avatar_url, u.username
+        SELECT u.id,
+               COALESCE(u.display_name, u.username) AS display_name,
+               u.avatar_url,
+               u.username
         FROM conversation_members cm
         JOIN users u ON u.id = cm.user_id
         WHERE cm.conversation_id = ? AND cm.left_at IS NULL AND cm.user_id != ?
@@ -375,7 +420,7 @@ export class ChatService {
     }
     return rows.map((r) => ({
       id: r.id,
-      displayName: r.display_name,
+      displayName: r.display_name || r.username || `Người dùng ${r.id}`,
       avatarUrl: r.avatar_url,
       username: r.username,
     }));

@@ -28,6 +28,24 @@ export function createChatRouter({ chatService, requireAuth, mediaService }) {
     }
   });
 
+  router.post(
+    '/conversations/group',
+    validateBody(
+      z.object({
+        name: z.string().min(1, 'Tên nhóm không được để trống'),
+        memberIds: z.array(id).min(1, 'Cần chọn ít nhất 1 thành viên'),
+      })
+    ),
+    async (req, res, next) => {
+      try {
+        const data = await chatService.createGroup(req.auth.userId, req.body.name, req.body.memberIds);
+        res.status(201).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.get('/conversations/:id', async (req, res, next) => {
     try {
       const convId = pathId.parse(req.params.id);

@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $nodeExecutable -PathType Leaf)) {
 }
 
 $env:NODE_ENV = 'development'
-$env:HOST = if ($Memory) { '127.0.0.1' } else { '0.0.0.0' }
+$env:HOST = '0.0.0.0'
 $env:PORT = [string]$Port
 $env:DB_HOST = if ($env:ZOLO_DB_HOST) { $env:ZOLO_DB_HOST } else { '127.0.0.1' }
 $env:DB_PORT = if ($env:ZOLO_DB_PORT) { $env:ZOLO_DB_PORT } else { '3306' }

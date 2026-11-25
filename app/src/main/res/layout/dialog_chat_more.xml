@@ -125,6 +125,34 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <!-- Action 1.6: Create Group with This Person -->
+    <LinearLayout
+        android:id="@+id/chatActionCreateGroup"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_group_add"
+            app:tint="@color/zolo_primary" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:text="Tạo nhóm với người này"
+            android:textColor="@color/zolo_text"
+            android:textSize="15sp" />
+    </LinearLayout>
+
     <!-- Action 2: Change Background Theme -->
     <LinearLayout
         android:id="@+id/chatActionBackground"

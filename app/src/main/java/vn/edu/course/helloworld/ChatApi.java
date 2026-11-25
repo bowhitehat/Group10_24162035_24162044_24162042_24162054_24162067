@@ -39,6 +39,16 @@ final class ChatApi {
         return ConversationDto.from(resp.getJSONObject("data"));
     }
 
+    ConversationDto createGroup(String name, List<Long> memberIds) throws IOException, JSONException {
+        JSONArray membersArr = new JSONArray();
+        for (Long id : memberIds) membersArr.put(id);
+        JSONObject body = new JSONObject()
+                .put("name", name)
+                .put("memberIds", membersArr);
+        JSONObject resp = post("/conversations/group", body);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
     List<MessageDto> getMessages(long convId, Long before, int limit) throws IOException, JSONException {
         String path = "/conversations/" + convId + "/messages?limit=" + limit
                 + (before != null ? "&before=" + before : "");
@@ -155,7 +165,12 @@ final class ChatApi {
             ConversationDto d = new ConversationDto();
             d.id = j.getLong("id");
             d.type = j.optString("type", "DIRECT");
-            d.name = j.optString("name", null);
+            String rawName = j.has("name") && !j.isNull("name") ? j.optString("name", null) : null;
+            if (rawName == null || rawName.trim().isEmpty() || "null".equalsIgnoreCase(rawName.trim())) {
+                rawName = j.has("title") && !j.isNull("title") ? j.optString("title", null) : null;
+            }
+            d.name = (rawName != null && !rawName.trim().isEmpty() && !"null".equalsIgnoreCase(rawName.trim()))
+                    ? rawName.trim() : null;
             d.lastMessageAt = j.optString("lastMessageAt", null);
             d.unreadCount = j.optInt("unreadCount", 0);
             d.spaceId = j.optLong("spaceId", 0);
@@ -171,8 +186,19 @@ final class ChatApi {
         }
 
         String displayName() {
-            if (name != null && !name.isEmpty()) return name;
-            if (!otherMembers.isEmpty()) return otherMembers.get(0).displayName;
+            if (name != null && !name.trim().isEmpty() && !"null".equalsIgnoreCase(name.trim())) {
+                return name.trim();
+            }
+            if (!otherMembers.isEmpty()) {
+                String memberName = otherMembers.get(0).displayName;
+                if (memberName != null && !memberName.trim().isEmpty() && !"null".equalsIgnoreCase(memberName.trim())) {
+                    return memberName.trim();
+                }
+                String memberUsername = otherMembers.get(0).username;
+                if (memberUsername != null && !memberUsername.trim().isEmpty() && !"null".equalsIgnoreCase(memberUsername.trim())) {
+                    return memberUsername.trim();
+                }
+            }
             return "Hội thoại " + id;
         }
 
@@ -205,9 +231,15 @@ final class ChatApi {
         static MemberDto from(JSONObject j) throws JSONException {
             MemberDto m = new MemberDto();
             m.id = j.getLong("id");
-            m.displayName = j.optString("displayName", null);
-            m.avatarUrl = j.optString("avatarUrl", null);
-            m.username = j.optString("username", null);
+            String rawDisplayName = j.has("displayName") && !j.isNull("displayName") ? j.optString("displayName", null) : null;
+            m.displayName = (rawDisplayName != null && !rawDisplayName.trim().isEmpty() && !"null".equalsIgnoreCase(rawDisplayName.trim()))
+                    ? rawDisplayName.trim() : null;
+            String rawAvatar = j.has("avatarUrl") && !j.isNull("avatarUrl") ? j.optString("avatarUrl", null) : null;
+            m.avatarUrl = (rawAvatar != null && !rawAvatar.trim().isEmpty() && !"null".equalsIgnoreCase(rawAvatar.trim()))
+                    ? rawAvatar.trim() : null;
+            String rawUsername = j.has("username") && !j.isNull("username") ? j.optString("username", null) : null;
+            m.username = (rawUsername != null && !rawUsername.trim().isEmpty() && !"null".equalsIgnoreCase(rawUsername.trim()))
+                    ? rawUsername.trim() : null;
             return m;
         }
     }

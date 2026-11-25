@@ -179,18 +179,22 @@ public class ChatActivity extends AppCompatActivity {
 
         conversationId = getIntent().getLongExtra(EXTRA_CONV_ID, 0);
         convName = getIntent().getStringExtra(EXTRA_CONV_NAME);
-        defaultConvName = convName != null && !convName.isEmpty() ? convName : "Trò chuyện";
+        if (convName != null && "null".equalsIgnoreCase(convName.trim())) convName = null;
+        defaultConvName = convName != null && !convName.trim().isEmpty() ? convName.trim() : "Trò chuyện";
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
         sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
         String savedNick = sp.getString("nick_" + conversationId, null);
-        if ((savedNick == null || savedNick.isEmpty()) && targetUserId > 0) {
+        if ((savedNick == null || savedNick.trim().isEmpty() || "null".equalsIgnoreCase(savedNick.trim())) && targetUserId > 0) {
             savedNick = sp.getString("nick_user_" + targetUserId, null);
         }
-        if (savedNick != null && !savedNick.isEmpty()) {
-            convName = savedNick;
+        if (savedNick != null && !savedNick.trim().isEmpty() && !"null".equalsIgnoreCase(savedNick.trim())) {
+            convName = savedNick.trim();
+        } else if (convName == null || convName.trim().isEmpty() || "null".equalsIgnoreCase(convName.trim())) {
+            convName = defaultConvName != null && !defaultConvName.isEmpty() && !"null".equalsIgnoreCase(defaultConvName)
+                    ? defaultConvName : "Trò chuyện";
         }
 
         TextView title = findViewById(R.id.chatTitle);
@@ -446,13 +450,13 @@ public class ChatActivity extends AppCompatActivity {
 
         TextView avatarText = view.findViewById(R.id.dialogChatAvatar);
         TextView titleText = view.findViewById(R.id.dialogChatTitle);
-        titleText.setText(convName != null && !convName.isEmpty() ? convName : "Đoạn chat");
-        if (convName != null && !convName.isEmpty()) {
-            avatarText.setText(String.valueOf(convName.charAt(0)).toUpperCase());
-        }
+        String validTitle = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : "Đoạn chat";
+        titleText.setText(validTitle);
+        avatarText.setText(String.valueOf(validTitle.charAt(0)).toUpperCase());
 
         View profileAction = view.findViewById(R.id.chatActionProfile);
         View nicknameAction = view.findViewById(R.id.chatActionNickname);
+        View createGroupAction = view.findViewById(R.id.chatActionCreateGroup);
         View bgAction = view.findViewById(R.id.chatActionBackground);
         View blockMsgAction = view.findViewById(R.id.chatActionBlockMessages);
         TextView blockMsgText = view.findViewById(R.id.chatBlockMessagesText);
@@ -460,6 +464,13 @@ public class ChatActivity extends AppCompatActivity {
         View blockUserAction = view.findViewById(R.id.chatActionBlockUser);
         blockMsgAction.setVisibility(isDirectConversation ? View.VISIBLE : View.GONE);
         blockUserAction.setVisibility(isDirectConversation ? View.VISIBLE : View.GONE);
+        if (createGroupAction != null) {
+            createGroupAction.setVisibility(isDirectConversation && targetUserId > 0 ? View.VISIBLE : View.GONE);
+            createGroupAction.setOnClickListener(v -> {
+                dialog.dismiss();
+                showCreateGroupWithPersonDialog();
+            });
+        }
 
         if (isBlockedByMe) {
             blockMsgText.setText("Bỏ chặn tin nhắn");
@@ -570,19 +581,33 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void resetNickname() {
-        convName = defaultConvName != null && !defaultConvName.isEmpty() ? defaultConvName : "Trò chuyện";
-        updateChatTitleAndAvatar(convName);
-
         android.content.SharedPreferences.Editor editor = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE).edit();
         editor.remove("nick_" + conversationId);
         if (targetUserId > 0) editor.remove("nick_user_" + targetUserId);
         editor.apply();
+
+        if (defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())) {
+            convName = defaultConvName;
+        } else {
+            convName = "Trò chuyện";
+        }
+        updateChatTitleAndAvatar(convName);
 
         if (targetUserId > 0) {
             ZoloApi.IO.execute(() -> {
                 try {
                     zoloApi.updateFriendPreferences(targetUserId,
                             new ZoloApi.FriendPreferencesUpdate(null, null, false));
+                    ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), zoloApi);
+                    ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
+                    if (conv != null && !conv.otherMembers.isEmpty()) {
+                        String realName = conv.otherMembers.get(0).displayName;
+                        if (realName != null && !realName.trim().isEmpty() && !"null".equalsIgnoreCase(realName.trim())) {
+                            defaultConvName = realName.trim();
+                            convName = realName.trim();
+                            runOnUiThread(() -> updateChatTitleAndAvatar(realName.trim()));
+                        }
+                    }
                 } catch (Exception ignored) {}
             });
         }
@@ -590,12 +615,125 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void updateChatTitleAndAvatar(String name) {
+        if (name == null || name.trim().isEmpty() || "null".equalsIgnoreCase(name.trim())) {
+            name = defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())
+                    ? defaultConvName : "Trò chuyện";
+        }
         TextView title = findViewById(R.id.chatTitle);
         if (title != null) title.setText(name);
         TextView avatar = findViewById(R.id.chatAvatarText);
         if (avatar != null && name != null && !name.isEmpty()) {
             avatar.setText(String.valueOf(name.charAt(0)).toUpperCase());
         }
+    }
+
+    private void showCreateGroupWithPersonDialog() {
+        if (targetUserId <= 0) {
+            Toast.makeText(this, "Không thể xác định thành viên trò chuyện", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        ZoloApi.IO.execute(() -> {
+            try {
+                java.util.List<ZoloApi.UserDto> friends = zoloApi.friends();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    openCreateGroupDialogWithFriends(friends);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Không thể tải danh sách bạn bè", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void openCreateGroupDialogWithFriends(java.util.List<ZoloApi.UserDto> friends) {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_group, null);
+        EditText groupNameInput = dialogView.findViewById(R.id.createGroupNameInput);
+        com.google.android.material.chip.ChipGroup chipGroup = dialogView.findViewById(R.id.createGroupSelectedChips);
+        RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
+
+        java.util.Set<Long> selectedIds = new java.util.HashSet<>();
+        selectedIds.add(targetUserId);
+
+        // Pre-add chip cho người đang chat hiện tại
+        com.google.android.material.chip.Chip currentPersonChip = new com.google.android.material.chip.Chip(this);
+        currentPersonChip.setTag(targetUserId);
+        String targetName = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : "Thành viên";
+        currentPersonChip.setText(targetName);
+        currentPersonChip.setCloseIconVisible(true);
+        currentPersonChip.setOnCloseIconClickListener(v -> {
+            chipGroup.removeView(currentPersonChip);
+            selectedIds.remove(targetUserId);
+        });
+        chipGroup.addView(currentPersonChip);
+
+        ConversationListActivity.GroupMemberAdapter memberAdapter =
+                new ConversationListActivity.GroupMemberAdapter(friends, selectedIds,
+                        (user, selected) -> {
+                            if (selected) {
+                                selectedIds.add(user.id);
+                                com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(this);
+                                chip.setTag(user.id);
+                                String chipName = user.displayName != null && !user.displayName.isEmpty() ? user.displayName : user.username;
+                                chip.setText(chipName);
+                                chip.setCloseIconVisible(true);
+                                chip.setOnCloseIconClickListener(v -> {
+                                    chipGroup.removeView(chip);
+                                    selectedIds.remove(user.id);
+                                });
+                                chipGroup.addView(chip);
+                            } else {
+                                selectedIds.remove(user.id);
+                                for (int i = 0; i < chipGroup.getChildCount(); i++) {
+                                    View child = chipGroup.getChildAt(i);
+                                    if (child instanceof com.google.android.material.chip.Chip && user.id == (Long) child.getTag()) {
+                                        chipGroup.removeView(child);
+                                        break;
+                                    }
+                                }
+                            }
+                        });
+
+        memberList.setLayoutManager(new LinearLayoutManager(this));
+        memberList.setAdapter(memberAdapter);
+
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Tạo nhóm cùng " + targetName)
+                .setView(dialogView)
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Tạo nhóm", (d, which) -> {
+                    String groupName = groupNameInput.getText() == null ? "" : groupNameInput.getText().toString().trim();
+                    if (groupName.isEmpty()) {
+                        Toast.makeText(this, "Vui lòng nhập tên nhóm", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (selectedIds.size() < 2) {
+                        Toast.makeText(this, "Chọn thêm ít nhất 1 thành viên nữa để tạo nhóm", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    createGroupFromChat(groupName, new java.util.ArrayList<>(selectedIds));
+                })
+                .show();
+    }
+
+    private void createGroupFromChat(String groupName, java.util.List<Long> memberIds) {
+        ZoloApi.IO.execute(() -> {
+            try {
+                ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), zoloApi);
+                ChatApi.ConversationDto conv = chatApi.createGroup(groupName, memberIds);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Đã tạo nhóm \"" + groupName + "\"", Toast.LENGTH_SHORT).show();
+                    startActivity(ChatActivity.newIntent(this, conv.id, groupName, conv.spaceId, 0));
+                    finish();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Tạo nhóm thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     static final class ChatTheme {
@@ -792,20 +930,27 @@ public class ChatActivity extends AppCompatActivity {
                     if (isDirectConversation && targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
                         targetUserId = conv.otherMembers.get(0).id;
                     }
-                    if (conv.name != null && !conv.name.isEmpty()) {
-                        defaultConvName = conv.name;
-                    } else if (!conv.otherMembers.isEmpty() && conv.otherMembers.get(0).displayName != null) {
-                        defaultConvName = conv.otherMembers.get(0).displayName;
+                    if (conv.name != null && !conv.name.trim().isEmpty() && !"null".equalsIgnoreCase(conv.name.trim())) {
+                        defaultConvName = conv.name.trim();
+                    } else if (!conv.otherMembers.isEmpty()) {
+                        String memberName = conv.otherMembers.get(0).displayName;
+                        if (memberName != null && !memberName.trim().isEmpty() && !"null".equalsIgnoreCase(memberName.trim())) {
+                            defaultConvName = memberName.trim();
+                        } else if (conv.otherMembers.get(0).username != null) {
+                            defaultConvName = conv.otherMembers.get(0).username.trim();
+                        }
                     }
                     android.content.SharedPreferences nickSp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
                     String nick = nickSp.getString("nick_" + conversationId, null);
-                    if ((nick == null || nick.isEmpty()) && targetUserId > 0) {
+                    if ((nick == null || nick.trim().isEmpty() || "null".equalsIgnoreCase(nick.trim())) && targetUserId > 0) {
                         nick = nickSp.getString("nick_user_" + targetUserId, null);
                     }
-                    if (nick != null && !nick.isEmpty()) {
-                        convName = nick;
-                    } else if (defaultConvName != null && !defaultConvName.isEmpty() && (convName == null || convName.isEmpty() || "Trò chuyện".equals(convName))) {
+                    if (nick != null && !nick.trim().isEmpty() && !"null".equalsIgnoreCase(nick.trim())) {
+                        convName = nick.trim();
+                    } else if (defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())) {
                         convName = defaultConvName;
+                    } else if (convName == null || convName.trim().isEmpty() || "null".equalsIgnoreCase(convName.trim())) {
+                        convName = "Trò chuyện";
                     }
                     runOnUiThread(() -> updateChatTitleAndAvatar(convName));
                     isBlockedByMe = isDirectConversation && conv.isBlockedByMe;

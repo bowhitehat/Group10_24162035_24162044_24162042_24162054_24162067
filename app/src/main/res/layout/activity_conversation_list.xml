@@ -7,13 +7,14 @@
     android:background="@color/zolo_background"
     android:orientation="vertical">
 
+    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="80dp"
+        android:layout_height="64dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="12dp">
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
 
         <ImageButton
             android:id="@+id/convListBackButton"
@@ -28,13 +29,92 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:paddingStart="8dp"
+            android:paddingStart="4dp"
             android:text="Tin nhắn"
             android:textColor="@color/zolo_text"
-            android:textSize="26sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
+
+        <!-- Nút tạo nhóm -->
+        <ImageButton
+            android:id="@+id/convListCreateGroupButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Tạo nhóm"
+            android:padding="12dp"
+            android:src="@drawable/ic_group_add" />
     </LinearLayout>
 
+    <!-- Search bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_search"
+                android:contentDescription="Tìm kiếm"
+                app:tint="@color/zolo_text_secondary" />
+
+            <EditText
+                android:id="@+id/convListSearchInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@null"
+                android:gravity="center_vertical"
+                android:hint="Tìm kiếm người hoặc hội thoại..."
+                android:textSize="14sp"
+                android:paddingStart="10dp"
+                android:paddingEnd="6dp"
+                android:paddingVertical="0dp"
+                android:includeFontPadding="false"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/zolo_text"
+                android:textColorHint="@color/zolo_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/convListClearSearch"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:padding="6dp"
+                android:src="@drawable/ic_close"
+                android:contentDescription="Xóa tìm kiếm"
+                android:visibility="gone"
+                app:tint="@color/zolo_text_secondary" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Search results (friends) -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/convListSearchResults"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxHeight="260dp"
+        android:paddingHorizontal="16dp"
+        android:clipToPadding="false"
+        android:visibility="gone" />
+
+    <!-- Conversation list -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

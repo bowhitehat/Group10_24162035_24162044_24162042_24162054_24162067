@@ -3,9 +3,13 @@ package vn.edu.course.helloworld;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -17,19 +21,35 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import org.json.JSONException;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class ConversationListActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private SwipeRefreshLayout swipeRefresh;
     private TextView emptyText;
+    private EditText searchInput;
+    private ImageButton clearSearchButton;
+    private ImageButton createGroupButton;
+    private RecyclerView searchResultsRecycler;
+
     private ConvAdapter adapter;
+    private UserSearchAdapter searchAdapter;
     private ChatApi chatApi;
     private ZoloApi zoloApi;
+
+    private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
+    private List<ZoloApi.UserDto> friendList = new ArrayList<>();
 
     public static Intent newIntent(Context context) {
         return new Intent(context, ConversationListActivity.class);
@@ -45,20 +65,58 @@ public class ConversationListActivity extends AppCompatActivity {
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
 
+        // Views
         ImageButton backButton = findViewById(R.id.convListBackButton);
         backButton.setOnClickListener(v -> finish());
+
+        createGroupButton = findViewById(R.id.convListCreateGroupButton);
+        createGroupButton.setOnClickListener(v -> showCreateGroupDialog());
+
+        searchInput = findViewById(R.id.convListSearchInput);
+        clearSearchButton = findViewById(R.id.convListClearSearch);
+        searchResultsRecycler = findViewById(R.id.convListSearchResults);
 
         recyclerView = findViewById(R.id.convListRecycler);
         swipeRefresh = findViewById(R.id.convListSwipe);
         emptyText = findViewById(R.id.convListEmptyText);
 
+        // Conversation adapter
         adapter = new ConvAdapter(this::openChat);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
 
+        // Search results adapter
+        searchAdapter = new UserSearchAdapter(user -> openChatWithUser(user));
+        searchResultsRecycler.setLayoutManager(new LinearLayoutManager(this));
+        searchResultsRecycler.setAdapter(searchAdapter);
+
         swipeRefresh.setOnRefreshListener(this::loadConversations);
 
+        // Search logic
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void afterTextChanged(Editable s) {}
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s.toString().trim();
+                clearSearchButton.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+                if (query.isEmpty()) {
+                    hideSearchResults();
+                    filterConversations("");
+                } else {
+                    filterConversations(query);
+                    searchFriends(query);
+                }
+            }
+        });
+
+        clearSearchButton.setOnClickListener(v -> {
+            searchInput.setText("");
+            searchInput.clearFocus();
+        });
+
         loadConversations();
+        loadFriends();
     }
 
     @Override
@@ -67,6 +125,8 @@ public class ConversationListActivity extends AppCompatActivity {
         loadConversations();
     }
 
+    // ─── Conversations ────────────────────────────────────────────────────────
+
     private void loadConversations() {
         swipeRefresh.setRefreshing(true);
         ZoloApi.IO.execute(() -> {
@@ -74,6 +134,7 @@ public class ConversationListActivity extends AppCompatActivity {
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
+                    allConversations = convs;
                     adapter.setData(convs);
                     emptyText.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
                     swipeRefresh.setRefreshing(false);
@@ -88,19 +149,189 @@ public class ConversationListActivity extends AppCompatActivity {
         });
     }
 
+    private void filterConversations(String query) {
+        if (query.isEmpty()) {
+            adapter.setData(allConversations);
+            emptyText.setVisibility(allConversations.isEmpty() ? View.VISIBLE : View.GONE);
+            return;
+        }
+        String lower = query.toLowerCase();
+        List<ChatApi.ConversationDto> filtered = new ArrayList<>();
+        for (ChatApi.ConversationDto c : allConversations) {
+            if (c.displayName().toLowerCase().contains(lower)) filtered.add(c);
+        }
+        adapter.setData(filtered);
+        emptyText.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
     private void openChat(ChatApi.ConversationDto conv) {
         long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
         String savedNick = sp.getString("nick_" + conv.id, null);
-        if ((savedNick == null || savedNick.trim().isEmpty()) && targetId > 0) {
+        if ((savedNick == null || savedNick.trim().isEmpty() || "null".equalsIgnoreCase(savedNick.trim())) && targetId > 0) {
             savedNick = sp.getString("nick_user_" + targetId, null);
         }
-        String name = (savedNick != null && !savedNick.trim().isEmpty()) ? savedNick : conv.displayName();
-        startActivity(ChatActivity.newIntent(
-                this, conv.id, name, conv.spaceId, targetId));
+        String name = (savedNick != null && !savedNick.trim().isEmpty() && !"null".equalsIgnoreCase(savedNick.trim()))
+                ? savedNick : conv.displayName();
+        if (name == null || name.trim().isEmpty() || "null".equalsIgnoreCase(name.trim())) {
+            name = conv.displayName();
+        }
+        startActivity(ChatActivity.newIntent(this, conv.id, name, conv.spaceId, targetId));
     }
 
-    // --- Adapter ---
+    // ─── Friend Search ────────────────────────────────────────────────────────
+
+    private void loadFriends() {
+        ZoloApi.IO.execute(() -> {
+            try {
+                List<ZoloApi.UserDto> friends = zoloApi.friends();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    friendList = friends;
+                });
+            } catch (IOException ignored) {}
+        });
+    }
+
+    private void searchFriends(String query) {
+        String lower = query.toLowerCase();
+        List<ZoloApi.UserDto> results = new ArrayList<>();
+        for (ZoloApi.UserDto u : friendList) {
+            String name = u.displayName != null ? u.displayName.toLowerCase() : "";
+            String uname = u.username != null ? u.username.toLowerCase() : "";
+            if (name.contains(lower) || uname.contains(lower)) results.add(u);
+        }
+
+        if (results.isEmpty()) {
+            // Thử tìm qua API nếu không tìm thấy trong cache
+            ZoloApi.IO.execute(() -> {
+                try {
+                    List<ZoloApi.UserDto> apiResults = zoloApi.searchUsers(query);
+                    runOnUiThread(() -> showSearchResults(apiResults));
+                } catch (IOException ignored) {
+                    runOnUiThread(() -> hideSearchResults());
+                }
+            });
+        } else {
+            showSearchResults(results);
+        }
+    }
+
+    private void showSearchResults(List<ZoloApi.UserDto> users) {
+        if (users.isEmpty()) {
+            searchResultsRecycler.setVisibility(View.GONE);
+            return;
+        }
+        searchAdapter.setData(users);
+        searchResultsRecycler.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSearchResults() {
+        searchResultsRecycler.setVisibility(View.GONE);
+        searchAdapter.setData(new ArrayList<>());
+    }
+
+    private void openChatWithUser(ZoloApi.UserDto user) {
+        searchInput.setText("");
+        ZoloApi.IO.execute(() -> {
+            try {
+                ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(user.id);
+                String name = user.displayName != null && !user.displayName.isEmpty()
+                        ? user.displayName : user.username;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    startActivity(ChatActivity.newIntent(this, conv.id, name, conv.spaceId, user.id));
+                });
+            } catch (IOException | JSONException e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    // ─── Create Group ─────────────────────────────────────────────────────────
+
+    private void showCreateGroupDialog() {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_group, null);
+        EditText groupNameInput = dialogView.findViewById(R.id.createGroupNameInput);
+        ChipGroup chipGroup = dialogView.findViewById(R.id.createGroupSelectedChips);
+        RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
+
+        Set<Long> selectedIds = new HashSet<>();
+        List<ZoloApi.UserDto> friends = new ArrayList<>(friendList);
+
+        GroupMemberAdapter memberAdapter = new GroupMemberAdapter(friends, selectedIds,
+                (user, selected) -> {
+                    if (selected) {
+                        selectedIds.add(user.id);
+                        // Thêm chip
+                        Chip chip = new Chip(this);
+                        chip.setTag(user.id);
+                        String chipName = user.displayName != null ? user.displayName : user.username;
+                        chip.setText(chipName);
+                        chip.setCloseIconVisible(true);
+                        chip.setOnCloseIconClickListener(v -> {
+                            chipGroup.removeView(chip);
+                            selectedIds.remove(user.id);
+                        });
+                        chipGroup.addView(chip);
+                    } else {
+                        selectedIds.remove(user.id);
+                        // Xóa chip tương ứng
+                        for (int i = 0; i < chipGroup.getChildCount(); i++) {
+                            View child = chipGroup.getChildAt(i);
+                            if (child instanceof Chip && user.id == (Long) child.getTag()) {
+                                chipGroup.removeView(child);
+                                break;
+                            }
+                        }
+                    }
+                });
+
+        memberList.setLayoutManager(new LinearLayoutManager(this));
+        memberList.setAdapter(memberAdapter);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tạo nhóm mới")
+                .setView(dialogView)
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Tạo", (dialog, which) -> {
+                    String groupName = groupNameInput.getText() == null ? ""
+                            : groupNameInput.getText().toString().trim();
+                    if (groupName.isEmpty()) {
+                        Toast.makeText(this, "Vui lòng nhập tên nhóm", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (selectedIds.size() < 2) {
+                        Toast.makeText(this, "Chọn ít nhất 2 thành viên", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    createGroup(groupName, new ArrayList<>(selectedIds));
+                })
+                .show();
+    }
+
+    private void createGroup(String name, List<Long> memberIds) {
+        ZoloApi.IO.execute(() -> {
+            try {
+                ChatApi.ConversationDto conv = chatApi.createGroup(name, memberIds);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Đã tạo nhóm \"" + name + "\"", Toast.LENGTH_SHORT).show();
+                    loadConversations();
+                    startActivity(ChatActivity.newIntent(this, conv.id, name, conv.spaceId, 0));
+                });
+            } catch (IOException | JSONException e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Tạo nhóm thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    // ─── Conversation Adapter ─────────────────────────────────────────────────
+
     static class ConvAdapter extends RecyclerView.Adapter<ConvAdapter.VH> {
         interface OnClick { void onClick(ChatApi.ConversationDto conv); }
         private final List<ChatApi.ConversationDto> items = new ArrayList<>();
@@ -128,14 +359,20 @@ public class ConversationListActivity extends AppCompatActivity {
             android.content.SharedPreferences sp = h.itemView.getContext()
                     .getSharedPreferences("zolo_chat_nicknames", Context.MODE_PRIVATE);
             String savedNick = sp.getString("nick_" + conv.id, null);
-            if ((savedNick == null || savedNick.trim().isEmpty()) && targetId > 0) {
+            if ((savedNick == null || savedNick.trim().isEmpty() || "null".equalsIgnoreCase(savedNick.trim())) && targetId > 0) {
                 savedNick = sp.getString("nick_user_" + targetId, null);
             }
-            String name = (savedNick != null && !savedNick.trim().isEmpty()) ? savedNick : conv.displayName();
+            String name = (savedNick != null && !savedNick.trim().isEmpty() && !"null".equalsIgnoreCase(savedNick.trim()))
+                    ? savedNick : conv.displayName();
+            if (name == null || name.trim().isEmpty() || "null".equalsIgnoreCase(name.trim())) {
+                name = conv.displayName();
+            }
             h.name.setText(name);
 
-            // Avatar initial text
-            if (name != null && !name.isEmpty()) {
+            // Avatar initial text — group shows icon 👥
+            if ("GROUP".equals(conv.type)) {
+                h.avatarText.setText("👥");
+            } else if (name != null && !name.isEmpty()) {
                 h.avatarText.setText(String.valueOf(name.charAt(0)).toUpperCase());
             } else {
                 h.avatarText.setText("?");
@@ -164,7 +401,6 @@ public class ConversationListActivity extends AppCompatActivity {
             // Time preview
             if (conv.lastMessageAt != null && conv.lastMessageAt.length() >= 16) {
                 try {
-                    // Cắt lấy HH:mm hoặc ngày
                     String timeStr = conv.lastMessageAt.replace("T", " ");
                     h.time.setText(timeStr.substring(11, 16));
                 } catch (Exception e) {
@@ -196,6 +432,109 @@ public class ConversationListActivity extends AppCompatActivity {
                 preview = v.findViewById(R.id.convPreview);
                 time = v.findViewById(R.id.convTime);
                 badge = v.findViewById(R.id.convBadge);
+            }
+        }
+    }
+
+    // ─── User Search Adapter ──────────────────────────────────────────────────
+
+    static class UserSearchAdapter extends RecyclerView.Adapter<UserSearchAdapter.VH> {
+        interface OnClick { void onClick(ZoloApi.UserDto user); }
+        private final List<ZoloApi.UserDto> items = new ArrayList<>();
+        private final OnClick onClick;
+
+        UserSearchAdapter(OnClick onClick) { this.onClick = onClick; }
+
+        void setData(List<ZoloApi.UserDto> data) {
+            items.clear();
+            items.addAll(data);
+            notifyDataSetChanged();
+        }
+
+        @NonNull @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_user_search, parent, false);
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH h, int pos) {
+            ZoloApi.UserDto user = items.get(pos);
+            String name = user.displayName != null && !user.displayName.isEmpty()
+                    ? user.displayName : user.username;
+            h.name.setText(name);
+            h.username.setText("@" + (user.username != null ? user.username : ""));
+            h.avatarText.setText(name != null && !name.isEmpty()
+                    ? String.valueOf(name.charAt(0)).toUpperCase() : "?");
+            h.chatButton.setOnClickListener(v -> onClick.onClick(user));
+            h.itemView.setOnClickListener(v -> onClick.onClick(user));
+        }
+
+        @Override public int getItemCount() { return items.size(); }
+
+        static class VH extends RecyclerView.ViewHolder {
+            TextView avatarText, name, username;
+            ImageButton chatButton;
+            VH(@NonNull View v) {
+                super(v);
+                avatarText = v.findViewById(R.id.searchUserAvatarText);
+                name = v.findViewById(R.id.searchUserName);
+                username = v.findViewById(R.id.searchUserUsername);
+                chatButton = v.findViewById(R.id.searchUserChatButton);
+            }
+        }
+    }
+
+    // ─── Group Member Select Adapter ──────────────────────────────────────────
+
+    static class GroupMemberAdapter extends RecyclerView.Adapter<GroupMemberAdapter.VH> {
+        interface OnToggle { void onToggle(ZoloApi.UserDto user, boolean selected); }
+        private final List<ZoloApi.UserDto> items;
+        private final Set<Long> selectedIds;
+        private final OnToggle onToggle;
+
+        GroupMemberAdapter(List<ZoloApi.UserDto> items, Set<Long> selectedIds, OnToggle onToggle) {
+            this.items = items;
+            this.selectedIds = selectedIds;
+            this.onToggle = onToggle;
+        }
+
+        @NonNull @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_group_member_select, parent, false);
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH h, int pos) {
+            ZoloApi.UserDto user = items.get(pos);
+            String name = user.displayName != null && !user.displayName.isEmpty()
+                    ? user.displayName : user.username;
+            h.name.setText(name);
+            h.username.setText("@" + (user.username != null ? user.username : ""));
+            h.avatarText.setText(name != null && !name.isEmpty()
+                    ? String.valueOf(name.charAt(0)).toUpperCase() : "?");
+            h.checkbox.setChecked(selectedIds.contains(user.id));
+            h.itemView.setOnClickListener(v -> {
+                boolean nowSelected = !selectedIds.contains(user.id);
+                h.checkbox.setChecked(nowSelected);
+                onToggle.onToggle(user, nowSelected);
+            });
+        }
+
+        @Override public int getItemCount() { return items.size(); }
+
+        static class VH extends RecyclerView.ViewHolder {
+            CheckBox checkbox;
+            TextView avatarText, name, username;
+            VH(@NonNull View v) {
+                super(v);
+                checkbox = v.findViewById(R.id.groupMemberCheckbox);
+                avatarText = v.findViewById(R.id.groupMemberAvatarText);
+                name = v.findViewById(R.id.groupMemberName);
+                username = v.findViewById(R.id.groupMemberUsername);
             }
         }
     }
