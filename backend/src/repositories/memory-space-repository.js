@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
+    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -31,6 +31,63 @@ export class MemorySpaceRepository {
       .sort((left, right) => right.id - left.id);
     const items = rows.slice(0, limit).map(({ spaceId: _spaceId, ...row }) => row);
     return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
+  }
+
+  async inviteFriendIds(userId, targetId = null) {
+    const friends = targetId == null ? await this.users.listFriends(userId) : [await this.users.findUserById(targetId)];
+    const result = [];
+    const actor = await this.users.findUserById(userId);
+    if (actor?.accountStatus !== 'ACTIVE') return result;
+    for (const friend of friends) {
+      if (friend?.accountStatus === 'ACTIVE' && await this.users.areFriends(userId, friend.id)
+          && !await this.users.areBlocked(userId, friend.id)) result.push(friend.id);
+    }
+    return result;
+  }
+
+  pendingMemberRecipientIds(spaceId) {
+    return this.data.memberInvitations.filter((row) => row.spaceId === spaceId
+      && row.status === 'PENDING' && Date.parse(row.expiresAt) > Date.now()).map((row) => row.recipientId);
+  }
+
+  findPendingMemberInvitation(spaceId, recipientId) {
+    return this.data.memberInvitations.find((row) => row.spaceId === spaceId && row.recipientId === recipientId
+      && row.status === 'PENDING' && Date.parse(row.expiresAt) > Date.now());
+  }
+
+  createMemberInvitation(spaceId, inviterId, recipientId, expiresAt) {
+    const item = { id: this.data.nextMemberInvitationId++, spaceId, inviterId, recipientId, expiresAt,
+      status: 'PENDING', createdAt: new Date().toISOString(), respondedAt: null };
+    this.data.memberInvitations.push(item);
+    return { ...item };
+  }
+
+  findMemberInvitation(id) {
+    const item = this.data.memberInvitations.find((row) => row.id === id);
+    return item ? { ...item } : null;
+  }
+
+  async listMemberInvitations({ spaceId = null, recipientId = null, before = null, pendingOnly = false }) {
+    const rows = this.data.memberInvitations.filter((row) => this.findSpaceForUpdate(row.spaceId)
+      && (spaceId == null || row.spaceId === spaceId) && (recipientId == null || row.recipientId === recipientId)
+      && (before == null || row.id < before)
+      && (!pendingOnly || (row.status === 'PENDING' && Date.parse(row.expiresAt) > Date.now())))
+      .sort((left, right) => right.id - left.id);
+    const items = await Promise.all(rows.slice(0, 50).map(async (row) => {
+      const space = this.findSpaceForUpdate(row.spaceId);
+      const sender = await this.users.findUserById(row.inviterId);
+      const recipient = await this.users.findUserById(row.recipientId);
+      return { ...row, spaceName: space.name, spaceDescription: space.description,
+        inviterName: sender?.displayName ?? 'Thành viên UniSpace',
+        recipientName: recipient?.displayName, recipientUsername: recipient?.username,
+        status: row.status === 'PENDING' && Date.parse(row.expiresAt) <= Date.now() ? 'EXPIRED' : row.status };
+    }));
+    return { items, nextBefore: rows.length > 50 ? items.at(-1).id : null };
+  }
+
+  resolveMemberInvitation(id, status) {
+    const item = this.data.memberInvitations.find((row) => row.id === id && row.status === 'PENDING');
+    if (item) Object.assign(item, { status, respondedAt: new Date().toISOString() });
   }
 
   createInvite(spaceId, userId, { tokenHash, expiresAt, maxUses }) {

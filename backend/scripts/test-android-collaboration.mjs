@@ -40,6 +40,10 @@ container.authService.refresh = async (...args) => {
     return refreshSession(...args);
 };
 const app = express();
+// A local PNG fixture lets Android verify that friend avatars load without external services.
+app.get('/__test/member-avatar.png', (_req, res) => res.type('png').send(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGOISP30nxLMMGrAqAGjBgwXAwCEoK4f/pwOKwAAAABJRU5ErkJggg==', 'base64')));
+
 // Coordination only: mutations and realtime clients run on the two Android devices.
 const twoAndroid = {};
 app.get('/__test/two-android', (_req, res) => res.json({

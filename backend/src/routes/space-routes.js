@@ -39,6 +39,27 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     response.status(status).json({ success: true, data });
   };
 
+  router.get('/member-invitations', respond((request) => spaceService.listIncomingMemberInvitations(
+    actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
+  )));
+  router.post('/member-invitations/:invitationId/respond', validateBody(z.object({
+    action: z.enum(['ACCEPT', 'DECLINE']),
+  }).strict()), respond((request) => spaceService.respondMemberInvitation(
+    actor(request), id.parse(request.params.invitationId), request.body.action,
+  )));
+  router.get('/:spaceId/invite-friends', respond((request) => spaceService.inviteFriends(spaceId(request), actor(request))));
+  router.get('/:spaceId/member-invitations', respond((request) => spaceService.listSentMemberInvitations(
+    spaceId(request), actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
+  )));
+  router.post('/:spaceId/member-invitations', validateBody(z.object({
+    recipientId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  }).strict()), respond((request) => spaceService.sendMemberInvitation(
+    spaceId(request), actor(request), request.body.recipientId,
+  ), 201));
+  router.delete('/:spaceId/member-invitations/:invitationId', respond((request) => spaceService.revokeMemberInvitation(
+    spaceId(request), actor(request), id.parse(request.params.invitationId),
+  )));
+
   const inviteToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
   const inviteLimiter = rateLimit({
     windowMs: 60_000, limit: 30, keyGenerator: (request) => String(request.auth.userId),

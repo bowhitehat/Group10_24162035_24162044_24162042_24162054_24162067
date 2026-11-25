@@ -467,6 +467,23 @@ CREATE TABLE IF NOT EXISTS `space_invites` (
     CONSTRAINT `fk_space_invites_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS `space_member_invitations` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `space_id` BIGINT UNSIGNED NOT NULL,
+    `inviter_id` BIGINT UNSIGNED NULL,
+    `recipient_id` BIGINT UNSIGNED NOT NULL,
+    `status` ENUM('PENDING', 'ACCEPTED', 'DECLINED', 'REVOKED') NOT NULL DEFAULT 'PENDING',
+    `expires_at` DATETIME(3) NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `responded_at` DATETIME(3) NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_space_member_invitation_pending` (`space_id`, `recipient_id`, `status`, `expires_at`),
+    KEY `idx_space_member_invitation_inbox` (`recipient_id`, `status`, `id`),
+    CONSTRAINT `fk_space_member_invitation_space` FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_space_member_invitation_inviter` FOREIGN KEY (`inviter_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+    CONSTRAINT `fk_space_member_invitation_recipient` FOREIGN KEY (`recipient_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS `space_roles` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `space_id` BIGINT UNSIGNED NOT NULL,
