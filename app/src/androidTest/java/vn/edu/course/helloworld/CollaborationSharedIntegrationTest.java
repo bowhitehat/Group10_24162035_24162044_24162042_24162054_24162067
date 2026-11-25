@@ -379,7 +379,7 @@ public class CollaborationSharedIntegrationTest {
     private void waitForText(String text) throws Exception {
         AssertionError last = null;
         for (int i = 0; i < 80; i++) {
-            try { onView(withText(text)).check(matches(isDisplayed())); return; }
+            try { onView(isRoot()).check(matches(hasDescendant(allOf(withText(text), isDisplayed())))); return; }
             catch (androidx.test.espresso.NoMatchingViewException | AssertionError error) {
                 last = new AssertionError(error);
                 Thread.sleep(100);

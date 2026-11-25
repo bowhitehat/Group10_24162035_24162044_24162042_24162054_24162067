@@ -1,5 +1,31 @@
 # Test UniSpace (TV3)
 
+## Giao diện UniSpace mới
+
+TV3 dùng giao diện tối lấy cảm hứng từ Discord. Thanh bên trái cho phép đổi UniSpace, về danh sách hoặc tạo nhóm. Thanh dưới hiển thị tên tài khoản đang đăng nhập và vai trò hiện tại. Các tab luôn hiển thị đủ trên màn hình điện thoại.
+
+| Tab | Chức năng |
+| --- | --- |
+| Kênh | Mở chat, mở Cộng tác, tạo kênh, xem và khôi phục kênh lưu trữ |
+| Thành viên | Xem danh sách, thêm/xóa thành viên và đổi vai trò |
+| Vai trò | Xem quyền, tạo/sửa/xóa vai trò tùy chỉnh |
+| Quản trị | Nhật ký, sửa UniSpace, chuyển Owner, lưu trữ hoặc rời nhóm |
+
+Các hướng dẫn bên dưới vẫn áp dụng. Chọn tab tương ứng trước khi thực hiện. Nút quản trị xuất hiện theo quyền do backend cung cấp. Theme tối chỉ áp dụng cho UniSpace; màn hình chat và Cộng tác sử dụng thiết kế riêng của các module.
+
+### Test giao diện TV3
+
+1. Đăng nhập Minh, mở UniSpace từ Home. Tạo nhóm có mô tả và vài kênh. Đổi nhóm bằng thanh bên trái rồi dùng nút trang chủ để trở lại danh sách.
+2. Chuyển qua cả bốn tab. Kiểm tra tên nhóm dài, dòng mô tả, danh sách thành viên và số người của mỗi vai trò.
+3. Trong **Kênh**, tạo một kênh, mở chat, lưu trữ rồi khôi phục. Kiểm tra Cộng tác mở đúng nhóm hiện tại.
+4. Trong **Vai trò**, tạo vai trò mới. Hộp thoại và ô nhập dùng nền tối, có thể cuộn khi mở bàn phím.
+5. Trong **Quản trị**, mở nhật ký rồi quay lại. Mở chuyển Owner và hủy để kiểm tra không thay đổi quyền khi chưa xác nhận.
+6. Đổi sang Bảo Trân với vai trò Member. Kiểm tra không thấy nút quản lý kênh, thêm thành viên, tạo vai trò, nhật ký hay chuyển Owner.
+7. Xoay màn hình hoặc đổi cỡ chữ điện thoại. Nhóm, tab đang chọn được giữ khi tạo lại Activity và nội dung dài có thể cuộn.
+
+Test máy ảo tự động nằm trong UniSpaceInterfaceTest, chỉ chạy khi bật tham số tv3Integration=true trên backend kiểm thử riêng backend/scripts/test-android-collaboration.mjs. Test sử dụng API/MySQL thật để kiểm tra thao tác, không dùng màn hình mẫu.
+
+
 ## Chạy local không cần MySQL
 
 Từ thư mục gốc của project, chạy trong PowerShell:
