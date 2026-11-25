@@ -2,7 +2,7 @@
 
 ## Giao diện UniSpace mới
 
-TV3 dùng giao diện tối lấy cảm hứng từ Discord. Thanh bên trái cho phép đổi UniSpace, về danh sách hoặc tạo nhóm. Thanh dưới hiển thị tên tài khoản đang đăng nhập và vai trò hiện tại. Các tab luôn hiển thị đủ trên màn hình điện thoại.
+TV3 dùng giao diện nền trắng lấy cảm hứng từ bố cục Discord. Thanh bên trái cho phép đổi UniSpace, về danh sách hoặc tạo nhóm. Thanh dưới hiển thị tên tài khoản đang đăng nhập và vai trò hiện tại. Các tab luôn hiển thị đủ trên màn hình điện thoại.
 
 | Tab | Chức năng |
 | --- | --- |
@@ -11,14 +11,14 @@ TV3 dùng giao diện tối lấy cảm hứng từ Discord. Thanh bên trái ch
 | Vai trò | Xem quyền, tạo/sửa/xóa vai trò tùy chỉnh |
 | Quản trị | Nhật ký, sửa UniSpace, chuyển Owner, lưu trữ hoặc rời nhóm |
 
-Các hướng dẫn bên dưới vẫn áp dụng. Chọn tab tương ứng trước khi thực hiện. Nút quản trị xuất hiện theo quyền do backend cung cấp. Theme tối chỉ áp dụng cho UniSpace; màn hình chat và Cộng tác sử dụng thiết kế riêng của các module.
+Các hướng dẫn bên dưới vẫn áp dụng. Chọn tab tương ứng trước khi thực hiện. Nút quản trị xuất hiện theo quyền do backend cung cấp. Theme sáng của UniSpace có chữ tối, nền trắng và điểm nhấn tím xanh; màn hình chat và Cộng tác sử dụng thiết kế riêng của các module.
 
 ### Test giao diện TV3
 
 1. Đăng nhập Minh, mở UniSpace từ Home. Tạo nhóm có mô tả và vài kênh. Đổi nhóm bằng thanh bên trái rồi dùng nút trang chủ để trở lại danh sách.
 2. Chuyển qua cả bốn tab. Kiểm tra tên nhóm dài, dòng mô tả, danh sách thành viên và số người của mỗi vai trò.
 3. Trong **Kênh**, tạo một kênh, mở chat, lưu trữ rồi khôi phục. Kiểm tra Cộng tác mở đúng nhóm hiện tại.
-4. Trong **Vai trò**, tạo vai trò mới. Hộp thoại và ô nhập dùng nền tối, có thể cuộn khi mở bàn phím.
+4. Trong **Vai trò**, tạo vai trò mới. Hộp thoại và ô nhập dùng nền sáng, có thể cuộn khi mở bàn phím.
 5. Trong **Quản trị**, mở nhật ký rồi quay lại. Mở chuyển Owner và hủy để kiểm tra không thay đổi quyền khi chưa xác nhận.
 6. Đổi sang Bảo Trân với vai trò Member. Kiểm tra không thấy nút quản lý kênh, thêm thành viên, tạo vai trò, nhật ký hay chuyển Owner.
 7. Xoay màn hình hoặc đổi cỡ chữ điện thoại. Nhóm, tab đang chọn được giữ khi tạo lại Activity và nội dung dài có thể cuộn.
