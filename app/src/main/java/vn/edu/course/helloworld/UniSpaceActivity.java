@@ -44,6 +44,15 @@ public class UniSpaceActivity extends AppCompatActivity {
     private boolean viewingAudit;
     private int selectedTab;
     private String currentDisplayName = "";
+    private String pendingInvite;
+    private final ActivityResultLauncher<com.journeyapps.barcodescanner.ScanOptions> inviteScanner =
+            registerForActivityResult(new com.journeyapps.barcodescanner.ScanContract(), result -> {
+                if (result.getContents() != null) {
+                    String token = SpaceInviteLink.tokenFrom(result.getContents());
+                    if (token == null) showError("Mã QR không phải lời mời UniSpace hợp lệ.");
+                    else previewInvite(token);
+                }
+            });
     private JSONArray knownSpaces = new JSONArray();
     private Runnable afterLocalNetworkPermission;
     private Consumer<String> localNetworkFailure;
@@ -72,10 +81,12 @@ public class UniSpaceActivity extends AppCompatActivity {
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
                 .setAppearanceLightNavigationBars(true);
         api.configure(this);
+        pendingInvite = SpaceInviteLink.tokenFrom(getIntent().getStringExtra("invite_token"));
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
             viewingAudit = savedInstanceState.getBoolean("viewingAudit");
             selectedTab = savedInstanceState.getInt("selectedTab");
+            pendingInvite = savedInstanceState.getString("pendingInvite", pendingInvite);
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -100,11 +111,14 @@ public class UniSpaceActivity extends AppCompatActivity {
         outState.putLong("spaceId", spaceId);
         outState.putBoolean("viewingAudit", viewingAudit);
         outState.putInt("selectedTab", selectedTab);
+        outState.putString("pendingInvite", pendingInvite);
     }
 
     private void reload() {
         if (!api.isSignedIn()) {
             renderLogin();
+        } else if (pendingInvite != null) {
+            previewInvite(pendingInvite);
         } else if (spaceId == 0) {
             loadList();
         } else if (viewingAudit) {
@@ -115,6 +129,8 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void renderLogin() {
+        if (pendingInvite != null) getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
+                .putString("pending_space_invite", pendingInvite).apply();
         viewingAudit = false;
         spaceId = 0;
         resetContent("UniSpace");
@@ -147,6 +163,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                     "Kết nối với nhóm, trao đổi ý tưởng và cùng nhau hoàn thành công việc.");
             button(binding.spaceContent, "+ Tạo UniSpace", () -> nameDialog(
                     "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
+            button(binding.spaceContent, "Tham gia bằng lời mời", this::enterInvite);
             label("UniSpace đã tham gia · " + knownSpaces.length(), true);
             if (knownSpaces.length() == 0) {
                 empty("Chưa có không gian nào", "Tạo UniSpace đầu tiên và mời mọi người cùng tham gia.");
@@ -225,7 +242,10 @@ public class UniSpaceActivity extends AppCompatActivity {
         } else if (selectedTab == 1) {
             hero("CÙNG NHAU KẾT NỐI", "Thành viên",
                     members.length() + " người trong không gian này. Vai trò quyết định quyền quản lý của từng người.");
-            if (manageMembers) button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
+            if (manageMembers) {
+                button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
+                button(binding.spaceContent, "Link và QR mời", () -> manageInvites(base, null));
+            }
             label("Mọi người · " + members.length(), true);
             for (int i = 0; i < members.length(); i++) {
                 JSONObject member = members.optJSONObject(i);
@@ -380,6 +400,152 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void empty(String title, String summary) {
         card(title, summary, null);
+    }
+
+    private void enterInvite() {
+        LinearLayout fields = form();
+        EditText input = field(fields, "Link hoặc mã mời", "", 200, InputType.TYPE_CLASS_TEXT);
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("Tham gia UniSpace").setView(scrollForm(fields))
+                .setNegativeButton("Hủy", null).setNeutralButton("Quét QR", (view, which) -> {
+                    com.journeyapps.barcodescanner.ScanOptions options = new com.journeyapps.barcodescanner.ScanOptions();
+                    options.setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE);
+                    options.setPrompt("Quét QR mời vào UniSpace");
+                    options.setBeepEnabled(false);
+                    options.setOrientationLocked(false);
+                    inviteScanner.launch(options);
+                }).setPositiveButton("Xem lời mời", null).show();
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String token = SpaceInviteLink.tokenFrom(UiUtils.text(input.getText()));
+            if (token == null) { input.setError("Nhập link hoặc mã mời UniSpace hợp lệ"); return; }
+            dialog.dismiss();
+            previewInvite(token);
+        });
+    }
+
+    private void clearInvite() {
+        pendingInvite = null;
+        getIntent().removeExtra("invite_token");
+    }
+
+    private void previewInvite(String token) {
+        pendingInvite = token;
+        if (knownSpaces.length() == 0) {
+            resetContent("Tham gia UniSpace");
+            renderRail();
+            profile("Lời mời UniSpace");
+            hero("LỜI MỜI UNISPACE", "Kết nối cùng nhóm", "Xem thông tin và xác nhận trước khi tham gia.");
+            button(binding.spaceContent, "Nhập lời mời khác", () -> { clearInvite(); enterInvite(); });
+        }
+        run(() -> api.spaces("POST", "/invites/preview", new JSONObject().put("token", token)), result -> {
+            JSONObject invitation = (JSONObject) result;
+            new MaterialAlertDialogBuilder(this).setTitle("Lời mời: " + invitation.optString("name"))
+                    .setMessage(invitation.optString("description", "") + "\nHết hạn: "
+                            + auditTime(invitation.optString("expiresAt"))
+                            + "\nCòn " + invitation.optInt("remainingUses") + " lượt tham gia.")
+                    .setNegativeButton("Hủy", (dialog, which) -> { clearInvite(); loadList(); })
+                    .setOnCancelListener(dialog -> { clearInvite(); loadList(); })
+                    .setPositiveButton(invitation.optBoolean("alreadyMember") ? "Mở UniSpace" : "Tham gia",
+                            (dialog, which) -> {
+                                if (invitation.optBoolean("alreadyMember")) {
+                                    clearInvite();
+                                    loadSpace(invitation.optLong("spaceId"));
+                                } else {
+                                    run(() -> api.spaces("POST", "/invites/accept", new JSONObject().put("token", token)),
+                                            accepted -> {
+                                                clearInvite();
+                                                selectedTab = 0;
+                                                loadSpace(((JSONObject) accepted).optLong("spaceId"));
+                                            });
+                                }
+                            }).show();
+        });
+    }
+
+    private void manageInvites(String base, @Nullable Long before) {
+        run(() -> api.spaces("GET", base + "/invites" + (before == null ? "" : "?before=" + before), null), result -> {
+            JSONObject page = (JSONObject) result;
+            JSONArray items = page.optJSONArray("items");
+            java.util.List<String> titles = new java.util.ArrayList<>();
+            titles.add("+ Tạo lời mời");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject invite = items.optJSONObject(i);
+                String status = !invite.isNull("revokedAt") ? "Đã thu hồi"
+                        : invite.optInt("uses") >= invite.optInt("maxUses") ? "Đã hết lượt" : "Hết hạn "
+                        + auditTime(invite.optString("expiresAt"));
+                titles.add("#" + invite.optLong("id") + " · " + invite.optInt("uses") + "/"
+                        + invite.optInt("maxUses") + " lượt\n" + status);
+            }
+            long next = page.optLong("nextBefore");
+            if (next > 0) titles.add("Xem lời mời cũ hơn");
+            new MaterialAlertDialogBuilder(this).setTitle("Link và QR mời")
+                    .setItems(titles.toArray(new String[0]), (dialog, index) -> {
+                        if (index == 0) { createInvite(base); return; }
+                        if (index > items.length()) { manageInvites(base, next); return; }
+                        JSONObject invite = items.optJSONObject(index - 1);
+                        if (!invite.isNull("revokedAt")) {
+                            Toast.makeText(this, "Lời mời đã thu hồi", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        confirm("Thu hồi lời mời #" + invite.optLong("id") + "?",
+                                "Link và QR này sẽ không cho phép tham gia nữa.",
+                                () -> mutate("DELETE", base + "/invites/" + invite.optLong("id"), null,
+                                        () -> manageInvites(base, null)));
+                    }).setNegativeButton("Đóng", null).show();
+        });
+    }
+
+    private void createInvite(String base) {
+        LinearLayout fields = form();
+        TextView durationLabel = new TextView(this);
+        durationLabel.setText("Hạn dùng");
+        fields.addView(durationLabel);
+        Spinner duration = new Spinner(this);
+        String[] names = {"1 giờ", "24 giờ", "7 ngày", "30 ngày"};
+        int[] hours = {1, 24, 168, 720};
+        duration.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        duration.setSelection(1);
+        fields.addView(duration);
+        EditText uses = field(fields, "Số lượt tham gia (1–1000)", "10", 4, InputType.TYPE_CLASS_NUMBER);
+        submitDialog("Tạo lời mời", fields, () -> {
+            int limit;
+            try { limit = Integer.parseInt(UiUtils.text(uses.getText())); }
+            catch (NumberFormatException invalid) { uses.setError("Nhập số lượt từ 1 đến 1000"); return false; }
+            if (limit < 1 || limit > 1000) { uses.setError("Nhập số lượt từ 1 đến 1000"); return false; }
+            final int maxUses = limit;
+            final int expiryHours = hours[duration.getSelectedItemPosition()];
+            run(() -> api.spaces("POST", base + "/invites", new JSONObject()
+                            .put("expiresInHours", expiryHours).put("maxUses", maxUses)),
+                    result -> showCreatedInvite((JSONObject) result));
+            return true;
+        });
+    }
+
+    private void showCreatedInvite(JSONObject invite) {
+        String link = invite.optString("link");
+        LinearLayout fields = form();
+        QrCodeView qr = new QrCodeView(this);
+        qr.setContent(link);
+        qr.setContentDescription("QR mời vào UniSpace");
+        fields.addView(qr, new LinearLayout.LayoutParams(-1, dp(220)));
+        TextView info = new TextView(this);
+        info.setText("Hết hạn: " + auditTime(invite.optString("expiresAt")) + "\n"
+                + invite.optInt("maxUses") + " lượt tham gia\n\n"
+                + "Sao chép hoặc chia sẻ link trước khi đóng. Bạn có thể thu hồi trong danh sách lời mời.");
+        info.setPadding(0, dp(12), 0, dp(12));
+        fields.addView(info);
+        new MaterialAlertDialogBuilder(this).setTitle("Link và QR đã tạo").setView(scrollForm(fields))
+                .setNegativeButton("Đóng", null)
+                .setPositiveButton("Sao chép link", (dialog, which) -> {
+                    ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Lời mời UniSpace", link));
+                    Toast.makeText(this, "Đã sao chép link mời", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Chia sẻ", (dialog, which) -> {
+                    android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                            .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link);
+                    startActivity(android.content.Intent.createChooser(share, "Mời vào UniSpace"));
+                }).show();
     }
 
     private void transferOwner(JSONArray members, String base, Runnable refresh) {

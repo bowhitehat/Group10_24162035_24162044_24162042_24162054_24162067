@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { assert } from '../utils/api-error.js';
 
 const defaultRoles = [
@@ -103,6 +104,78 @@ export class SpaceService {
 
   requireOwner(access) {
     assert(access.isOwner, 403, 'SPACE_OWNER_REQUIRED', 'Chỉ chủ UniSpace có quyền thực hiện');
+  }
+
+  createInvite(spaceId, userId, { expiresInHours, maxUses }) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      requirePermission(access, 'manageMembers');
+      const token = randomBytes(32).toString('base64url');
+      const invite = await tx.createInvite(spaceId, userId, {
+        tokenHash: this.inviteHash(token), maxUses,
+        expiresAt: new Date(Date.now() + expiresInHours * 3600000).toISOString(),
+      });
+      await tx.appendAudit(spaceId, userId, 'INVITE_CREATED', invite.id, 'Tạo lời mời vào UniSpace',
+        { expiresAt: invite.expiresAt, maxUses });
+      return { ...invite, token, link: 'zolo://invite/' + token };
+    });
+  }
+
+  inviteHash(token) {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  listInvites(spaceId, userId, before) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      requirePermission(access, 'manageMembers');
+      const items = await tx.listInvites(spaceId, before);
+      return { items, nextBefore: items.length === 50 ? items.at(-1).id : null };
+    });
+  }
+
+  revokeInvite(spaceId, userId, inviteId) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      requirePermission(access, 'manageMembers');
+      const invite = await tx.findInviteById(spaceId, inviteId);
+      assert(invite, 404, 'INVITE_NOT_FOUND', 'Không tìm thấy lời mời');
+      if (!invite.revokedAt) {
+        await tx.revokeInvite(spaceId, inviteId);
+        await tx.appendAudit(spaceId, userId, 'INVITE_REVOKED', inviteId, 'Thu hồi lời mời vào UniSpace',
+          { inviteId });
+      }
+      return { revoked: true };
+    });
+  }
+
+  async useInvite(userId, token, accept = false) {
+    const hash = this.inviteHash(token);
+    const found = await this.spaces.findInvite(hash);
+    assert(found, 404, 'INVITE_NOT_FOUND', 'Không tìm thấy lời mời');
+    return this.spaces.transaction(async (tx) => {
+      // Lock Space first, as all TV3 mutations do, then re-read the invite under lock.
+      const space = await tx.findSpaceForUpdate(found.spaceId);
+      assert(space, 404, 'INVITE_NOT_FOUND', 'Không tìm thấy lời mời hoặc UniSpace');
+      const invite = await tx.findInvite(hash, { forUpdate: true });
+      assert(invite && !invite.revokedAt, 410, 'INVITE_REVOKED', 'Lời mời đã được thu hồi');
+      assert(Date.parse(invite.expiresAt) > Date.now(), 410, 'INVITE_EXPIRED', 'Lời mời đã hết hạn');
+      const user = await tx.findJoiningUser(userId);
+      assert(user, 403, 'INVITE_USER_INACTIVE', 'Tài khoản không còn hoạt động');
+      const members = await tx.listMembers(space.id);
+      const existing = members.some((member) => member.userId === userId);
+      assert(existing || invite.uses < invite.maxUses, 410, 'INVITE_EXHAUSTED', 'Lời mời đã hết lượt tham gia');
+      if (accept && !existing) {
+        const role = (await tx.listRoles(space.id)).find((item) => item.isDefault && item.name === 'Member');
+        assert(role, 409, 'SPACE_ROLES_REQUIRED', 'UniSpace chưa có vai trò Member');
+        await tx.setMember(space.id, userId, role.id);
+        await this.syncMembership(tx, space, { userId, role });
+        await tx.consumeInvite(invite.id);
+        await tx.appendAudit(space.id, userId, 'MEMBER_JOINED_BY_INVITE', userId,
+          user.displayName + ' tham gia qua lời mời',
+          { inviteId: invite.id, username: user.username, role: 'Member' });
+      }
+      return { spaceId: space.id, name: space.name, description: space.description,
+        expiresAt: invite.expiresAt, remainingUses: Math.max(0, invite.maxUses - invite.uses - (accept && !existing ? 1 : 0)),
+        alreadyMember: existing, joined: accept };
+    });
   }
 
   transferOwner(spaceId, userId, newOwnerId) {

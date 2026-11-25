@@ -322,6 +322,138 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       { question: 'Bình chọn sau khôi phục?', options: ['A', 'B'] });
   }, 30_000);
 
+  it('joins through invites once with real MySQL while preserving chat and TV4 data', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Mời vào nhóm dùng chung' });
+    const path = '/spaces/' + space.id;
+    const group = groups + '/' + space.id;
+    const { channels: [channel] } = await send(api, owner, 'get', path, 200);
+    const message = await send(api, owner, 'post', '/conversations/' + channel.conversationId + '/messages', 201,
+      { content: 'Tin nhắn trước lời mời' });
+    await send(api, owner, 'post', group + '/enable', 200);
+    const poll = await send(api, owner, 'post', group + '/polls', 201, { question: 'Tham gia?', options: ['A', 'B'] });
+    const task = await send(api, owner, 'post', group + '/tasks', 201,
+      { title: 'Task trước lời mời', description: null, assigneeId: null, dueDate: null });
+    const archived = await send(api, owner, 'post', path + '/channels', 201, { name: 'giữ-lưu-trữ' });
+    await send(api, owner, 'delete', path + '/channels/' + archived.id, 200);
+    const invite = await send(api, owner, 'post', path + '/invites', 201, { maxUses: 2, expiresInHours: 1 });
+    const [[saved]] = await pool.execute('SELECT token_hash FROM space_invites WHERE id = ?', [invite.id]);
+    expect(saved.token_hash).toHaveLength(64);
+    expect(saved.token_hash).not.toBe(invite.token);
+    expect(Date.parse(invite.expiresAt) - Date.now()).toBeGreaterThan(3500000);
+    expect(await send(api, member, 'post', '/spaces/invites/preview', 200, { token: invite.token }))
+      .toMatchObject({ name: space.name, spaceId: space.id, remainingUses: 2, alreadyMember: false });
+    await send(api, member, 'get', path, 404);
+    const joined = await Promise.all(Array.from({ length: 6 }, () =>
+      send(api, member, 'post', '/spaces/invites/accept', 200, { token: invite.token })));
+    expect(joined.filter((row) => !row.alreadyMember)).toHaveLength(1);
+    const detail = await send(api, member, 'get', path, 200);
+    expect(detail.access.role.name).toBe('Member');
+    expect(detail.channels).toEqual([channel]);
+    const metadata = await send(api, owner, 'get', path + '/invites', 200);
+    expect(metadata.items[0]).toMatchObject({ uses: 1, maxUses: 2 });
+    expect(JSON.stringify(metadata)).not.toContain(invite.token);
+    expect(JSON.stringify(metadata)).not.toContain(saved.token_hash);
+    expect(await send(api, member, 'get', group, 200)).toMatchObject({
+      conversationId: channel.conversationId, channelId: channel.id,
+      polls: [expect.objectContaining({ id: poll.id })], tasks: [expect.objectContaining({ id: task.id })],
+    });
+    expect(await send(api, member, 'get', '/conversations/' + channel.conversationId + '/messages', 200))
+      .toContainEqual(expect.objectContaining({ id: message.id }));
+    const [[closed]] = await pool.execute('SELECT COUNT(*) AS total FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL',
+      [archived.conversationId]);
+    expect(closed.total).toBe(0);
+    const logs = await send(api, owner, 'get', path + '/audit', 200);
+    expect(logs.items.filter((row) => row.action === 'MEMBER_JOINED_BY_INVITE')).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain(invite.token);
+    await send(api, member, 'delete', path + '/members/me', 200);
+    await send(api, member, 'post', '/spaces/invites/accept', 200, { token: invite.token });
+    expect((await send(api, owner, 'get', path + '/invites', 200)).items[0].uses).toBe(2);
+  }, 30_000);
+
+  it('never oversubscribes a last seat and serializes revoke with accept', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Một lượt cuối' });
+    const path = '/spaces/' + space.id;
+    const invite = await send(api, owner, 'post', path + '/invites', 201, { maxUses: 1 });
+    const results = await Promise.all([member, custom].map((actor) =>
+      api.post('/api/v1/spaces/invites/accept').set('Authorization', 'Bearer ' + actor.accessToken).send({ token: invite.token })));
+    expect(results.map((row) => row.status).sort()).toEqual([200, 410]);
+    expect((await send(api, owner, 'get', path, 200)).members).toHaveLength(2);
+    expect((await send(api, owner, 'get', path + '/invites', 200)).items[0].uses).toBe(1);
+    const next = await send(api, owner, 'post', path + '/invites', 201, { maxUses: 1 });
+    const [accepted, revoked] = await Promise.all([
+      api.post('/api/v1/spaces/invites/accept').set('Authorization', 'Bearer ' + outsider.accessToken).send({ token: next.token }),
+      api.delete('/api/v1' + path + '/invites/' + next.id).set('Authorization', 'Bearer ' + owner.accessToken),
+    ]);
+    expect([200, 410]).toContain(accepted.status);
+    expect(revoked.status).toBe(200);
+    const saved = (await send(api, owner, 'get', path + '/invites', 200)).items.find((row) => row.id === next.id);
+    expect(saved.revokedAt).not.toBeNull();
+    expect(saved.uses).toBe(accepted.status === 200 ? 1 : 0);
+    await send(api, outsider, 'post', '/spaces/invites/accept', 410, { token: next.token });
+  }, 30_000);
+
+  it('rolls back invite consumption and rejects expired, revoked, locked-account and archived-space invites', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Lời mời nguyên tử' });
+    const path = '/spaces/' + space.id;
+    const invite = await send(api, owner, 'post', path + '/invites', 201, { maxUses: 1 });
+    const audit = await send(api, owner, 'get', path + '/audit', 200);
+    const append = MySqlSpaceRepository.prototype.appendAudit;
+    const failure = vi.spyOn(MySqlSpaceRepository.prototype, 'appendAudit').mockImplementation(async function (...args) {
+      await append.apply(this, args);
+      throw new Error('Fail after invite join audit');
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try { await send(api, member, 'post', '/spaces/invites/accept', 500, { token: invite.token }); }
+    finally { failure.mockRestore(); errors.mockRestore(); }
+    expect((await send(api, owner, 'get', path, 200)).members).toHaveLength(1);
+    expect((await send(api, owner, 'get', path + '/invites', 200)).items[0].uses).toBe(0);
+    expect(await send(api, owner, 'get', path + '/audit', 200)).toEqual(audit);
+    await pool.execute("UPDATE users SET account_status = 'LOCKED' WHERE id = ?", [member.user.id]);
+    try { await send(api, member, 'post', '/spaces/invites/accept', 403, { token: invite.token }); }
+    finally { await pool.execute("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [member.user.id]); }
+    await pool.execute('UPDATE space_invites SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE id = ?', [invite.id]);
+    expect(await send(api, member, 'post', '/spaces/invites/accept', 410, { token: invite.token }))
+      .toMatchObject({ code: 'INVITE_EXPIRED' });
+    const valid = await send(api, owner, 'post', path + '/invites', 201, {});
+    await send(api, owner, 'delete', path, 200);
+    await send(api, member, 'post', '/spaces/invites/accept', 404, { token: valid.token });
+  }, 30_000);
+
+  it('enforces invite management rights and paginates without leaking token hashes', async () => {
+    const api = sharedApi;
+    const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Quản lý lời mời' });
+    const path = '/spaces/' + space.id;
+    await send(api, owner, 'post', path + '/members', 201, { username: 'bao.tran' });
+    await send(api, member, 'post', path + '/invites', 403, {});
+    await send(api, member, 'get', path + '/invites', 403);
+    await send(api, custom, 'get', path + '/invites', 404);
+    const role = await send(api, owner, 'post', path + '/roles', 201,
+      { name: 'Mời thành viên', permissions: { manageMembers: true } });
+    await send(api, owner, 'patch', path + '/members/' + member.user.id, 200, { roleId: role.id });
+    const invite = await send(api, member, 'post', path + '/invites', 201, { maxUses: 3 });
+    const foreign = await send(api, owner, 'post', '/spaces', 201, { name: 'Nhóm khác' });
+    await send(api, owner, 'delete', '/spaces/' + foreign.id + '/invites/' + invite.id, 404);
+    for (let i = 0; i < 52; i++) await pool.execute(
+      'INSERT INTO space_invites (space_id, created_by, token_hash, expires_at, max_uses) VALUES (?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 1 DAY, 1)',
+      [space.id, owner.user.id, randomUUID().replaceAll('-', '').padEnd(64, '0')]);
+    const first = await send(api, member, 'get', path + '/invites', 200);
+    const second = await send(api, member, 'get', path + '/invites?before=' + first.nextBefore, 200);
+    expect(first.items).toHaveLength(50);
+    expect(second.items).toHaveLength(3);
+    expect(second.nextBefore).toBeNull();
+    expect(new Set([...first.items, ...second.items].map((row) => row.id)).size).toBe(53);
+    await send(api, member, 'delete', path + '/invites/' + invite.id, 200);
+    await send(api, member, 'delete', path + '/invites/' + invite.id, 200);
+    await send(api, custom, 'post', '/spaces/invites/preview', 410, { token: invite.token });
+    const schemaSource = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
+    const ddl = splitSqlStatements(schemaSource).find((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS `space_invites`'));
+    await pool.query(ddl);
+    expect((await send(api, member, 'get', path + '/invites', 200)).items).toEqual(first.items);
+  }, 30_000);
+
   it('transfers exactly one Owner, preserves shared data and lets the former Owner leave', async () => {
     const api = sharedApi;
     const space = await send(api, owner, 'post', '/spaces', 201, { name: 'Chuyển chủ nhóm' });

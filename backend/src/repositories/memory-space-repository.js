@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], nextAuditId: 1, nextRoleId: 1 };
+    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -31,6 +31,43 @@ export class MemorySpaceRepository {
       .sort((left, right) => right.id - left.id);
     const items = rows.slice(0, limit).map(({ spaceId: _spaceId, ...row }) => row);
     return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
+  }
+
+  createInvite(spaceId, userId, { tokenHash, expiresAt, maxUses }) {
+    const invite = { id: this.data.nextInviteId++, spaceId, createdBy: userId,
+      tokenHash, expiresAt, maxUses, uses: 0, revokedAt: null };
+    this.data.invites.push(invite);
+    const { tokenHash: _hash, ...metadata } = invite;
+    return metadata;
+  }
+
+  findInvite(tokenHash) {
+    const invite = this.data.invites.find((row) => row.tokenHash === tokenHash);
+    if (!invite) return null;
+    const { tokenHash: _hash, ...metadata } = invite;
+    return metadata;
+  }
+
+  findInviteById(spaceId, inviteId) {
+    return this.data.invites.find((row) => row.spaceId === spaceId && row.id === inviteId);
+  }
+
+  listInvites(spaceId, before) {
+    return this.data.invites.filter((row) => row.spaceId === spaceId && (!before || row.id < before)).slice(-50).reverse()
+      .map(({ tokenHash: _hash, ...row }) => row);
+  }
+
+  revokeInvite(spaceId, inviteId) {
+    this.data.invites.find((row) => row.spaceId === spaceId && row.id === inviteId).revokedAt = new Date().toISOString();
+  }
+
+  consumeInvite(inviteId) {
+    this.data.invites.find((row) => row.id === inviteId).uses++;
+  }
+
+  async findJoiningUser(userId) {
+    const user = await this.users.findUserById(userId);
+    return user?.accountStatus === 'ACTIVE' ? user : null;
   }
 
   list(userId) {
