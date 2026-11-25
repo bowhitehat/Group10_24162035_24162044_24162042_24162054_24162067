@@ -80,7 +80,7 @@ public class UniSpaceInterfaceTest {
 
             onView(withContentDescription("Tab Thành viên")).perform(click());
             waitFor("+ Thêm thành viên", false);
-            onView(withText("Bảo Trân")).check(matches(isDisplayed()));
+            onView(withText("Bảo Trân")).perform(scrollTo()).check(matches(isDisplayed()));
             capture(screen, "tv3-members");
             onView(withContentDescription("Tab Vai trò")).perform(click());
             waitFor("+ Tạo vai trò", false);

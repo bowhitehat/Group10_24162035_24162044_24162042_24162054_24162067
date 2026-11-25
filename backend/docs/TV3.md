@@ -240,3 +240,35 @@ space-invites.test.js kiểm tra RAM, quyền, dữ liệu đầu vào, rate lim
 collaboration-unispace-mysql.test.js kiểm tra repository MySQL thật, đồng thời, thu hồi, hết hạn, tài khoản bị khóa, phân trang và dữ liệu chat/TV4 cũ.
 SpaceInviteLinkTest kiểm tra bộ phân tích link trên JVM.
 UniSpaceInviteIntegrationTest chạy khi bật tv3Integration=true với backend kiểm thử riêng, giải mã QR thật trên View và kiểm tra UI tạo/thu hồi, clipboard, deep link qua đăng nhập và xác nhận tham gia.
+
+
+## Tìm kiếm và lọc trên Android
+
+- Danh sách UniSpace: tìm theo tên hoặc mô tả trong các không gian tài khoản đã tham gia.
+- Tab Kênh: tìm theo tên hoặc mô tả kênh đang hoạt động; nhập được cả dạng `# thiet ke`.
+- Tab Thành viên: tìm theo tên hiển thị hoặc username, có thể nhập `@bao.tran`. Nút **Vai trò: Tất cả** cho phép chọn Owner, Admin, Member hoặc vai trò tùy chỉnh. Từ khóa và vai trò được kết hợp đồng thời.
+- Tìm kiếm hỗ trợ tiếng Việt không dấu, không phân biệt hoa/thường, bỏ khoảng trắng thừa. Nếu nhập nhiều từ, kết quả phải chứa tất cả các từ.
+- Nút **Xóa** xóa từ khóa; chọn **Tất cả vai trò** để bỏ lọc vai trò. Số kết quả được hiển thị trên danh sách, có thông báo riêng khi không tìm thấy.
+- Giữ từ khóa và vai trò khi đổi tab, tải lại hoặc xoay màn hình. Mở UniSpace khác sẽ đặt lại tìm kênh/thành viên và vai trò. Nếu vai trò đang lọc bị xóa, tải lại sẽ chuyển về Tất cả.
+- Bộ lọc chạy trên dữ liệu API đã cấp quyền, không tìm trong nhóm chưa tham gia, không cấp thêm quyền quản trị, không thay đổi ID hoặc liên kết chat/Cộng tác. Bấm Làm mới để nhận thay đổi từ người khác.
+
+### Cách test thủ công
+
+1. Chuẩn bị một UniSpace có kênh `Thiết kế`, mô tả `Bản vẽ đồ án`; thêm ít nhất hai thành viên có vai trò khác nhau.
+2. Ở danh sách UniSpace, nhập một phần tên/mô tả không dấu rồi nhập từ khóa không tồn tại; kiểm tra số kết quả và nút Xóa.
+3. Mở UniSpace, tab Kênh: thử `thiet ke`, `DO AN`, `# thiet ke`. Mở kênh trong kết quả; ID hội thoại và lịch sử phải đúng kênh đó.
+4. Tab Thành viên: nhập tên không dấu hoặc `@username`, chọn vai trò đúng/sai để kiểm tra kết quả kết hợp; xóa từ khóa và chọn Tất cả để hiện lại toàn bộ.
+5. Giữ bộ lọc rồi đổi tab, bấm Làm mới, xoay màn hình; bộ lọc phải còn. Thử xóa vai trò đang lọc bằng tài khoản Owner, tải lại để kiểm tra trở về Tất cả.
+6. Đăng nhập tài khoản Member và tìm kiếm tương tự; không xuất hiện nút thêm/xóa thành viên, quản lý kênh hoặc đổi vai trò.
+
+### Kiểm thử tự động
+
+`UniSpaceSearchTest` kiểm tra tiếng Việt ở dạng ký tự kết hợp, khoảng trắng Unicode, locale, tên/mô tả, username, kết hợp vai trò theo ID, giữ ID hội thoại và không sửa dữ liệu nguồn.
+
+`UniSpaceSearchIntegrationTest` gồm ba tình huống UI với API/MySQL thật: tìm UniSpace/kênh và mở đúng chat, tìm thành viên kết hợp vai trò/refresh/xoay màn hình, tài khoản Member chỉ thấy dữ liệu và thao tác được phép. Chạy với fixture riêng `backend/scripts/test-android-collaboration.mjs`, không dùng dữ liệu đồ án đang làm.
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --offline
+# Sau khi bật fixture và cài hai APK debug/androidTest lên emulator:
+adb shell am instrument -w -e tv3Integration true -e class vn.edu.course.helloworld.UniSpaceSearchIntegrationTest vn.edu.course.helloworld.test/androidx.test.runner.AndroidJUnitRunner
+```
