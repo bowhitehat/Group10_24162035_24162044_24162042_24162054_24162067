@@ -43,7 +43,7 @@
         <activity android:name=".OtpActivity" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".CollaborationActivity" android:exported="false" />
-        <activity android:name=".UniSpaceActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".UniSpaceActivity" android:theme="@style/Theme.Zolo.UniSpace" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AddFriendActivity" android:exported="false" />
         <activity android:name=".EditProfileActivity" android:exported="false" />
         <activity android:name=".PrivacyActivity" android:exported="false" />

@@ -42,6 +42,9 @@ public class UniSpaceActivity extends AppCompatActivity {
     private long spaceId;
     private boolean busy;
     private boolean viewingAudit;
+    private int selectedTab;
+    private String currentDisplayName = "";
+    private JSONArray knownSpaces = new JSONArray();
     private Runnable afterLocalNetworkPermission;
     private Consumer<String> localNetworkFailure;
     private final ActivityResultLauncher<String> localNetworkPermission = registerForActivityResult(
@@ -64,10 +67,15 @@ public class UniSpaceActivity extends AppCompatActivity {
         binding = ActivityUniSpaceBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
+        androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
+                .setAppearanceLightStatusBars(false);
+        androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
+                .setAppearanceLightNavigationBars(false);
         api.configure(this);
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
             viewingAudit = savedInstanceState.getBoolean("viewingAudit");
+            selectedTab = savedInstanceState.getInt("selectedTab");
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -91,6 +99,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putLong("spaceId", spaceId);
         outState.putBoolean("viewingAudit", viewingAudit);
+        outState.putInt("selectedTab", selectedTab);
     }
 
     private void reload() {
@@ -109,6 +118,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         viewingAudit = false;
         spaceId = 0;
         resetContent("UniSpace");
+        renderRail();
+        profile("Phiên đăng nhập đã hết hạn");
         label("Phiên Zolo đã hết hạn", true);
         label("Hãy đăng nhập lại Zolo để mở các UniSpace của bạn.", false);
         button(binding.spaceContent, "Về màn đăng nhập", () -> {
@@ -120,115 +131,255 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadList() {
-        run(() -> api.spaces("GET", "", null), result -> {
+        run(() -> new JSONObject().put("spaces", api.spaces("GET", "", null))
+                .put("displayName", ZoloApi.get(this).me().displayName), result -> {
+            JSONObject data = (JSONObject) result;
+            currentDisplayName = data.optString("displayName", api.displayName());
             spaceId = 0;
+            selectedTab = 0;
             viewingAudit = false;
+            knownSpaces = data.optJSONArray("spaces");
             resetContent("UniSpace");
-            label("Xin chào, " + api.displayName(), true);
+            binding.spaceSubtitle.setText("Không gian của bạn");
+            renderRail();
+            profile("Tài khoản Zolo");
+            hero("KHÔNG GIAN CỦA BẠN", "Nơi cuộc trò chuyện bắt đầu.",
+                    "Kết nối với nhóm, trao đổi ý tưởng và cùng nhau hoàn thành công việc.");
             button(binding.spaceContent, "+ Tạo UniSpace", () -> nameDialog(
                     "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
-            JSONArray spaces = (JSONArray) result;
-            if (spaces.length() == 0) {
-                label("Bạn chưa tham gia UniSpace nào.", false);
+            label("UniSpace đã tham gia · " + knownSpaces.length(), true);
+            if (knownSpaces.length() == 0) {
+                empty("Chưa có không gian nào", "Tạo UniSpace đầu tiên và mời mọi người cùng tham gia.");
             }
-            for (int i = 0; i < spaces.length(); i++) {
-                JSONObject space = spaces.optJSONObject(i);
+            for (int i = 0; i < knownSpaces.length(); i++) {
+                JSONObject space = knownSpaces.optJSONObject(i);
                 long id = space.optLong("id");
-                card(space.optString("name"), space.optString("description", ""), () -> loadSpace(id));
+                card(space.optString("name"), space.optString("description", "").isEmpty()
+                        ? "Mở không gian của nhóm" : space.optString("description"), () -> loadSpace(id));
             }
-            label("Đang dùng chung phiên đăng nhập Zolo", false);
         });
     }
 
     private void loadSpace(long id) {
-        run(() -> api.spaces("GET", "/" + id, null), result -> {
+        run(() -> new JSONObject()
+                .put("space", api.spaces("GET", "/" + id, null))
+                .put("list", api.spaces("GET", "", null)), result -> {
+            if (spaceId != id) selectedTab = 0;
             spaceId = id;
             viewingAudit = false;
-            renderSpace((JSONObject) result);
+            JSONObject data = (JSONObject) result;
+            knownSpaces = data.optJSONArray("list");
+            renderSpace(data.optJSONObject("space"));
         });
     }
 
     private void renderSpace(JSONObject space) {
         resetContent(space.optString("name"));
-        String description = space.optString("description", "");
-        if (!description.isEmpty()) label(description, false);
-
+        renderRail();
         JSONObject access = space.optJSONObject("access");
         JSONObject role = access.optJSONObject("role");
         JSONObject permissions = role == null ? new JSONObject() : role.optJSONObject("permissions");
+        if (permissions == null) permissions = new JSONObject();
         boolean owner = access.optBoolean("isOwner");
         boolean manageChannels = owner || permissions.optBoolean("manageChannels");
         boolean manageMembers = owner || permissions.optBoolean("manageMembers");
-        label("Vai trò của bạn · " + (owner ? "Owner" : roleName(role)), false);
+        String roleTitle = owner ? "Owner" : roleName(role);
+        JSONArray members = space.optJSONArray("members");
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject self = members.optJSONObject(i);
+            if (self.optLong("userId") == api.userId()) {
+                currentDisplayName = self.optString("displayName", api.displayName());
+                break;
+            }
+        }
+        profile(roleTitle + " · " + space.optString("name"));
+        JSONArray roles = space.optJSONArray("roles");
+        JSONArray channels = space.optJSONArray("channels");
+        binding.spaceSubtitle.setText(members.length() + " thành viên · " + channels.length() + " kênh");
+        renderTabs(space);
         String base = "/" + spaceId;
         Runnable refresh = () -> loadSpace(spaceId);
-
-        if (manageChannels || manageMembers) {
-            button(binding.spaceContent, "Nhật ký quản trị", () -> loadAudit(spaceId, 0));
-        }
-        label("Kênh", true);
-        button(binding.spaceContent, "Mở Cộng tác", () ->
-                startActivity(CollaborationActivity.forSpace(this, spaceId)));
-        JSONArray channels = space.optJSONArray("channels");
-        for (int i = 0; i < channels.length(); i++) {
-            JSONObject channel = channels.optJSONObject(i);
-            card("# " + channel.optString("name"), channel.optString("description", ""),
-                    () -> openChannel(channel, base, manageChannels, refresh));
-        }
-        if (manageChannels) {
-            button(binding.spaceContent, "+ Tạo kênh", () -> nameDialog(
-                    "Tạo kênh", "", "", 100, 300, "POST", base + "/channels", refresh));
-            JSONArray archived = space.optJSONArray("archivedChannels");
-            int count = archived == null ? 0 : archived.length();
-            button(binding.spaceContent, "Kênh đã lưu trữ (" + count + ")",
-                    () -> archivedChannels(archived, base, refresh));
-        }
-
-        label("Thành viên", true);
-        JSONArray members = space.optJSONArray("members");
-        JSONArray roles = space.optJSONArray("roles");
-        for (int i = 0; i < members.length(); i++) {
-            JSONObject member = members.optJSONObject(i);
-            JSONObject memberRole = member.optJSONObject("role");
-            long id = member.optLong("userId");
-            boolean isOther = id != api.userId() && id != space.optLong("ownerId");
-            boolean canRemove = isOther && (owner || (manageMembers
-                    && (memberRole == null || memberRole.optBoolean("isDefault"))));
-            card(member.optString("displayName"),
-                    "@" + member.optString("username") + " · " + roleName(memberRole),
-                    canRemove ? () -> memberActions(member, roles, base, owner, refresh) : null);
-        }
-        if (manageMembers) {
-            button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
-        }
-
-        label("Vai trò", true);
-        for (int i = 0; i < roles.length(); i++) {
-            JSONObject item = roles.optJSONObject(i);
-            JSONObject flags = item.optJSONObject("permissions");
-            String details = flags.optBoolean("manageChannels") ? "Quản lý kênh" : "";
-            if (flags.optBoolean("manageMembers")) {
-                details = details.isEmpty() ? "Quản lý thành viên" : details + " · Quản lý thành viên";
+        if (selectedTab == 0) {
+            hero("KHÔNG GIAN LÀM VIỆC", space.optString("name"),
+                    space.optString("description", "").isEmpty()
+                            ? "Một nơi để nhóm của bạn trò chuyện và làm việc cùng nhau."
+                            : space.optString("description"));
+            button(binding.spaceContent, "Mở Cộng tác", () ->
+                    startActivity(CollaborationActivity.forSpace(this, spaceId)));
+            label("Kênh trò chuyện · " + channels.length(), true);
+            if (channels.length() == 0) empty("Chưa có kênh đang hoạt động", "Kênh của nhóm sẽ xuất hiện tại đây.");
+            for (int i = 0; i < channels.length(); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                card("# " + channel.optString("name"),
+                        channel.optString("description", "").isEmpty() ? "Mở cuộc trò chuyện" : channel.optString("description"),
+                        () -> openChannel(channel, base, manageChannels, refresh));
             }
-            String summary = details.isEmpty() ? "Xem UniSpace và các kênh" : details;
-            summary += "\n" + item.optInt("memberCount") + " thành viên";
-            boolean editable = owner && !item.optBoolean("isSystem", true);
-            card(item.optString("name"), summary,
-                    editable ? () -> roleActions(item, roles, base, refresh) : null);
-        }
-        if (owner) {
-            button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
-            button(binding.spaceContent, "Chuyển quyền Owner", () -> transferOwner(members, base, refresh));
-            button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
-                    "Sửa UniSpace", space.optString("name"), description, 120, 500, "PATCH", base, refresh));
-            button(binding.spaceContent, "Lưu trữ UniSpace", () -> confirm(
-                    "Lưu trữ UniSpace?", "Thành viên sẽ mất quyền truy cập UniSpace và các kênh.",
-                    () -> mutate("DELETE", base, null, this::loadList)));
+            if (manageChannels) {
+                button(binding.spaceContent, "+ Tạo kênh", () -> nameDialog(
+                        "Tạo kênh", "", "", 100, 300, "POST", base + "/channels", refresh));
+                JSONArray archived = space.optJSONArray("archivedChannels");
+                int count = archived == null ? 0 : archived.length();
+                button(binding.spaceContent, "Kênh đã lưu trữ (" + count + ")",
+                        () -> archivedChannels(archived, base, refresh));
+            }
+        } else if (selectedTab == 1) {
+            hero("CÙNG NHAU KẾT NỐI", "Thành viên",
+                    members.length() + " người trong không gian này. Vai trò quyết định quyền quản lý của từng người.");
+            if (manageMembers) button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
+            label("Mọi người · " + members.length(), true);
+            for (int i = 0; i < members.length(); i++) {
+                JSONObject member = members.optJSONObject(i);
+                JSONObject memberRole = member.optJSONObject("role");
+                long id = member.optLong("userId");
+                boolean isOther = id != api.userId() && id != space.optLong("ownerId");
+                boolean canRemove = isOther && (owner || (manageMembers
+                        && (memberRole == null || memberRole.optBoolean("isDefault"))));
+                card(member.optString("displayName"),
+                        "@" + member.optString("username") + " · " + roleName(memberRole),
+                        canRemove ? () -> memberActions(member, roles, base, owner, refresh) : null);
+            }
+        } else if (selectedTab == 2) {
+            hero("PHÂN QUYỀN RÕ RÀNG", "Vai trò", "Mỗi người một vai trò, cùng xây dựng một cộng đồng.");
+            if (owner) button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
+            label("Vai trò của nhóm · " + roles.length(), true);
+            for (int i = 0; i < roles.length(); i++) {
+                JSONObject item = roles.optJSONObject(i);
+                JSONObject flags = item.optJSONObject("permissions");
+                String details = flags.optBoolean("manageChannels") ? "Quản lý kênh" : "";
+                if (flags.optBoolean("manageMembers"))
+                    details = details.isEmpty() ? "Quản lý thành viên" : details + " · Quản lý thành viên";
+                String summary = details.isEmpty() ? "Xem UniSpace và các kênh" : details;
+                summary += "\n" + item.optInt("memberCount") + " thành viên";
+                boolean editable = owner && !item.optBoolean("isSystem", true);
+                card(item.optString("name"), summary, editable ? () -> roleActions(item, roles, base, refresh) : null);
+            }
         } else {
-            button(binding.spaceContent, "Rời UniSpace", () -> confirm(
-                    "Rời UniSpace?", "Bạn cần được thêm lại để xem các kênh.",
-                    () -> mutate("DELETE", base + "/members/me", null, this::loadList)));
+            hero("CÀI ĐẶT KHÔNG GIAN", "Quản trị", "Bạn đang tham gia với vai trò " + roleTitle + ".");
+            if (manageChannels || manageMembers) {
+                label("Hoạt động", true);
+                button(binding.spaceContent, "Nhật ký quản trị", () -> loadAudit(spaceId, 0));
+            }
+            if (owner) {
+                label("Quản lý UniSpace", true);
+                button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
+                        "Sửa UniSpace", space.optString("name"), space.optString("description", ""),
+                        120, 500, "PATCH", base, refresh));
+                button(binding.spaceContent, "Chuyển quyền Owner", () -> transferOwner(members, base, refresh));
+                label("Thao tác cần xác nhận", true);
+                button(binding.spaceContent, "Lưu trữ UniSpace", () -> confirm(
+                        "Lưu trữ UniSpace?", "Thành viên sẽ mất quyền truy cập UniSpace và các kênh.",
+                        () -> mutate("DELETE", base, null, this::loadList)));
+            } else {
+                label("Tư cách thành viên", true);
+                button(binding.spaceContent, "Rời UniSpace", () -> confirm(
+                        "Rời UniSpace?", "Bạn cần được thêm lại để xem các kênh.",
+                        () -> mutate("DELETE", base + "/members/me", null, this::loadList)));
+            }
         }
+    }
+
+    private void renderTabs(JSONObject space) {
+        binding.spaceTabs.removeAllViews();
+        binding.spaceTabsScroll.setVisibility(View.VISIBLE);
+        String[] names = {"Kênh", "Thành viên", "Vai trò", "Quản trị"};
+        int[] icons = {R.drawable.us_ic_hash, R.drawable.us_ic_members, R.drawable.us_ic_shield, R.drawable.us_ic_settings};
+        for (int i = 0; i < names.length; i++) {
+            final int tab = i;
+            MaterialButton choice = new MaterialButton(this);
+            choice.setText(names[i]);
+            choice.setTextSize(11);
+            choice.setAllCaps(false);
+            choice.setMinWidth(0);
+            choice.setMinimumWidth(0);
+            choice.setMinHeight(dp(72));
+            choice.setMinimumHeight(dp(72));
+            choice.setPadding(dp(3), dp(6), dp(3), dp(6));
+            choice.setMaxLines(2);
+            choice.setInsetTop(0);
+            choice.setInsetBottom(0);
+            choice.setCornerRadius(dp(10));
+            choice.setIconResource(icons[i]);
+            choice.setIconSize(dp(16));
+            choice.setIconPadding(dp(5));
+            choice.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
+            int text = getColor(tab == selectedTab ? R.color.us_text : R.color.us_muted);
+            choice.setTextColor(text);
+            choice.setIconTint(android.content.res.ColorStateList.valueOf(text));
+            choice.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    getColor(tab == selectedTab ? R.color.us_accent : R.color.us_surface)));
+            choice.setContentDescription("Tab " + names[i]);
+            choice.setSelected(tab == selectedTab);
+            choice.setOnClickListener(view -> { if (!busy) { selectedTab = tab; renderSpace(space); } });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            params.setMarginEnd(dp(4));
+            binding.spaceTabs.addView(choice, params);
+        }
+
+    }
+
+    private void renderRail() {
+        binding.spaceRail.removeAllViews();
+        railButton("⌂", "Danh sách UniSpace", spaceId == 0, this::loadList);
+        View divider = new View(this);
+        divider.setBackgroundColor(getColor(R.color.us_outline));
+        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(dp(26), dp(1));
+        line.setMargins(0, dp(8), 0, dp(12));
+        binding.spaceRail.addView(divider, line);
+        for (int i = 0; i < knownSpaces.length(); i++) {
+            JSONObject space = knownSpaces.optJSONObject(i);
+            long id = space.optLong("id");
+            railButton(initials(space.optString("name")), "Mở UniSpace " + space.optString("name"),
+                    id == spaceId, () -> loadSpace(id));
+        }
+        railButton("+", "Tạo UniSpace", false, () -> nameDialog(
+                "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
+    }
+
+    private void railButton(String title, String description, boolean active, Runnable action) {
+        TextView icon = text(title, 16, R.color.us_text, true);
+        icon.setGravity(android.view.Gravity.CENTER);
+        icon.setContentDescription(description);
+        icon.setFocusable(true);
+        icon.setBackground(shape(active ? R.color.us_accent : R.color.us_surface, active ? 16 : 24));
+        icon.setSelected(active);
+        icon.setOnClickListener(view -> { if (!busy) action.run(); });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
+        params.bottomMargin = dp(10);
+        binding.spaceRail.addView(icon, params);
+    }
+
+    private void profile(String role) {
+        String name = currentDisplayName.isEmpty() ? api.displayName() : currentDisplayName;
+        binding.spaceProfileAvatar.setText(initials(name));
+        binding.spaceProfileAvatar.setBackground(shape(R.color.us_accent, 12));
+        binding.spaceProfileName.setText(name);
+        binding.spaceProfileRole.setText(role);
+    }
+
+    private String initials(String name) {
+        String[] words = name.trim().split("\\s+");
+        if (words.length == 0 || words[0].isEmpty()) return "U";
+        String value = words[0].substring(0, 1);
+        if (words.length > 1) value += words[words.length - 1].substring(0, 1);
+        return value.toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private void hero(String eyebrow, String title, String summary) {
+        TextView overline = text(eyebrow, 10, R.color.us_accent_text, true);
+        overline.setLetterSpacing(0.12f);
+        overline.setPadding(0, dp(24), 0, dp(10));
+        binding.spaceContent.addView(overline);
+        TextView heading = text(title, 26, R.color.us_text, true);
+        heading.setLineSpacing(dp(2), 1);
+        binding.spaceContent.addView(heading);
+        TextView description = text(summary, 13, R.color.us_muted, false);
+        description.setLineSpacing(dp(3), 1);
+        description.setPadding(0, dp(10), 0, dp(18));
+        binding.spaceContent.addView(description);
+    }
+
+    private void empty(String title, String summary) {
+        card(title, summary, null);
     }
 
     private void transferOwner(JSONArray members, String base, Runnable refresh) {
@@ -483,11 +634,11 @@ public class UniSpaceActivity extends AppCompatActivity {
                                 String method, String path, MutationPayload payload, Runnable refresh) {
         if (busy) return;
         TextView error = new TextView(this);
-        error.setTextColor(getColor(R.color.zolo_primary_dark));
+        error.setTextColor(getColor(R.color.us_danger));
         error.setVisibility(View.GONE);
         fields.addView(error);
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(title).setView(fields).setNegativeButton("Hủy", null)
+                .setTitle(title).setView(scrollForm(fields)).setNegativeButton("Hủy", null)
                 .setPositiveButton(action, null).show();
         android.widget.Button save = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
         android.widget.Button cancel = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE);
@@ -560,7 +711,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void submitDialog(String title, LinearLayout fields, FormSubmit submit) {
         if (busy) return;
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(title).setView(fields).setNegativeButton("Hủy", null)
+                .setTitle(title).setView(scrollForm(fields)).setNegativeButton("Hủy", null)
                 .setPositiveButton("Lưu", null).show();
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
@@ -570,46 +721,72 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void resetContent(String title) {
         binding.spaceTitle.setText(title);
+        binding.spaceSubtitle.setText(viewingAudit ? "Lịch sử hoạt động của nhóm" : "Không gian của bạn");
         binding.spaceContent.removeAllViews();
+        binding.spaceTabsScroll.setVisibility(View.GONE);
         binding.spaceStatus.setVisibility(View.GONE);
         binding.spaceScroll.scrollTo(0, 0);
     }
 
+    private android.graphics.drawable.GradientDrawable shape(int color, int radius) {
+        android.graphics.drawable.GradientDrawable drawable = new android.graphics.drawable.GradientDrawable();
+        drawable.setColor(getColor(color));
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(getColor(color));
+        view.setTextSize(size);
+        if (bold) view.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        return view;
+    }
+
     private void label(String value, boolean heading) {
-        TextView label = new TextView(this);
-        label.setText(value);
-        label.setTextColor(getColor(heading ? R.color.zolo_text : R.color.zolo_text_secondary));
-        label.setTextSize(heading ? 19 : 14);
-        if (heading) label.setTypeface(null, android.graphics.Typeface.BOLD);
-        label.setPadding(0, dp(heading ? 16 : 4), 0, dp(8));
-        binding.spaceContent.addView(label);
+        TextView view = text(value, heading ? 12 : 13, R.color.us_muted, heading);
+        view.setPadding(0, dp(heading ? 22 : 4), 0, dp(12));
+        binding.spaceContent.addView(view);
     }
 
     private void card(String title, String subtitle, @Nullable Runnable action) {
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackgroundResource(R.drawable.bg_card);
-        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setBackground(shape(R.color.us_panel, 12));
+        row.setPadding(dp(12), dp(14), dp(12), dp(14));
+        row.setMinimumHeight(dp(72));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = dp(8);
         binding.spaceContent.addView(row, params);
-        TextView main = new TextView(this);
-        main.setText(title);
-        main.setTextSize(16);
-        main.setTextColor(getColor(R.color.zolo_text));
-        main.setTypeface(null, android.graphics.Typeface.BOLD);
-        row.addView(main);
+        boolean channel = title.startsWith("# ");
+        TextView badge = text(channel ? "#" : initials(title), channel ? 26 : 13,
+                R.color.us_accent_text, true);
+        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setBackground(shape(R.color.us_raised, 12));
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        badgeParams.setMarginEnd(dp(12));
+        row.addView(badge, badgeParams);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView main = text(channel ? title.substring(2) : title, 15, R.color.us_text, true);
+        copy.addView(main);
         if (!subtitle.isEmpty()) {
-            TextView sub = new TextView(this);
-            sub.setText(subtitle);
-            sub.setTextColor(getColor(R.color.zolo_text_secondary));
-            row.addView(sub);
+            TextView sub = text(subtitle, 12, R.color.us_muted, false);
+            sub.setPadding(0, dp(5), 0, 0);
+            sub.setLineSpacing(dp(2), 1);
+            copy.addView(sub);
         }
         if (action != null) {
+            android.widget.ImageView arrow = new android.widget.ImageView(this);
+            arrow.setImageResource(R.drawable.us_ic_chevron);
+            arrow.setImageTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.us_muted)));
+            row.addView(arrow, new LinearLayout.LayoutParams(dp(16), dp(20)));
             row.setFocusable(true);
-            row.setOnClickListener(view -> {
-                if (!busy) action.run();
-            });
+            row.setForeground(getDrawable(android.R.drawable.list_selector_background));
+            row.setOnClickListener(view -> { if (!busy) action.run(); });
         }
     }
 
@@ -617,10 +794,28 @@ public class UniSpaceActivity extends AppCompatActivity {
         MaterialButton button = new MaterialButton(this);
         button.setText(title);
         button.setAllCaps(false);
-        button.setOnClickListener(view -> {
-            if (!busy) action.run();
-        });
-        parent.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        button.setTextSize(13);
+        button.setCornerRadius(dp(10));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setMinHeight(dp(48));
+        boolean primary = title.startsWith("+") || title.equals("Mở Cộng tác");
+        boolean danger = title.equals("Rời UniSpace") || title.equals("Lưu trữ UniSpace");
+        button.setTextColor(getColor(danger ? R.color.us_danger : R.color.us_text));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                getColor(primary ? R.color.us_accent : R.color.us_raised)));
+        button.setOnClickListener(view -> { if (!busy) action.run(); });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(6);
+        params.bottomMargin = dp(4);
+        parent.addView(button, params);
+    }
+
+    private android.widget.ScrollView scrollForm(LinearLayout fields) {
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(fields);
+        return scroll;
     }
 
     private LinearLayout form() {
@@ -636,8 +831,19 @@ public class UniSpaceActivity extends AppCompatActivity {
         field.setSaveEnabled(false);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
         field.setHint(hint);
+        field.setTextColor(getColor(R.color.us_text));
+        field.setHintTextColor(getColor(R.color.us_muted));
+        field.setTextSize(15);
+        field.setMinHeight(dp(56));
+        field.setPadding(dp(14), dp(12), dp(14), dp(12));
+        android.graphics.drawable.GradientDrawable outline = shape(R.color.us_panel, 10);
+        outline.setStroke(dp(1), getColor(R.color.us_outline));
+        field.setBackground(outline);
         field.setText(value);
-        parent.addView(field, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(10);
+        params.bottomMargin = dp(8);
+        parent.addView(field, params);
         return field;
     }
 

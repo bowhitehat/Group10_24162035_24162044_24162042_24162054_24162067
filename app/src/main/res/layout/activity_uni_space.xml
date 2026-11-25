@@ -1,81 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/zolo_background"
-    android:orientation="vertical">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@color/white"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingEnd="12dp">
-
-        <ImageButton
-            android:id="@+id/spaceBack"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Quay lại"
-            android:padding="16dp"
-            android:src="@drawable/ic_arrow_back" />
-
-        <TextView
-            android:id="@+id/spaceTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="UniSpace"
-            android:textColor="@color/zolo_text"
-            android:textSize="23sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/spaceRefresh"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Làm mới"
-            android:textAllCaps="false" />
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/us_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="64dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:background="@color/us_panel"
+        android:paddingEnd="8dp">
+        <ImageButton android:id="@+id/spaceBack" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="14dp"
+            android:src="@drawable/ic_arrow_back" android:tint="@color/us_text" android:contentDescription="@string/us_back"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical">
+            <TextView android:id="@+id/spaceTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="UniSpace" android:textColor="@color/us_text" android:textSize="20sp"
+                android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/spaceSubtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Không gian của bạn" android:textColor="@color/us_muted" android:textSize="12sp"
+                android:maxLines="1" android:ellipsize="end"/>
+        </LinearLayout>
+        <ImageButton android:id="@+id/spaceRefresh" android:layout_width="48dp" android:layout_height="48dp"
+            android:src="@drawable/us_ic_refresh" android:tint="@color/us_muted" android:padding="14dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/us_refresh"/>
     </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/spaceProgress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:indeterminate="true"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/spaceStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:background="@color/zolo_primary_soft"
-        android:padding="16dp"
-        android:textColor="@color/zolo_primary_dark"
-        android:visibility="gone" />
-
-    <ScrollView
-        android:id="@+id/spaceScroll"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:fillViewport="true"
-        android:paddingHorizontal="18dp"
-        android:paddingBottom="20dp">
-
-        <LinearLayout
-            android:id="@+id/spaceContent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-    </ScrollView>
-
+    <ProgressBar android:id="@+id/spaceProgress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true"
+        android:indeterminateTint="@color/us_accent_text" android:visibility="gone"/>
+    <TextView android:id="@+id/spaceStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="14dp" android:background="@color/us_danger_surface" android:textColor="@color/us_danger"
+        android:accessibilityLiveRegion="polite" android:visibility="gone"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal">
+        <ScrollView android:layout_width="64dp" android:layout_height="match_parent"
+            android:background="@color/us_background" android:scrollbars="none">
+            <LinearLayout android:id="@+id/spaceRail" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical"
+                android:paddingTop="14dp" android:paddingBottom="14dp" android:gravity="center_horizontal"/>
+        </ScrollView>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:background="@color/us_surface">
+            <HorizontalScrollView android:id="@+id/spaceTabsScroll" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:fillViewport="true" android:scrollbars="none" android:visibility="gone">
+                <LinearLayout android:id="@+id/spaceTabs" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical" android:padding="8dp"/>
+            </HorizontalScrollView>
+            <ScrollView android:id="@+id/spaceScroll" android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:clipToPadding="false" android:fillViewport="true"
+                android:paddingHorizontal="16dp" android:paddingBottom="24dp">
+                <LinearLayout android:id="@+id/spaceContent" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical"/>
+            </ScrollView>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp"
+        android:background="@color/us_panel" android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingHorizontal="16dp">
+        <TextView android:id="@+id/spaceProfileAvatar" android:layout_width="34dp" android:layout_height="34dp"
+            android:gravity="center" android:textColor="@color/us_text" android:textStyle="bold" android:textSize="14sp"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="12dp" android:orientation="vertical">
+            <TextView android:id="@+id/spaceProfileName" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:maxLines="1" android:ellipsize="end" android:textColor="@color/us_text" android:textStyle="bold" android:textSize="13sp"/>
+            <TextView android:id="@+id/spaceProfileRole" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Tài khoản Zolo" android:textColor="@color/us_muted" android:textSize="11sp"/>
+        </LinearLayout>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="UNISPACE"
+            android:textSize="10sp" android:letterSpacing="0.12" android:textStyle="bold" android:textColor="@color/us_muted"/>
+    </LinearLayout>
 </LinearLayout>
