@@ -1,3 +1,4 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validation.js';
@@ -37,6 +38,27 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     const data = await action(request);
     response.status(status).json({ success: true, data });
   };
+
+  const inviteToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
+  const inviteLimiter = rateLimit({
+    windowMs: 60_000, limit: 30, keyGenerator: (request) => String(request.auth.userId),
+    standardHeaders: true, legacyHeaders: false,
+    message: { success: false, error: { code: 'INVITE_RATE_LIMIT', message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau' } },
+  });
+  router.post('/invites/preview', inviteLimiter, validateBody(inviteToken),
+    respond((request) => spaceService.useInvite(actor(request), request.body.token)));
+  router.post('/invites/accept', inviteLimiter, validateBody(inviteToken),
+    respond((request) => spaceService.useInvite(actor(request), request.body.token, true)));
+  router.get('/:spaceId/invites', respond((request) => spaceService.listInvites(
+    spaceId(request), actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
+  )));
+  router.post('/:spaceId/invites', validateBody(z.object({
+    expiresInHours: z.number().int().min(1).max(720).default(24),
+    maxUses: z.number().int().min(1).max(1000).default(10),
+  }).strict()), respond((request) => spaceService.createInvite(spaceId(request), actor(request), request.body), 201));
+  router.delete('/:spaceId/invites/:inviteId', respond((request) => spaceService.revokeInvite(
+    spaceId(request), actor(request), id.parse(request.params.inviteId),
+  )));
 
   router.get('/', respond((request) => spaceService.list(actor(request))));
   router.post('/', validateBody(spaceInput),

@@ -101,6 +101,12 @@ public class HomeActivity extends AppCompatActivity {
 
     private void openPendingProfileLink() {
         SharedPreferences links = getSharedPreferences("zolo_deep_links", MODE_PRIVATE);
+        String invite = links.getString("pending_space_invite", null);
+        if (invite != null) {
+            links.edit().remove("pending_space_invite").apply();
+            startActivity(new Intent(this, UniSpaceActivity.class).putExtra("invite_token", invite));
+            return;
+        }
         String token = links.getString("pending_profile_token", null);
         if (token == null) return;
         links.edit().remove("pending_profile_token").apply();

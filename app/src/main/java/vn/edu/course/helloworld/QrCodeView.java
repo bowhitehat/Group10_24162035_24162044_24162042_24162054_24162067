@@ -16,7 +16,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 
 public class QrCodeView extends View {
 
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint();
     private BitMatrix matrix;
 
     public QrCodeView(Context context) {
@@ -59,10 +59,11 @@ public class QrCodeView extends View {
         if (matrix == null) {
             return;
         }
-        float cell = Math.min((float) getWidth() / matrix.getWidth(),
-                (float) getHeight() / matrix.getHeight());
-        float left = (getWidth() - cell * matrix.getWidth()) / 2f;
-        float top = (getHeight() - cell * matrix.getHeight()) / 2f;
+        // Whole pixels and no antialiasing keep modules joined, including finder patterns.
+        int cell = Math.min(getWidth() / matrix.getWidth(), getHeight() / matrix.getHeight());
+        if (cell < 1) return;
+        int left = (getWidth() - cell * matrix.getWidth()) / 2;
+        int top = (getHeight() - cell * matrix.getHeight()) / 2;
         paint.setColor(Color.rgb(37, 37, 55));
         for (int y = 0; y < matrix.getHeight(); y++) {
             for (int x = 0; x < matrix.getWidth(); x++) {

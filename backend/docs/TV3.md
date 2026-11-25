@@ -190,3 +190,53 @@ API GET /api/v1/spaces/:spaceId/audit nhận limit từ 1 đến 50 (mặc đị
 7. Member và Admin không có nút chuyển Owner. Gọi API trực tiếp cũng bị chặn. Chọn chính mình, người ngoài nhóm, người đã rời hoặc tài khoản không hoạt động sẽ bị từ chối.
 
 POST /api/v1/spaces/:spaceId/owner nhận newOwnerId là số nguyên dương. Chỉ Owner hiện tại được thực hiện. Backend khóa dòng UniSpace trong giao dịch để cập nhật owner_id, vai trò hai thành viên, quyền hội thoại đang hoạt động và nhật ký OWNER_TRANSFERRED cùng lúc. Hai yêu cầu chuyển từ cùng Owner được tuần tự hóa, chỉ yêu cầu đầu thành công. Owner cũ trở thành Admin và có thể rời nhóm. Không cần migration bổ sung nếu đã cài bản nhật ký quản trị.
+
+## Link và QR mời vào UniSpace
+
+### Cập nhật backend
+
+Dừng backend cũ, đặt mật khẩu MySQL và chạy migration một lần để thêm bảng space_invites. Migration giữ ID và dữ liệu nhóm, chat, Poll/Task đang có.
+
+~~~powershell
+$env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+$env:COLLABORATION_UNISPACE_ENABLED = "true"
+.\run-backend.ps1 -Migrate
+~~~
+
+### Test trên app
+
+1. Đăng nhập Minh, mở UniSpace → tab **Thành viên → Link và QR mời → + Tạo lời mời**.
+2. Chọn hạn dùng 1 giờ, 24 giờ, 7 ngày hoặc 30 ngày. Nhập số lượt từ 1 đến 1000 rồi bấm **Lưu**. QR xuất hiện cùng hạn dùng và số lượt.
+3. Bấm **Sao chép link** hoặc **Chia sẻ** trước khi đóng. Link/QR chỉ hiện khi tạo; danh sách quản lý lưu số lượt, hạn dùng và trạng thái để thu hồi.
+4. Dùng tài khoản khác chưa ở trong nhóm. Mở link bằng Zolo, hoặc vào danh sách UniSpace → **Tham gia bằng lời mời**, dán link/mã hoặc chọn **Quét QR**. Trình quét QR ở màn hình kết bạn cũng nhận QR mời UniSpace.
+5. Kiểm tra hộp thoại hiển thị đúng tên nhóm, hạn dùng và lượt còn lại. Bấm **Hủy** không tham gia. Bấm **Tham gia** để vào nhóm với vai trò Member. Tin nhắn cũ xem được trong kênh đang hoạt động; kênh đã lưu trữ vẫn giữ trạng thái.
+6. Đặt một lời mời có 1 lượt, rồi thử với hai tài khoản khác nhau. Chỉ một người mới được tham gia. Người đã ở trong nhóm mở lại link còn hạn không bị trừ thêm lượt. Nếu rời rồi tham gia lại, sẽ tính một lượt mới.
+7. Minh mở **Link và QR mời**, chọn lời mời → xác nhận **Thu hồi**. Link và QR cũ bị chặn ngay. Việc thu hồi không xóa những thành viên đã tham gia.
+8. Mở link khi đã đăng xuất. Đăng nhập/OTP xong, app trở lại bước xem lời mời. Người dùng vẫn phải xác nhận trước khi tham gia.
+9. Kiểm tra Member không thấy nút quản lý lời mời. Owner, Admin và vai trò có quyền quản lý thành viên được tạo, xem danh sách và thu hồi.
+10. Mở **Quản trị → Nhật ký quản trị** để xem các sự kiện tạo, thu hồi và tham gia bằng lời mời. Kiểm tra link hết hạn báo lỗi, không thêm thành viên hoặc tăng số lượt.
+
+Link được tạo dạng zolo://invite/<token>, dùng với ứng dụng Zolo đã cài. App cũng nhận đường dẫn https://zolo.app/invite/<token>; việc trình duyệt tự mở ứng dụng phụ thuộc thiết lập mở liên kết của điện thoại. Có thể luôn dán link vào màn hình tham gia. Link không chứa địa chỉ backend hoặc thông tin đăng nhập.
+
+### API lời mời
+
+Dùng tiền tố /api/v1/spaces, tất cả endpoint yêu cầu JWT từ TV1.
+
+| Method | Đường dẫn | Nội dung |
+| --- | --- | --- |
+| POST | /:spaceId/invites | expiresInHours (1–720, mặc định 24), maxUses (1–1000, mặc định 10) |
+| GET | /:spaceId/invites | Trả items, nextBefore; gửi before để lấy trang tiếp, 50 mục/trang |
+| DELETE | /:spaceId/invites/:inviteId | Thu hồi lời mời của đúng UniSpace, gọi lại an toàn |
+| POST | /invites/preview | token; chỉ trả thông tin nhóm tối thiểu, không tự thêm thành viên |
+| POST | /invites/accept | token; xác nhận tham gia với vai trò Member |
+
+Token ngẫu nhiên 32 byte, backend chỉ lưu SHA-256. Token/link chỉ trả lúc tạo, không xuất hiện trong danh sách quản lý hoặc nhật ký. Preview/accept giới hạn tổng cộng 30 lần/phút/tài khoản. Lời mời đã thu hồi hoặc hết hạn trả 410; hết lượt chặn người chưa ở trong nhóm. Nhóm đã lưu trữ, token không tồn tại hoặc nhóm bị ẩn bởi cấu hình tích hợp trả 404.
+
+Nhận lời mời khóa UniSpace rồi kiểm tra lại lời mời trong giao dịch. Thành viên, quyền hội thoại, lượt đã dùng và nhật ký được cập nhật cùng lúc. Tham gia lại khi đang là thành viên không thay đổi vai trò hay tốn thêm lượt. Lời mời không cấp quyền Owner/Admin và không mở lại kênh đã lưu trữ. Lời mời tồn tại đến khi hết hạn/thu hồi, kể cả khi người tạo rời nhóm; người quản trị hiện tại quản lý được lời mời của nhóm.
+
+### Kiểm thử
+
+space-invites.test.js kiểm tra RAM, quyền, dữ liệu đầu vào, rate limit, giới hạn lượt và rollback.
+collaboration-unispace-mysql.test.js kiểm tra repository MySQL thật, đồng thời, thu hồi, hết hạn, tài khoản bị khóa, phân trang và dữ liệu chat/TV4 cũ.
+SpaceInviteLinkTest kiểm tra bộ phân tích link trên JVM.
+UniSpaceInviteIntegrationTest chạy khi bật tv3Integration=true với backend kiểm thử riêng, giải mã QR thật trên View và kiểm tra UI tạo/thu hồi, clipboard, deep link qua đăng nhập và xác nhận tham gia.

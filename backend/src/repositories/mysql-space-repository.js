@@ -65,6 +65,56 @@ export class MySqlSpaceRepository {
     return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
   }
 
+  async createInvite(spaceId, userId, { tokenHash, expiresAt, maxUses }) {
+    const result = await this.rows(`INSERT INTO space_invites
+      (space_id, created_by, token_hash, expires_at, max_uses, created_at)
+      VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [spaceId, userId, tokenHash, expiresAt.slice(0, 23).replace('T', ' '), maxUses]);
+    return { id: result.insertId, spaceId, createdBy: userId, expiresAt, maxUses, uses: 0, revokedAt: null };
+  }
+
+  async findInvite(tokenHash, { forUpdate = false } = {}) {
+    const rows = await this.rows('SELECT id, space_id AS spaceId, created_by AS createdBy, '
+      + 'expires_at AS expiresAt, max_uses AS maxUses, uses, revoked_at AS revokedAt '
+      + 'FROM space_invites WHERE token_hash = ?' + (forUpdate ? ' FOR UPDATE' : ''), [tokenHash]);
+    return rows[0] ? this.mapInvite(rows[0]) : null;
+  }
+
+  mapInvite(row) {
+    const utc = (value) => value == null ? null : value instanceof Date ? value.toISOString()
+      : new Date(value.replace(' ', 'T') + 'Z').toISOString();
+    return { ...row, expiresAt: utc(row.expiresAt), revokedAt: utc(row.revokedAt) };
+  }
+
+  async findInviteById(spaceId, inviteId) {
+    const rows = await this.rows('SELECT id, revoked_at AS revokedAt FROM space_invites WHERE space_id = ? AND id = ?',
+      [spaceId, inviteId]);
+    return rows[0];
+  }
+
+  async listInvites(spaceId, before) {
+    const rows = await this.rows(`SELECT id, space_id AS spaceId, created_by AS createdBy,
+      expires_at AS expiresAt, max_uses AS maxUses, uses, revoked_at AS revokedAt
+      FROM space_invites WHERE space_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT 50`,
+    [spaceId, before ?? null, before ?? null]);
+    return rows.map((row) => this.mapInvite(row));
+  }
+
+  revokeInvite(spaceId, inviteId) {
+    return this.rows('UPDATE space_invites SET revoked_at = UTC_TIMESTAMP(3) WHERE space_id = ? AND id = ?',
+      [spaceId, inviteId]);
+  }
+
+  consumeInvite(inviteId) {
+    return this.rows('UPDATE space_invites SET uses = uses + 1 WHERE id = ?', [inviteId]);
+  }
+
+  async findJoiningUser(userId) {
+    const rows = await this.rows(`SELECT id, username, display_name AS displayName
+      FROM users WHERE id = ? AND account_status = 'ACTIVE'`, [userId]);
+    return rows[0];
+  }
+
   list(userId) {
     return this.rows(`SELECT ${spaceFields} FROM spaces s
       JOIN space_members m ON m.space_id = s.id

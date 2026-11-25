@@ -47,6 +47,11 @@ public class AddFriendActivity extends AppCompatActivity {
                     Toast.makeText(this, "Đã đóng trình quét", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                String invite = SpaceInviteLink.tokenFrom(result.getContents());
+                if (invite != null) {
+                    startActivity(new Intent(this, UniSpaceActivity.class).putExtra("invite_token", invite));
+                    return;
+                }
                 String username = usernameFromQr(result.getContents());
                 String token = profileTokenFromQr(result.getContents());
                 if (token != null) {

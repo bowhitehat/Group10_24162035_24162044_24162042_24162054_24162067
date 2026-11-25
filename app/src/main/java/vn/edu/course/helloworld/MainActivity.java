@@ -70,7 +70,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void captureProfileLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
-        if (data == null || !"zolo.app".equalsIgnoreCase(data.getHost())) return;
+        if (data == null) return;
+        String invite = data.getScheme() == null ? null : SpaceInviteLink.tokenFrom(data.toString());
+        if (invite != null) {
+            getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
+                    .putString("pending_space_invite", invite).apply();
+            return;
+        }
+        if (!"zolo.app".equalsIgnoreCase(data.getHost())) return;
         java.util.List<String> segments = data.getPathSegments();
         if (segments.size() >= 2 && "p".equalsIgnoreCase(segments.get(0))
                 && segments.get(1).matches("[A-Za-z0-9_-]{43}")) {
