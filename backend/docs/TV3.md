@@ -272,3 +272,46 @@ UniSpaceInviteIntegrationTest chạy khi bật tv3Integration=true với backend
 # Sau khi bật fixture và cài hai APK debug/androidTest lên emulator:
 adb shell am instrument -w -e tv3Integration true -e class vn.edu.course.helloworld.UniSpaceSearchIntegrationTest vn.edu.course.helloworld.test/androidx.test.runner.AndroidJUnitRunner
 ```
+
+## Mời thành viên từ danh bạ
+
+Người có quyền quản lý thành viên vào **Thành viên → + Mời từ danh bạ**, tìm bằng tên, biệt danh hoặc `@username` và chọn bạn bè qua tên/ảnh đại diện. Ảnh tuân theo quyền riêng tư TV1; nếu không có ảnh hoặc ảnh tải lỗi sẽ hiện chữ cái tên.
+
+Gửi lời mời chỉ tạo trạng thái **Đang chờ phản hồi**, chưa thêm người nhận vào nhóm hoặc hội thoại. Người nhận vào **UniSpace → Lời mời nhận được**, chọn nhóm rồi chọn **Chấp nhận**, **Từ chối** hoặc **Để sau**. Chấp nhận mới tham gia với vai trò Member; nếu đã được thêm bằng cách khác thì giữ nguyên vai trò hiện có.
+
+- Lời mời hết hạn sau 7 ngày. Người quản trị xem lịch sử/trạng thái và thu hồi tại **Lời mời đã gửi**.
+- Chỉ mời bạn bè đang hoạt động, không chặn nhau. Backend kiểm tra lại quan hệ khi chấp nhận. Người không còn là bạn bè vẫn có thể từ chối lời mời cũ.
+- Gửi trùng hoặc gửi đồng thời dùng lại lời mời đang chờ. Sau từ chối/thu hồi/hết hạn, mời lại tạo ID mới; lời mời cũ không thể dùng để tham gia.
+- Chỉ người nhận được phản hồi. Chấp nhận, cập nhật thành viên/quyền chat và nhật ký nằm trong cùng giao dịch khóa UniSpace. Gọi lại API chấp nhận không đưa một người đã bị xóa trở lại nhóm.
+- Giữ ID chat, lịch sử và dữ liệu TV4 Poll/Task; không cấp quyền kênh đã lưu trữ hoặc kênh riêng. Hộp thư chỉ hiện lời mời đang chờ, chưa hết hạn của UniSpace còn hoạt động.
+- Danh sách lời mời nhận/đã gửi phân trang 50 dòng theo `before`. Nút Làm mới tải dữ liệu mới; **Để sau** không phản hồi lời mời.
+
+### Cập nhật database và chạy
+
+Có thêm bảng `space_member_invitations`. Sau khi pull, dừng backend cũ rồi chạy trong thư mục project:
+
+```powershell
+$env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+.\run-backend.ps1 -Migrate
+```
+
+Migration chỉ tạo bảng còn thiếu, giữ dữ liệu cũ. Sau đó Run lại app Android.
+
+### API
+
+- `GET /api/v1/spaces/:spaceId/invite-friends`: bạn bè khả dụng với tên/ảnh đã áp dụng quyền riêng tư, trạng thái AVAILABLE/PENDING/MEMBER.
+- `POST /api/v1/spaces/:spaceId/member-invitations`, body `{ "recipientId": 2 }`.
+- `GET /api/v1/spaces/:spaceId/member-invitations?before=...`: lịch sử gửi; `DELETE .../:invitationId`: thu hồi.
+- `GET /api/v1/spaces/member-invitations?before=...`: hộp thư của tài khoản hiện tại.
+- `POST /api/v1/spaces/member-invitations/:invitationId/respond`, body `{ "action": "ACCEPT" }` hoặc `{ "action": "DECLINE" }`.
+
+### Test thủ công bằng tài khoản demo
+
+1. Minh (`minh.nguyen@gmail.com`, mật khẩu `123456`) tạo UniSpace chưa có Bảo Trân. Chọn **Thành viên → + Mời từ danh bạ**, nhập `bao tran`, chọn Bảo và xác nhận.
+2. Kiểm tra Bảo hiện **Đang chờ phản hồi**, danh sách thành viên vẫn chỉ có Minh. Vào **Lời mời đã gửi** xem trạng thái; có thể thử thu hồi và gửi lại.
+3. Đăng nhập Bảo (`bao.tran@gmail.com`, mật khẩu `123456`). Vào **UniSpace → Lời mời nhận được**. Chọn **Để sau**: chưa được vào nhóm. Chọn **Từ chối**: lời mời biến mất, chưa thành thành viên.
+4. Minh gửi lại; Bảo chọn **Chấp nhận**. App mở đúng UniSpace, Bảo có vai trò Member, mở được các kênh đang hoạt động và Cộng tác.
+5. Thử mời người đã có trong nhóm: hàng danh bạ bị khóa với nhãn **Đã là thành viên**. Tài khoản Member không thấy nút gửi/thu hồi lời mời.
+6. Kiểm tra lại tin nhắn, Poll/Task đã có; dữ liệu giữ nguyên.
+
+`space-member-invitations.test.js` chạy chung hợp đồng RAM/MySQL thật: quyền, quyền riêng tư ảnh, đồng thời, từ chối/mời lại, thu hồi, hết hạn, tài khoản bị khóa, rollback, phân trang, migration lặp và dữ liệu chat/TV4. `UniSpaceFriendInvitationIntegrationTest` kiểm tra giao diện gửi bằng tên/ảnh, thu hồi, để sau/từ chối/chấp nhận, xoay màn hình hộp thư và người đã tham gia, với `tv3Integration=true` và backend fixture riêng.

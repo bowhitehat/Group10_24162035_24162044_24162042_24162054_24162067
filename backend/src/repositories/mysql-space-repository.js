@@ -65,6 +65,78 @@ export class MySqlSpaceRepository {
     return { items, nextBefore: rows.length > limit ? items.at(-1).id : null };
   }
 
+  async inviteFriendIds(userId, targetId = null) {
+    const rows = await this.rows(`SELECT u.id FROM friendships f
+      JOIN users u ON u.id = IF(f.user_low_id = ?, f.user_high_id, f.user_low_id)
+      JOIN users actor ON actor.id = ? AND actor.account_status = 'ACTIVE'
+      WHERE (f.user_low_id = ? OR f.user_high_id = ?) AND u.account_status = 'ACTIVE'
+      AND (? IS NULL OR u.id = ?)
+      AND NOT EXISTS (SELECT 1 FROM blocked_users b
+        WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))`,
+    [userId, userId, userId, userId, targetId, targetId, userId, userId]);
+    return rows.map((row) => row.id);
+  }
+
+  async pendingMemberRecipientIds(spaceId) {
+    const rows = await this.rows(`SELECT recipient_id AS id FROM space_member_invitations
+      WHERE space_id = ? AND status = 'PENDING' AND expires_at > UTC_TIMESTAMP(3)`, [spaceId]);
+    return rows.map((row) => row.id);
+  }
+
+  async findPendingMemberInvitation(spaceId, recipientId) {
+    const rows = await this.rows(`SELECT id FROM space_member_invitations
+      WHERE space_id = ? AND recipient_id = ? AND status = 'PENDING' AND expires_at > UTC_TIMESTAMP(3)
+      ORDER BY id DESC LIMIT 1 FOR UPDATE`, [spaceId, recipientId]);
+    return rows.length ? this.findMemberInvitation(rows[0].id, true) : null;
+  }
+
+  async createMemberInvitation(spaceId, inviterId, recipientId, expiresAt) {
+    const result = await this.rows(`INSERT INTO space_member_invitations
+      (space_id, inviter_id, recipient_id, expires_at, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [spaceId, inviterId, recipientId, expiresAt.slice(0, 23).replace('T', ' ')]);
+    return this.findMemberInvitation(result.insertId, true);
+  }
+
+  async findMemberInvitation(id, forUpdate = false) {
+    const rows = await this.rows(`SELECT id, space_id AS spaceId, inviter_id AS inviterId,
+      recipient_id AS recipientId, status, expires_at AS expiresAt, created_at AS createdAt,
+      responded_at AS respondedAt FROM space_member_invitations WHERE id = ?` + (forUpdate ? ' FOR UPDATE' : ''), [id]);
+    return rows.length ? this.mapMemberInvitation(rows[0]) : null;
+  }
+
+  mapMemberInvitation(row) {
+    const utc = (value) => value == null ? null : value instanceof Date ? value.toISOString()
+      : new Date(value.replace(' ', 'T') + 'Z').toISOString();
+    return { ...row, expiresAt: utc(row.expiresAt), createdAt: utc(row.createdAt), respondedAt: utc(row.respondedAt) };
+  }
+
+  async listMemberInvitations({ spaceId = null, recipientId = null, before = null, pendingOnly = false }) {
+    const rows = await this.rows(`SELECT i.id, i.space_id AS spaceId, i.inviter_id AS inviterId,
+      i.recipient_id AS recipientId, i.status, i.expires_at AS expiresAt, i.created_at AS createdAt,
+      i.responded_at AS respondedAt, s.name AS spaceName, s.description AS spaceDescription,
+      COALESCE(u.display_name, 'Thành viên UniSpace') AS inviterName,
+      r.display_name AS recipientName, r.username AS recipientUsername
+      FROM space_member_invitations i JOIN spaces s ON s.id = i.space_id
+      LEFT JOIN users u ON u.id = i.inviter_id JOIN users r ON r.id = i.recipient_id
+      WHERE s.deleted_at IS NULL AND ${uniSpaceScope}
+      AND (? IS NULL OR i.space_id = ?) AND (? IS NULL OR i.recipient_id = ?)
+      AND (? IS NULL OR i.id < ?)
+      AND (? = FALSE OR (i.status = 'PENDING' AND i.expires_at > UTC_TIMESTAMP(3)))
+      ORDER BY i.id DESC LIMIT 51`,
+    [this.includeCollaborationGroups, spaceId, spaceId, recipientId, recipientId, before, before, pendingOnly]);
+    const items = rows.slice(0, 50).map((row) => {
+      const item = this.mapMemberInvitation(row);
+      if (item.status === 'PENDING' && Date.parse(item.expiresAt) <= Date.now()) item.status = 'EXPIRED';
+      return item;
+    });
+    return { items, nextBefore: rows.length > 50 ? items.at(-1).id : null };
+  }
+
+  resolveMemberInvitation(id, status) {
+    return this.rows(`UPDATE space_member_invitations SET status = ?, responded_at = UTC_TIMESTAMP(3)
+      WHERE id = ? AND status = 'PENDING'`, [status, id]);
+  }
+
   async createInvite(spaceId, userId, { tokenHash, expiresAt, maxUses }) {
     const result = await this.rows(`INSERT INTO space_invites
       (space_id, created_by, token_hash, expires_at, max_uses, created_at)

@@ -44,6 +44,8 @@ public class UniSpaceActivity extends AppCompatActivity {
     private long spaceId;
     private boolean busy;
     private boolean viewingAudit;
+    private boolean viewingMemberInvitations;
+    private long memberInvitationsBefore;
     private int selectedTab;
     private String spaceQuery = "";
     private String channelQuery = "";
@@ -91,6 +93,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
             viewingAudit = savedInstanceState.getBoolean("viewingAudit");
+            viewingMemberInvitations = savedInstanceState.getBoolean("viewingMemberInvitations");
+            memberInvitationsBefore = savedInstanceState.getLong("memberInvitationsBefore");
             selectedTab = savedInstanceState.getInt("selectedTab");
             spaceQuery = savedInstanceState.getString("spaceQuery", "");
             channelQuery = savedInstanceState.getString("channelQuery", "");
@@ -101,7 +105,9 @@ public class UniSpaceActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (viewingAudit) {
+                if (viewingMemberInvitations) {
+                    loadList();
+                } else if (viewingAudit) {
                     loadSpace(spaceId);
                 } else if (spaceId == 0) {
                     finish();
@@ -120,6 +126,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putLong("spaceId", spaceId);
         outState.putBoolean("viewingAudit", viewingAudit);
+        outState.putBoolean("viewingMemberInvitations", viewingMemberInvitations);
+        outState.putLong("memberInvitationsBefore", memberInvitationsBefore);
         outState.putInt("selectedTab", selectedTab);
         outState.putString("spaceQuery", spaceQuery);
         outState.putString("channelQuery", channelQuery);
@@ -133,6 +141,8 @@ public class UniSpaceActivity extends AppCompatActivity {
             renderLogin();
         } else if (pendingInvite != null) {
             previewInvite(pendingInvite);
+        } else if (viewingMemberInvitations) {
+            loadMemberInvitationInbox(memberInvitationsBefore);
         } else if (spaceId == 0) {
             loadList();
         } else if (viewingAudit) {
@@ -146,6 +156,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (pendingInvite != null) getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
                 .putString("pending_space_invite", pendingInvite).apply();
         viewingAudit = false;
+        viewingMemberInvitations = false;
         spaceId = 0;
         resetContent("UniSpace");
         renderRail();
@@ -162,12 +173,14 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void loadList() {
         run(() -> new JSONObject().put("spaces", api.spaces("GET", "", null))
+                .put("invitations", api.spaces("GET", "/member-invitations", null))
                 .put("displayName", ZoloApi.get(this).me().displayName), result -> {
             JSONObject data = (JSONObject) result;
             currentDisplayName = data.optString("displayName", api.displayName());
             spaceId = 0;
             selectedTab = 0;
             viewingAudit = false;
+            viewingMemberInvitations = false;
             knownSpaces = data.optJSONArray("spaces");
             resetContent("UniSpace");
             binding.spaceSubtitle.setText("Không gian của bạn");
@@ -178,6 +191,11 @@ public class UniSpaceActivity extends AppCompatActivity {
             button(binding.spaceContent, "+ Tạo UniSpace", () -> nameDialog(
                     "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
             button(binding.spaceContent, "Tham gia bằng lời mời", this::enterInvite);
+            JSONObject incoming = data.optJSONObject("invitations");
+            JSONArray incomingItems = incoming.optJSONArray("items");
+            String incomingCount = String.valueOf(incomingItems.length()) + (incoming.isNull("nextBefore") ? "" : "+");
+            button(binding.spaceContent, "Lời mời nhận được (" + incomingCount + ")",
+                    () -> loadMemberInvitationInbox(0));
             TextView count = resultCount();
             LinearLayout results = resultList();
             Runnable update = () -> {
@@ -213,6 +231,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             spaceId = id;
             viewingAudit = false;
             JSONObject data = (JSONObject) result;
+            viewingMemberInvitations = false;
             knownSpaces = data.optJSONArray("list");
             renderSpace(data.optJSONObject("space"));
         });
@@ -283,6 +302,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                     members.length() + " người trong không gian này. Vai trò quyết định quyền quản lý của từng người.");
             if (manageMembers) {
                 button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
+                button(binding.spaceContent, "+ Mời từ danh bạ", () -> inviteFromFriends(base));
+                button(binding.spaceContent, "Lời mời đã gửi", () -> sentMemberInvitations(base, 0));
                 button(binding.spaceContent, "Link và QR mời", () -> manageInvites(base, null));
             }
             // A deleted/replaced role must not leave an invisible, stale filter after refresh.
@@ -548,6 +569,219 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void empty(String title, String summary) {
         card(title, summary, null);
+    }
+
+    private String memberInvitationStatus(String value) {
+        switch (value) {
+            case "ACCEPTED": return "Đã chấp nhận";
+            case "DECLINED": return "Đã từ chối";
+            case "REVOKED": return "Đã thu hồi";
+            case "EXPIRED": return "Đã hết hạn";
+            default: return "Đang chờ phản hồi";
+        }
+    }
+
+    private void inviteFromFriends(String base) {
+        run(() -> api.spaces("GET", base + "/invite-friends", null), result -> {
+            JSONArray friends = (JSONArray) result;
+            LinearLayout fields = form();
+            TextView info = text("Chọn bạn bè để gửi lời mời có hạn 7 ngày. Người nhận cần chấp nhận trước khi vào nhóm.",
+                    13, R.color.us_muted, false);
+            fields.addView(info);
+            EditText query = field(fields, "Tìm tên hoặc @username", "", 100, InputType.TYPE_CLASS_TEXT);
+            query.setSingleLine(true);
+            TextView message = text("", 13, R.color.us_accent_text, false);
+            fields.addView(message);
+            TextView count = text("", 12, R.color.us_muted, true);
+            count.setPadding(0, dp(12), 0, dp(8));
+            fields.addView(count);
+            LinearLayout rows = new LinearLayout(this);
+            rows.setOrientation(LinearLayout.VERTICAL);
+            fields.addView(rows);
+            androidx.appcompat.app.AlertDialog picker = new MaterialAlertDialogBuilder(this)
+                    .setTitle("Mời từ danh bạ").setView(scrollForm(fields))
+                    .setNegativeButton("Đóng", null).create();
+            Runnable update = () -> {
+                rows.removeAllViews();
+                int found = 0;
+                String needle = UniSpaceSearch.normalize(query.getText().toString());
+                for (int i = 0; i < friends.length(); i++) {
+                    JSONObject friend = friends.optJSONObject(i);
+                    String name = friend.optString("displayName", friend.optString("username"));
+                    String alias = friend.isNull("alias") ? "" : friend.optString("alias");
+                    String searchable = UniSpaceSearch.normalize(alias + " " + name + " @" + friend.optString("username"));
+                    boolean matches = true;
+                    for (String word : needle.split(" ")) if (!searchable.contains(word)) { matches = false; break; }
+                    if (!matches) continue;
+                    found++;
+                    boolean available = "AVAILABLE".equals(friend.optString("status"));
+                    String state = "MEMBER".equals(friend.optString("status")) ? "Đã là thành viên"
+                            : available ? "Gửi lời mời" : "Đang chờ phản hồi";
+                    friendChoice(rows, friend, alias.isEmpty() ? name : alias,
+                            "@" + friend.optString("username") + " · " + state, available, () -> {
+                        if (busy) return;
+                        confirm("Mời " + name + " vào UniSpace?",
+                                "Người nhận sẽ thấy lời mời và có thể chấp nhận hoặc từ chối.", () ->
+                                run(() -> api.spaces("POST", base + "/member-invitations",
+                                                new JSONObject().put("recipientId", friend.optLong("id"))),
+                                        invitation -> {
+                                            try { friend.put("status", "PENDING"); }
+                                            catch (JSONException ignored) {}
+                                            message.setTextColor(getColor(R.color.us_accent_text));
+                                            message.setText("Đã gửi lời mời cho " + name + ".");
+                                            // Rebuild result rows only; keep search and dialog focus stable.
+                                            refreshFriendChoices(picker, query);
+                                        }, error -> {
+                                            message.setTextColor(getColor(R.color.us_danger));
+                                            message.setText(error);
+                                        }));
+                    });
+                }
+                count.setText("Bạn bè · " + found + "/" + friends.length());
+                if (found == 0) empty(rows, friends.length() == 0 ? "Chưa có bạn bè để mời" : "Không tìm thấy bạn bè",
+                        friends.length() == 0 ? "Kết bạn trong Danh bạ rồi quay lại để gửi lời mời."
+                                : "Thử tên hoặc username khác.");
+            };
+            query.setTag(update);
+            query.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) { update.run(); }
+                @Override public void afterTextChanged(Editable text) {}
+            });
+            picker.show();
+            update.run();
+        });
+    }
+
+    private void refreshFriendChoices(androidx.appcompat.app.AlertDialog picker, EditText query) {
+        if (picker.isShowing() && query.getTag() instanceof Runnable) ((Runnable) query.getTag()).run();
+    }
+
+    private void friendChoice(LinearLayout parent, JSONObject friend, String name, String detail,
+                              boolean available, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(12), dp(10), dp(12));
+        row.setBackground(shape(R.color.us_panel, 10));
+        row.setContentDescription("Bạn bè @" + friend.optString("username"));
+        android.widget.FrameLayout avatar = new android.widget.FrameLayout(this);
+        avatar.setBackground(shape(R.color.us_raised, 12));
+        avatar.setClipToOutline(true);
+        TextView fallback = text(initials(name), 14, R.color.us_accent_text, true);
+        fallback.setGravity(android.view.Gravity.CENTER);
+        avatar.addView(fallback, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        NetworkImageView image = new NetworkImageView(this);
+        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        avatar.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        image.setImageUrl(friend.isNull("avatarUrl") ? null : friend.optString("avatarUrl"));
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        avatarParams.setMarginEnd(dp(12));
+        row.addView(avatar, avatarParams);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(text(name, 14, R.color.us_text, true));
+        TextView sub = text(detail, 12, R.color.us_muted, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        copy.addView(sub);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setEnabled(available);
+        if (available) {
+            row.setFocusable(true);
+            row.setForeground(getDrawable(android.R.drawable.list_selector_background));
+            row.setOnClickListener(view -> { if (!busy) action.run(); });
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(8);
+        parent.addView(row, params);
+    }
+
+    private void loadMemberInvitationInbox(long before) {
+        run(() -> new JSONObject().put("page", api.spaces("GET",
+                "/member-invitations" + (before == 0 ? "" : "?before=" + before), null))
+                .put("displayName", ZoloApi.get(this).me().displayName), result -> {
+            JSONObject data = (JSONObject) result;
+            JSONObject page = data.optJSONObject("page");
+            currentDisplayName = data.optString("displayName", "bạn");
+            spaceId = 0;
+            viewingAudit = false;
+            viewingMemberInvitations = true;
+            memberInvitationsBefore = before;
+            resetContent("Lời mời UniSpace");
+            binding.spaceSubtitle.setText("Chấp nhận hoặc từ chối trước khi tham gia");
+            renderRail();
+            profile("Lời mời đang chờ");
+            hero("KẾT NỐI VỚI NHÓM", "Lời mời nhận được", "Bạn chỉ trở thành thành viên khi chọn Chấp nhận.");
+            JSONArray items = page.optJSONArray("items");
+            if (items.length() == 0) empty("Không có lời mời đang chờ", "Lời mời mới từ bạn bè sẽ xuất hiện tại đây.");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                card(item.optString("spaceName"), item.optString("inviterName") + " mời bạn"
+                        + "\nHết hạn " + auditTime(item.optString("expiresAt")), () -> respondMemberInvitation(item));
+            }
+            if (!page.isNull("nextBefore")) button(binding.spaceContent, "Lời mời cũ hơn",
+                    () -> loadMemberInvitationInbox(page.optLong("nextBefore")));
+            if (before != 0) button(binding.spaceContent, "Lời mời mới nhất", () -> loadMemberInvitationInbox(0));
+            button(binding.spaceContent, "Về danh sách UniSpace", this::loadList);
+        });
+    }
+
+    private void respondMemberInvitation(JSONObject item) {
+        new MaterialAlertDialogBuilder(this).setTitle(item.optString("spaceName"))
+                .setMessage(item.optString("inviterName") + " mời bạn tham gia.\n\n"
+                        + item.optString("spaceDescription") + "\n\nHết hạn " + auditTime(item.optString("expiresAt")))
+                .setPositiveButton("Chấp nhận", (dialog, which) -> submitMemberInvitationResponse(item, "ACCEPT"))
+                .setNeutralButton("Từ chối", (dialog, which) -> submitMemberInvitationResponse(item, "DECLINE"))
+                .setNegativeButton("Để sau", null).show();
+    }
+
+    private void submitMemberInvitationResponse(JSONObject item, String action) {
+        run(() -> api.spaces("POST", "/member-invitations/" + item.optLong("id") + "/respond",
+                new JSONObject().put("action", action)), result -> {
+            JSONObject answer = (JSONObject) result;
+            if (answer.optBoolean("joined")) loadSpace(answer.optLong("spaceId"));
+            else {
+                Toast.makeText(this, "DECLINE".equals(action) ? "Đã từ chối lời mời." : "Lời mời đã được xử lý.",
+                        Toast.LENGTH_SHORT).show();
+                loadMemberInvitationInbox(0);
+            }
+        }, error -> {
+            showError(error);
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            loadMemberInvitationInbox(0);
+        });
+    }
+
+    private void sentMemberInvitations(String base, long before) {
+        run(() -> api.spaces("GET", base + "/member-invitations" + (before == 0 ? "" : "?before=" + before), null), result -> {
+            JSONObject page = (JSONObject) result;
+            JSONArray items = page.optJSONArray("items");
+            java.util.List<String> choices = new java.util.ArrayList<>();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                choices.add(item.optString("recipientName") + " (@" + item.optString("recipientUsername") + ")\n"
+                        + memberInvitationStatus(item.optString("status")) + " · Hết hạn "
+                        + auditTime(item.optString("expiresAt")));
+            }
+            boolean more = !page.isNull("nextBefore");
+            if (more) choices.add("Lời mời cũ hơn");
+            MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this).setTitle("Lời mời đã gửi")
+                    .setNegativeButton("Đóng", null);
+            if (choices.isEmpty()) dialog.setMessage("Chưa có lời mời từ danh bạ.");
+            else dialog.setItems(choices.toArray(new String[0]), (view, index) -> {
+                if (index == items.length()) { sentMemberInvitations(base, page.optLong("nextBefore")); return; }
+                JSONObject item = items.optJSONObject(index);
+                if (!"PENDING".equals(item.optString("status"))) {
+                    new MaterialAlertDialogBuilder(this).setTitle(memberInvitationStatus(item.optString("status")))
+                            .setMessage("Người nhận: " + item.optString("recipientName")).setPositiveButton("Đóng", null).show();
+                    return;
+                }
+                confirm("Thu hồi lời mời thành viên?", "Người nhận sẽ không thể dùng lời mời này để vào nhóm.",
+                        () -> mutate("DELETE", base + "/member-invitations/" + item.optLong("id"), null,
+                                () -> sentMemberInvitations(base, before)));
+            });
+            dialog.show();
+        });
     }
 
     private void enterInvite() {

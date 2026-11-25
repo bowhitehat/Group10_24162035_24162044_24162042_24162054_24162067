@@ -29,6 +29,7 @@ export function createContainer(config, overrides = {}) {
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
   const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
   const notificationService = new NotificationService(repository, fcmProvider);
+  const friendService = new FriendService(repository, notificationService);
   const chatService = repository.pool ? new ChatService(repository.pool) : null;
   const mediaService = overrides.mediaService ?? new MediaService(repository.pool, repository);
   const callService = overrides.callService ?? new CallService(repository.pool, repository, chatService);
@@ -39,9 +40,9 @@ export function createContainer(config, overrides = {}) {
     otpProvider,
     authService: new AuthService({ repository, otpProvider, config, notificationService }),
     userService: new UserService(repository),
-    friendService: new FriendService(repository, notificationService),
+    friendService,
     notificationService,
-    spaceService: new SpaceService(spaceRepository),
+    spaceService: new SpaceService(spaceRepository, friendService),
     chatService,
     mediaService,
     callService,

@@ -29,8 +29,9 @@ function requirePermission(access, permission) {
 }
 
 export class SpaceService {
-  constructor(spaces) {
+  constructor(spaces, friendService = null) {
     this.spaces = spaces;
+    this.friendService = friendService;
   }
 
   list(userId) {
@@ -104,6 +105,109 @@ export class SpaceService {
 
   requireOwner(access) {
     assert(access.isOwner, 403, 'SPACE_OWNER_REQUIRED', 'Chỉ chủ UniSpace có quyền thực hiện');
+  }
+
+  async inviteFriends(spaceId, userId) {
+    const state = await this.inSpace(spaceId, userId, async (tx, _space, access, members) => {
+      requirePermission(access, 'manageMembers');
+      return {
+        eligible: await tx.inviteFriendIds(userId),
+        pending: await tx.pendingMemberRecipientIds(spaceId),
+        joined: members.map((member) => member.userId),
+      };
+    });
+    // Profile privacy reads use TV1's pool; release the Space lock/connection before those reads.
+    const eligible = new Set(state.eligible);
+    const pending = new Set(state.pending);
+    const joined = new Set(state.joined);
+    const friends = (await this.friendService.list(userId)).filter((friend) => eligible.has(friend.id));
+    return friends.map(({ id, username, displayName, avatarUrl, alias }) => ({
+      id, username, displayName, avatarUrl, alias,
+      status: joined.has(id) ? 'MEMBER' : pending.has(id) ? 'PENDING' : 'AVAILABLE',
+    }));
+  }
+
+  sendMemberInvitation(spaceId, userId, recipientId) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      requirePermission(access, 'manageMembers');
+      assert(recipientId !== userId, 422, 'CANNOT_INVITE_SELF', 'Không thể mời chính mình');
+      assert((await tx.inviteFriendIds(userId, recipientId)).includes(recipientId),
+        409, 'INVITATION_FRIEND_REQUIRED', 'Chỉ mời bạn bè đang hoạt động và không chặn nhau');
+      assert(!members.some((member) => member.userId === recipientId),
+        409, 'ALREADY_SPACE_MEMBER', 'Người này đã là thành viên UniSpace');
+      // All send/respond/revoke paths lock Space first; duplicate sends reuse the pending invitation.
+      const pending = await tx.findPendingMemberInvitation(spaceId, recipientId);
+      if (pending) return pending;
+      const invitation = await tx.createMemberInvitation(spaceId, userId, recipientId,
+        new Date(Date.now() + 7 * 24 * 3600000).toISOString());
+      await tx.appendAudit(spaceId, userId, 'MEMBER_INVITATION_SENT', recipientId,
+        'Mời bạn bè vào UniSpace', { invitationId: invitation.id, recipientId, spaceName: space.name });
+      return invitation;
+    });
+  }
+
+  listSentMemberInvitations(spaceId, userId, before) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      requirePermission(access, 'manageMembers');
+      return tx.listMemberInvitations({ spaceId, before });
+    });
+  }
+
+  listIncomingMemberInvitations(userId, before) {
+    return this.spaces.listMemberInvitations({ recipientId: userId, before, pendingOnly: true });
+  }
+
+  revokeMemberInvitation(spaceId, userId, invitationId) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      requirePermission(access, 'manageMembers');
+      const invitation = await tx.findMemberInvitation(invitationId, true);
+      assert(invitation?.spaceId === spaceId, 404, 'MEMBER_INVITATION_NOT_FOUND', 'Không tìm thấy lời mời');
+      assert(['PENDING', 'REVOKED'].includes(invitation.status),
+        409, 'MEMBER_INVITATION_RESOLVED', 'Người nhận đã phản hồi lời mời');
+      if (invitation.status === 'PENDING') {
+        await tx.resolveMemberInvitation(invitationId, 'REVOKED');
+        await tx.appendAudit(spaceId, userId, 'MEMBER_INVITATION_REVOKED', invitation.recipientId,
+          'Thu hồi lời mời thành viên', { invitationId });
+      }
+      return { status: 'REVOKED' };
+    });
+  }
+
+  async respondMemberInvitation(userId, invitationId, action) {
+    // Lookup before the transaction, so the consistent-read snapshot starts after the Space lock.
+    const found = await this.spaces.findMemberInvitation(invitationId);
+    assert(found?.recipientId === userId, 404, 'MEMBER_INVITATION_NOT_FOUND', 'Không tìm thấy lời mời');
+    return this.spaces.transaction(async (tx) => {
+      const space = await tx.findSpaceForUpdate(found.spaceId);
+      assert(space, 404, 'MEMBER_INVITATION_NOT_FOUND', 'UniSpace không còn khả dụng');
+      const invitation = await tx.findMemberInvitation(invitationId, true);
+      assert(invitation?.recipientId === userId, 404, 'MEMBER_INVITATION_NOT_FOUND', 'Không tìm thấy lời mời');
+      const desired = action === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
+      const members = await tx.listMembers(space.id);
+      const existing = members.some((member) => member.userId === userId);
+      if (invitation.status !== 'PENDING') {
+        assert(invitation.status === desired, 409, 'MEMBER_INVITATION_RESOLVED', 'Lời mời đã được xử lý');
+        // Retrying acceptance must never recreate a membership removed afterwards.
+        return { status: desired, spaceId: space.id, joined: desired === 'ACCEPTED' && existing };
+      }
+      assert(Date.parse(invitation.expiresAt) > Date.now(), 410, 'MEMBER_INVITATION_EXPIRED', 'Lời mời đã hết hạn');
+      assert(await tx.findJoiningUser(userId), 403, 'INVITE_USER_INACTIVE', 'Tài khoản không còn hoạt động');
+      if (action === 'ACCEPT') {
+        assert(invitation.inviterId && (await tx.inviteFriendIds(invitation.inviterId, userId)).includes(userId),
+          409, 'INVITATION_FRIEND_REQUIRED', 'Lời mời không còn hợp lệ trong quan hệ bạn bè hiện tại');
+        if (!existing) {
+          const role = (await tx.listRoles(space.id)).find((item) => item.isDefault && item.name === 'Member');
+          assert(role, 409, 'SPACE_ROLES_REQUIRED', 'UniSpace chưa có vai trò Member');
+          await tx.setMember(space.id, userId, role.id);
+          await this.syncMembership(tx, space, { userId, role });
+        }
+      }
+      await tx.resolveMemberInvitation(invitationId, desired);
+      await tx.appendAudit(space.id, userId, 'MEMBER_INVITATION_' + desired, userId,
+        action === 'ACCEPT' ? 'Chấp nhận lời mời tham gia UniSpace' : 'Từ chối lời mời UniSpace',
+        { invitationId, inviterId: invitation.inviterId, alreadyMember: existing });
+      return { status: desired, spaceId: space.id, joined: action === 'ACCEPT' };
+    });
   }
 
   createInvite(spaceId, userId, { expiresInHours, maxUses }) {
