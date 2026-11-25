@@ -68,9 +68,9 @@ public class UniSpaceActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
-                .setAppearanceLightStatusBars(false);
+                .setAppearanceLightStatusBars(true);
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
-                .setAppearanceLightNavigationBars(false);
+                .setAppearanceLightNavigationBars(true);
         api.configure(this);
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
@@ -302,7 +302,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             choice.setIconSize(dp(16));
             choice.setIconPadding(dp(5));
             choice.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
-            int text = getColor(tab == selectedTab ? R.color.us_text : R.color.us_muted);
+            int text = getColor(tab == selectedTab ? R.color.us_on_accent : R.color.us_muted);
             choice.setTextColor(text);
             choice.setIconTint(android.content.res.ColorStateList.valueOf(text));
             choice.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
@@ -336,7 +336,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void railButton(String title, String description, boolean active, Runnable action) {
-        TextView icon = text(title, 16, R.color.us_text, true);
+        TextView icon = text(title, 16, active ? R.color.us_on_accent : R.color.us_text, true);
         icon.setGravity(android.view.Gravity.CENTER);
         icon.setContentDescription(description);
         icon.setFocusable(true);
@@ -801,7 +801,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         button.setMinHeight(dp(48));
         boolean primary = title.startsWith("+") || title.equals("Mở Cộng tác");
         boolean danger = title.equals("Rời UniSpace") || title.equals("Lưu trữ UniSpace");
-        button.setTextColor(getColor(danger ? R.color.us_danger : R.color.us_text));
+        button.setTextColor(getColor(danger ? R.color.us_danger : primary ? R.color.us_on_accent : R.color.us_text));
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
                 getColor(primary ? R.color.us_accent : R.color.us_raised)));
         button.setOnClickListener(view -> { if (!busy) action.run(); });

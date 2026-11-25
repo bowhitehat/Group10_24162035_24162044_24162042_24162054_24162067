@@ -1,22 +1,27 @@
 <resources>
-    <color name="us_background">#1E1F22</color>
-    <color name="us_panel">#232428</color>
-    <color name="us_surface">#2B2D31</color>
-    <color name="us_raised">#35373C</color>
-    <color name="us_outline">#42444C</color>
-    <color name="us_text">#F2F3F5</color>
-    <color name="us_muted">#B5BAC1</color>
+    <color name="us_background">#FFFFFF</color>
+    <color name="us_panel">#F5F6FA</color>
+    <color name="us_surface">#FFFFFF</color>
+    <color name="us_raised">#ECEEF5</color>
+    <color name="us_outline">#D8DCE6</color>
+    <color name="us_text">#202332</color>
+    <color name="us_muted">#5B6272</color>
+    <color name="us_on_accent">#FFFFFF</color>
     <color name="us_accent">#5865F2</color>
-    <color name="us_accent_text">#B3B9FF</color>
-    <color name="us_danger">#FFA1A8</color>
-    <color name="us_danger_surface">#492D35</color>
-    <style name="Theme.Zolo.UniSpace" parent="Theme.Material3.Dark.NoActionBar">
+    <color name="us_accent_text">#454FC4</color>
+    <color name="us_danger">#B52F43</color>
+    <color name="us_danger_surface">#FDECEF</color>
+    <style name="Theme.Zolo.UniSpace" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/us_accent_text</item>
-        <item name="colorOnPrimary">@color/us_background</item>
+        <item name="colorOnPrimary">@color/us_on_accent</item>
         <item name="colorSecondary">@color/us_accent_text</item>
         <item name="colorSurface">@color/us_surface</item>
         <item name="colorSurfaceVariant">@color/us_raised</item>
         <item name="colorSurfaceContainer">@color/us_surface</item>
+        <item name="colorSurfaceContainerLow">@color/us_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/us_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/us_panel</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="colorOnSurface">@color/us_text</item>
         <item name="colorOnSurfaceVariant">@color/us_muted</item>
         <item name="colorOutline">@color/us_outline</item>
@@ -25,8 +30,8 @@
         <item name="android:textColorSecondary">@color/us_muted</item>
         <item name="android:textColorHint">@color/us_muted</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:statusBarColor">@color/us_panel</item>
         <item name="android:navigationBarColor">@color/us_panel</item>
         <item name="android:colorAccent">@color/us_accent_text</item>
