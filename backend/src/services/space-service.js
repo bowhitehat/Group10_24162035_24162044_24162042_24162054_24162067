@@ -1,5 +1,6 @@
+import { channelAccess } from './channel-access.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { assert } from '../utils/api-error.js';
+import { assert, ApiError } from '../utils/api-error.js';
 import { rolePermissions, canManageMember, canAssignRole, memberCapabilities } from './space-role-policy.js';
 
 const defaultRoles = [
@@ -68,6 +69,9 @@ export class SpaceService {
   detail(spaceId, userId) {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
       const roles = await tx.listRoles(spaceId);
+      const viewer = members.find((member) => member.userId === userId);
+      const channels = (await tx.listChannels(spaceId)).filter((ch) => channelAccess(ch, viewer, space) !== 'NONE')
+        .map(({ rules, ...ch }) => ({ ...ch, canSend: channelAccess({ ...ch, rules }, viewer, space) === 'WRITE' }));
       return {
         ...space,
         access: { ...access, permissions: rolePermissions(access.role) },
@@ -78,9 +82,9 @@ export class SpaceService {
           assignable: canAssignRole(space, userId, access.role, role),
           memberCount: members.filter((member) => member.role?.id === role.id).length,
         })),
-        channels: await tx.listChannels(spaceId),
+        channels,
         archivedChannels: access.isOwner || access.role?.permissions.manageChannels
-          ? await tx.listArchivedChannels(spaceId) : [],
+          ? (await tx.listArchivedChannels(spaceId)).map(({ rules, ...ch }) => ch) : [],
       };
     });
   }
@@ -152,23 +156,48 @@ export class SpaceService {
     }));
   }
 
-  sendMemberInvitation(spaceId, userId, recipientId) {
+  sendMemberInvitation(spaceId, userId, recipientId, { batch = false } = {}) {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
       requirePermission(access, 'manageMembers');
       assert(recipientId !== userId, 422, 'CANNOT_INVITE_SELF', 'Không thể mời chính mình');
+      if (batch && members.some((member) => member.userId === recipientId)) return { status: 'MEMBER' };
       assert((await tx.inviteFriendIds(userId, recipientId)).includes(recipientId),
         409, 'INVITATION_FRIEND_REQUIRED', 'Chỉ mời bạn bè đang hoạt động và không chặn nhau');
       assert(!members.some((member) => member.userId === recipientId),
         409, 'ALREADY_SPACE_MEMBER', 'Người này đã là thành viên UniSpace');
       // All send/respond/revoke paths lock Space first; duplicate sends reuse the pending invitation.
       const pending = await tx.findPendingMemberInvitation(spaceId, recipientId);
-      if (pending) return pending;
+      if (pending) return batch ? { status: 'PENDING', invitationId: pending.id } : pending;
       const invitation = await tx.createMemberInvitation(spaceId, userId, recipientId,
         new Date(Date.now() + 7 * 24 * 3600000).toISOString());
       await tx.appendAudit(spaceId, userId, 'MEMBER_INVITATION_SENT', recipientId,
         'Mời bạn bè vào UniSpace', { invitationId: invitation.id, recipientId, spaceName: space.name });
-      return invitation;
+      return batch ? { status: 'SENT', invitationId: invitation.id } : invitation;
     });
+  }
+
+  async sendMemberInvitations(spaceId, userId, recipientIds) {
+    // Reject the whole operation before sending anything if the actor cannot manage this Space.
+    await this.inSpace(spaceId, userId, (_tx, _space, access) => requirePermission(access, 'manageMembers'));
+    const results = [];
+    for (const recipientId of recipientIds) {
+      try {
+        // One transaction per recipient: recheck friendship, roles and existing invitation under the Space lock.
+        results.push({ recipientId, ...await this.sendMemberInvitation(spaceId, userId, recipientId, { batch: true }) });
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) {
+          results.push({ recipientId, status: 'FAILED', code: error.code, message: error.message });
+        } else {
+          // Do not turn an unknown failure into success or expose database internals.
+          results.push({ recipientId, status: 'FAILED', code: 'INVITATION_SEND_FAILED',
+            message: 'Chưa gửi được lời mời. Bạn có thể thử lại người này.' });
+        }
+      }
+    }
+    const counts = {};
+    for (const status of ['SENT', 'PENDING', 'MEMBER', 'FAILED'])
+      counts[status] = results.filter((result) => result.status === status).length;
+    return { results, counts };
   }
 
   listSentMemberInvitations(spaceId, userId, before) {
@@ -347,9 +376,21 @@ export class SpaceService {
   }
 
   async addChannel(tx, space, userId, input, members) {
-    const channel = await tx.createChannel(space.id, userId, input);
+    let channel = await tx.createChannel(space.id, userId, input);
+    if (input.isPrivate !== undefined || input.defaultAccess !== undefined || input.rules !== undefined) {
+      const policy = { isPrivate: input.isPrivate ?? false, defaultAccess: input.defaultAccess ?? 'WRITE', rules: input.rules ?? [] };
+      const available = members ?? await tx.listMembers(space.id);
+      const roles = await tx.listRoles(space.id);
+      const keys = policy.rules.map((r) => r.subjectType + ':' + r.subjectId);
+      assert(new Set(keys).size === keys.length, 422, 'CHANNEL_RULE_DUPLICATE', 'Quy tắc bị trùng');
+      for (const rule of policy.rules) assert(rule.subjectType === 'USER'
+        ? available.some((m) => m.userId === rule.subjectId) : roles.some((r) => r.id === rule.subjectId),
+        422, 'CHANNEL_RULE_TARGET_INVALID', 'Thành viên/vai trò phải thuộc UniSpace này');
+      await tx.setChannelAccess(channel.id, policy);
+      channel = { ...channel, ...policy };
+    }
     for (const member of members ?? await tx.listMembers(space.id)) {
-      await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
+      await this.syncChannelMember(tx, space, channel, member);
     }
     return channel;
   }
@@ -394,15 +435,15 @@ export class SpaceService {
       if (!channel) {
         const active = (await tx.listChannels(spaceId)).find((item) => item.id === channelId);
         assert(active, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh có thể khôi phục');
-        return { ...active, archived: false };
+        return { ...active, canSend: true, archived: false };
       }
       await tx.appendAudit(spaceId, userId, 'CHANNEL_RESTORED', channelId, 'Khôi phục kênh #' + channel.name,
         { conversationId: channel.conversationId, before: { archived: true }, after: { archived: false } });
       await tx.restoreChannel(channel);
       for (const member of members) {
-        await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
+        await this.syncChannelMember(tx, space, channel, member);
       }
-      return { ...channel, archived: false };
+      return { ...channel, canSend: true, archived: false };
     });
   }
 
@@ -537,11 +578,41 @@ export class SpaceService {
     });
   }
 
+  async syncChannelMember(tx, space, channel, member) {
+    if (channelAccess(channel, member, space) === 'NONE') {
+      await tx.removeConversationMember(channel.conversationId, member.userId);
+    } else {
+      await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
+    }
+  }
+
+  channelPermissions(spaceId, userId, channelId, input = null) {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+      requirePermission(access, 'manageChannels');
+      const channel = (await tx.listChannels(spaceId)).find((ch) => ch.id === channelId);
+      assert(channel, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh đang hoạt động');
+      if (!input) return { isPrivate: Boolean(channel.isPrivate), defaultAccess: channel.defaultAccess ?? 'WRITE', rules: channel.rules ?? [] };
+      const roles = await tx.listRoles(spaceId);
+      const keys = input.rules.map((rule) => rule.subjectType + ':' + rule.subjectId);
+      assert(new Set(keys).size === keys.length, 422, 'CHANNEL_RULE_DUPLICATE', 'Mỗi thành viên/vai trò chỉ có một quy tắc');
+      for (const rule of input.rules) {
+        assert(rule.subjectType === 'USER' ? members.some((m) => m.userId === rule.subjectId)
+          : roles.some((r) => r.id === rule.subjectId), 422, 'CHANNEL_RULE_TARGET_INVALID', 'Thành viên/vai trò phải thuộc UniSpace này');
+      }
+      const before = structuredClone({ isPrivate: Boolean(channel.isPrivate), defaultAccess: channel.defaultAccess ?? 'WRITE', rules: channel.rules ?? [] });
+      await tx.setChannelAccess(channelId, input);
+      const updated = { ...channel, ...input };
+      for (const member of members) await this.syncChannelMember(tx, space, updated, member);
+      await tx.appendAudit(spaceId, userId, 'CHANNEL_ACCESS_UPDATED', channelId, 'Đổi quyền kênh #' + channel.name,
+        { before, after: input });
+      return input;
+    });
+  }
+
   async syncMembership(tx, space, member) {
-    const role = conversationRole(space, member);
     for (const channel of await tx.listChannels(space.id)) {
       if (channel.conversationId != null) {
-        await tx.setConversationMember(channel.conversationId, member.userId, role);
+        await this.syncChannelMember(tx, space, channel, member);
       }
     }
   }
@@ -557,6 +628,7 @@ export class SpaceService {
       await tx.appendAudit(spaceId, userId, userId === memberId ? 'MEMBER_LEFT' : 'MEMBER_REMOVED', memberId,
         userId === memberId ? member.displayName + ' rời UniSpace' : 'Xóa thành viên ' + member.displayName,
         { username: member.username, before: member.role, after: null });
+      await tx.clearChannelUserRules(spaceId, memberId);
       await tx.removeMember(spaceId, memberId);
       await tx.removeChannelMemberships(spaceId, memberId);
       return { removed: true };

@@ -34,6 +34,19 @@ export function setupChatSocket(io, container) {
     } catch (error) { next(new Error(error.code || 'AUTH_REQUIRED')); }
   });
 
+  async function publishAuthorized(conversationId, event, data, exceptId = null) {
+    const ids = io.sockets.adapter.rooms.get('conv:' + conversationId) ?? [];
+    await Promise.all([...ids].map(async (id) => {
+      const target = io.sockets.sockets.get(id);
+      if (!target || id === exceptId) return;
+      try {
+        await authenticate(target);
+        await chatService._assertMember(Number(conversationId), target.userId);
+        target.emit(event, data);
+      } catch { target.leave('conv:' + conversationId); }
+    }));
+  }
+
   if (chatService) {
     chatService.publishMessage = async (message) => {
       const ids = io.sockets.adapter.rooms.get(`conv:${message.conversationId}`) ?? [];
@@ -104,14 +117,14 @@ export function setupChatSocket(io, container) {
       if (!conversationId) return;
       try {
         await authenticate(socket);
-        await chatService._assertMember(Number(conversationId), userId);
+        await chatService._assertMember(Number(conversationId), userId, true);
       } catch { return; }
-      socket.to(`conv:${conversationId}`).emit('typing_indicator', {
+      await publishAuthorized(conversationId, 'typing_indicator', {
         conversationId: Number(conversationId),
         userId,
         userName: socket.user?.displayName || 'Người dùng',
         isTyping: Boolean(isTyping),
-      });
+      }, socket.id);
     });
 
     socket.on('mark_read', async ({ conversationId, lastReadMessageId }) => {
@@ -119,7 +132,7 @@ export function setupChatSocket(io, container) {
         await authenticate(socket);
         if (!conversationId || !chatService) return;
         await chatService.markRead(Number(conversationId), userId, lastReadMessageId ? Number(lastReadMessageId) : null);
-        io.to(`conv:${conversationId}`).emit('message_read', {
+        await publishAuthorized(conversationId, 'message_read', {
           conversationId: Number(conversationId),
           userId,
           lastReadMessageId,

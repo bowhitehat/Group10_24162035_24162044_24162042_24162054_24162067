@@ -570,6 +570,29 @@ CREATE TABLE IF NOT EXISTS `collaboration_groups` (
         FOREIGN KEY (`channel_id`) REFERENCES `channels` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- TV3 channel access: additive migration; existing public channels retain write access.
+CREATE TABLE IF NOT EXISTS `channel_access_policies` (
+  `channel_id` BIGINT UNSIGNED NOT NULL,
+  `default_access` ENUM('READ','WRITE') NOT NULL DEFAULT 'WRITE',
+  PRIMARY KEY (`channel_id`),
+  FOREIGN KEY (`channel_id`) REFERENCES `channels` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `channel_access_rules` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `channel_id` BIGINT UNSIGNED NOT NULL,
+  `role_id` BIGINT UNSIGNED NULL,
+  `user_id` BIGINT UNSIGNED NULL,
+  `access` ENUM('NONE','READ','WRITE') NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_channel_role` (`channel_id`,`role_id`),
+  UNIQUE KEY `uq_channel_user` (`channel_id`,`user_id`),
+  CHECK ((`role_id` IS NULL) <> (`user_id` IS NULL)),
+  FOREIGN KEY (`channel_id`) REFERENCES `channels` (`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`role_id`) REFERENCES `space_roles` (`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `polls` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `creator_id` BIGINT UNSIGNED NOT NULL,

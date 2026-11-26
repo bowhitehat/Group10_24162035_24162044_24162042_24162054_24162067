@@ -1,3 +1,4 @@
+import { conversationAccess } from './channel-access.js';
 import { ApiError } from '../utils/api-error.js';
 
 export class ChatService {
@@ -125,6 +126,9 @@ export class ChatService {
 
     const result = [];
     for (const row of rows) {
+      let access;
+      try { access = await this._assertMember(row.id, userId); }
+      catch (error) { if (error.status === 403 || error.statusCode === 403) continue; throw error; }
       const [lastMsgRows] = await this.pool.query(`
         SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
                m.deleted_at, m.created_at,
@@ -141,6 +145,7 @@ export class ChatService {
 
       result.push({
         id: row.id,
+        canSend: access.canSend,
         type: row.type,
         title: row.title,
         name: row.title,
@@ -254,7 +259,7 @@ export class ChatService {
   }
 
   async getConversation(convId, userId) {
-    await this._assertMember(convId, userId);
+    const access = await this._assertMember(convId, userId);
     const [rows] = await this.pool.query(
       `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
               ch.space_id
@@ -274,6 +279,7 @@ export class ChatService {
     }
     return {
       id: conv.id,
+      canSend: access.canSend,
       type: conv.type,
       title: conv.title,
       name: conv.title,
@@ -291,8 +297,24 @@ export class ChatService {
     return (await this.sendMessageResult(convId, userId, input)).message;
   }
 
-  async sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
-    await this._assertMember(convId, userId);
+  async sendMessageResult(convId, userId, input) {
+    const db = await this.pool.getConnection();
+    try {
+      // Resolve the lock target before starting the transaction's consistent-read snapshot.
+      const [[channel]] = await db.query('SELECT space_id FROM channels WHERE conversation_id = ?', [convId]);
+      await db.beginTransaction();
+      // Space then conversation, matching TV3 mutations and serializing idempotent retries.
+      if (channel) await db.query('SELECT id FROM spaces WHERE id = ? FOR UPDATE', [channel.space_id]);
+      await db.query('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [convId]);
+      const result = await new ChatService(db)._sendMessageResult(convId, userId, input);
+      await db.commit();
+      return result;
+    } catch (error) { await db.rollback(); throw error; }
+    finally { db.release(); }
+  }
+
+  async _sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
+    await this._assertMember(convId, userId, true);
     if (!content || !content.trim()) {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
     }
@@ -379,15 +401,8 @@ export class ChatService {
     return { conversationId: convId, lastReadMessageId };
   }
 
-  async _assertMember(convId, userId) {
-    const [[row]] = await this.pool.query(
-      `SELECT 1 FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
-       WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL AND c.deleted_at IS NULL`,
-      [convId, userId]
-    );
-    if (!row) {
-      throw new ApiError(403, 'NOT_A_MEMBER', 'Bạn không phải thành viên của hội thoại này');
-    }
+  _assertMember(convId, userId, write = false) {
+    return conversationAccess(this.pool, convId, userId, write);
   }
 
   async _getOtherMembers(convId, myUserId) {

@@ -56,6 +56,12 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/:spaceId/member-invitations', respond((request) => spaceService.listSentMemberInvitations(
     spaceId(request), actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
   )));
+  router.post('/:spaceId/member-invitations/batch', validateBody(z.object({
+    recipientIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).min(1).max(50)
+      .refine((ids) => new Set(ids).size === ids.length, 'Danh sách người nhận không được trùng'),
+  }).strict()), respond((request) => spaceService.sendMemberInvitations(
+    spaceId(request), actor(request), request.body.recipientIds,
+  )));
   router.post('/:spaceId/member-invitations', validateBody(z.object({
     recipientId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   }).strict()), respond((request) => spaceService.sendMemberInvitation(
@@ -109,7 +115,26 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   }).strict()), respond((request) => spaceService.transferOwner(
     spaceId(request), actor(request), request.body.newOwnerId,
   )));
-  router.post('/:spaceId/channels', validateBody(channelInput),
+  const channelAccessInput = z.object({
+    isPrivate: z.boolean(),
+    defaultAccess: z.enum(['READ', 'WRITE']),
+    rules: z.array(z.object({
+      subjectType: z.enum(['ROLE', 'USER']),
+      subjectId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      access: z.enum(['NONE', 'READ', 'WRITE']),
+    }).strict()).max(500),
+  }).strict();
+  router.get('/:spaceId/channels/:channelId/access', respond((request) => spaceService.channelPermissions(
+    spaceId(request), actor(request), id.parse(request.params.channelId),
+  )));
+  router.patch('/:spaceId/channels/:channelId/access', validateBody(channelAccessInput),
+    respond((request) => spaceService.channelPermissions(
+      spaceId(request), actor(request), id.parse(request.params.channelId), request.body,
+    )));
+  router.post('/:spaceId/channels', validateBody(channelInput.extend({
+    isPrivate: z.boolean().optional(), defaultAccess: z.enum(['READ', 'WRITE']).optional(),
+    rules: channelAccessInput.shape.rules.optional(),
+  }).strict()),
     respond((request) => spaceService.createChannel(spaceId(request), actor(request), request.body), 201));
   router.patch('/:spaceId/channels/:channelId', validateBody(channelInput),
     respond((request) => spaceService.updateChannel(

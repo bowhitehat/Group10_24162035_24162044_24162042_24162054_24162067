@@ -24,6 +24,7 @@ import static org.junit.Assert.*;
 /** Real API and UI, opt in against the disposable Android MySQL fixture only. */
 @RunWith(AndroidJUnit4.class)
 public class UniSpaceFriendInvitationIntegrationTest {
+    private EmulatorSystemDialogs systemDialogs;
     private Context context;
     private ZoloApi api;
     private long spaceId;
@@ -33,6 +34,7 @@ public class UniSpaceFriendInvitationIntegrationTest {
     @Before public void prepare() throws Exception {
         org.junit.Assume.assumeTrue(Boolean.parseBoolean(
                 InstrumentationRegistry.getArguments().getString("tv3Integration", "false")));
+        systemDialogs = new EmulatorSystemDialogs();
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         api = ZoloApi.get(context);
         api.clearSession();
@@ -48,7 +50,7 @@ public class UniSpaceFriendInvitationIntegrationTest {
                 new JSONObject().put("name", name).put("description", "Chấp nhận để tham gia"));
         spaceId = space.getLong("id");
     }
-    @After public void cleanSession() { if (api != null) api.clearSession(); }
+    @After public void cleanSession() { if (systemDialogs != null) systemDialogs.close(); if (api != null) api.clearSession(); }
     private void login(String email) throws Exception {
         ZoloApi.LoginData data = api.login(email, "123456");
         if (data.requiresOtp) api.verifyLogin(data.challengeToken, data.devOtp);
@@ -77,15 +79,16 @@ public class UniSpaceFriendInvitationIntegrationTest {
         try (ActivityScenario<UniSpaceActivity> screen = ActivityScenario.launch(UniSpaceActivity.class)) {
             openMembers();
             onView(withText("+ Mời từ danh bạ")).perform(scrollTo(), click());
-            waitFor("Bạn bè · 1/1", false);
+            waitFor("Bạn bè · ", true);
             onView(withHint("Tìm tên hoặc @username")).perform(replaceText("khongco-xyz"), closeSoftKeyboard());
-            onView(withText("Không tìm thấy bạn bè")).check(matches(isDisplayed()));
+            onView(withText("Không tìm thấy bạn bè")).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withHint("Tìm tên hoặc @username")).perform(replaceText("BAO TRAN"), closeSoftKeyboard());
             waitForImage();
             capture("tv3-friend-picker");
             onView(withContentDescription("Bạn bè @bao.tran")).perform(scrollTo(), click());
+            onView(withText("Gửi lời mời (1)")).perform(click());
             onView(withText("Xác nhận")).inRoot(isDialog()).perform(click());
-            waitFor("Đã gửi lời mời cho Bảo Trân.", false);
+            waitFor("Đã gửi: 1", true);
             onView(withContentDescription("Bạn bè @bao.tran")).check(matches(not(isEnabled())));
             assertEquals(1, detail().getJSONArray("members").length());
             JSONArray sent = ((JSONObject) api.authenticated("GET",
@@ -112,12 +115,12 @@ public class UniSpaceFriendInvitationIntegrationTest {
             waitFor("Về danh sách UniSpace", false);
             onView(withId(R.id.spaceProfileName)).check(matches(withText("Bảo Trân")));
             onView(withText(name)).perform(scrollTo(), click());
-            onView(withText("Để sau")).perform(click());
+            onView(withText("Để sau")).perform(scrollTo(), click());
             JSONArray joined = (JSONArray) api.authenticated("GET", "/spaces", null);
             for (int i = 0; i < joined.length(); i++) assertNotEquals(spaceId, joined.getJSONObject(i).getLong("id"));
             capture("tv3-friend-inbox");
             onView(withText(name)).perform(scrollTo(), click());
-            onView(withText("Từ chối")).perform(click());
+            onView(withText("Từ chối")).perform(scrollTo(), click());
             waitFor("Không có lời mời đang chờ", false);
         }
         api.clearSession();
@@ -130,7 +133,7 @@ public class UniSpaceFriendInvitationIntegrationTest {
         try (ActivityScenario<UniSpaceActivity> screen = ActivityScenario.launch(UniSpaceActivity.class)) {
             inbox();
             onView(withText(name)).perform(scrollTo(), click());
-            onView(withText("Chấp nhận")).perform(click());
+            onView(withText("Chấp nhận")).perform(scrollTo(), click());
             waitFor("Mở Cộng tác", false);
             onView(withText("+ Tạo kênh")).check(doesNotExist());
             onView(withContentDescription("Tab Thành viên")).perform(click());
