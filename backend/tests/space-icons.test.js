@@ -78,7 +78,9 @@ for (const mode of ['memory', 'mysql']) {
       const detail = await send(1, 'get', base, 200);
       expect(detail.iconUrl).toBe(result.iconUrl);
       expect(detail.channels).toEqual(before.channels);
-      expect(detail.members).toEqual(before.members);
+      // Management capabilities depend on the viewer; compare the persisted membership fields.
+      const membership = (rows) => rows.map(({ canChangeRole: _change, canRemove: _remove, ...member }) => member);
+      expect(membership(detail.members)).toEqual(membership(before.members));
       expect((await send(1, 'get', '', 200)).find((row) => row.id === space.id).iconUrl).toBe(result.iconUrl);
       await send(0, 'patch', base, 200, { name: 'Đổi tên', description: 'Giữ ảnh' });
       expect((await send(0, 'get', base, 200)).iconUrl).toBe(result.iconUrl);

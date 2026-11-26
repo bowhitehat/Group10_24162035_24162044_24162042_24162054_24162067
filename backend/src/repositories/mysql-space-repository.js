@@ -3,7 +3,7 @@ import { ApiError } from '../utils/api-error.js';
 const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WHERE g.space_id = s.id))';
 
 const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility, s.icon_url AS iconUrl';
-const roleFields = 'id, name, position, permissions, is_default AS isDefault';
+const roleFields = 'id, name, color_hex AS colorHex, position, permissions, is_default AS isDefault';
 const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type';
 
 function mapRole(row) {
@@ -230,15 +230,19 @@ export class MySqlSpaceRepository {
     return rows.map(mapRole);
   }
 
-  async createRole(spaceId, { name, position, permissions, isDefault }) {
-    const result = await this.rows(`INSERT INTO space_roles (space_id, name, position, permissions, is_default)
-      VALUES (?, ?, ?, ?, ?)`, [spaceId, name, position, JSON.stringify(permissions), isDefault]);
-    return { id: result.insertId, name, position, permissions, isDefault };
+  async createRole(spaceId, { name, position, permissions, isDefault, colorHex = null }) {
+    const result = await this.rows(`INSERT INTO space_roles (space_id, name, color_hex, position, permissions, is_default)
+      VALUES (?, ?, ?, ?, ?, ?)`, [spaceId, name, colorHex, position, JSON.stringify(permissions), isDefault]);
+    return { id: result.insertId, name, colorHex, position, permissions, isDefault };
   }
 
-  updateRole(spaceId, roleId, { name, permissions }) {
-    return this.rows('UPDATE space_roles SET name = ?, permissions = ? WHERE space_id = ? AND id = ?',
-      [name, JSON.stringify(permissions), spaceId, roleId]);
+  updateRole(spaceId, roleId, { name, permissions, colorHex = null }) {
+    return this.rows('UPDATE space_roles SET name = ?, color_hex = ?, permissions = ? WHERE space_id = ? AND id = ?',
+      [name, colorHex, JSON.stringify(permissions), spaceId, roleId]);
+  }
+
+  updateRolePosition(spaceId, roleId, position) {
+    return this.rows('UPDATE space_roles SET position = ? WHERE space_id = ? AND id = ?', [position, spaceId, roleId]);
   }
 
   replaceRoleMembers(spaceId, roleId, replacementRoleId) {
@@ -252,7 +256,7 @@ export class MySqlSpaceRepository {
 
   async listMembers(spaceId) {
     const rows = await this.rows(`SELECT u.id AS userId, u.username, u.display_name AS displayName,
-      r.id, r.name, r.position, r.permissions, r.is_default AS isDefault
+      r.id, r.name, r.color_hex AS colorHex, r.position, r.permissions, r.is_default AS isDefault
       FROM space_members m JOIN users u ON u.id = m.user_id
       LEFT JOIN space_roles r ON r.id = m.role_id AND r.space_id = m.space_id
       WHERE m.space_id = ? AND m.left_at IS NULL

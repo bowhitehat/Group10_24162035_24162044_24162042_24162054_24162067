@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { assert } from '../utils/api-error.js';
+import { rolePermissions, canManageMember, canAssignRole, memberCapabilities } from './space-role-policy.js';
 
 const defaultRoles = [
-  { name: 'Owner', position: 100, permissions: { manageChannels: true, manageMembers: true } },
-  { name: 'Admin', position: 50, permissions: { manageChannels: true, manageMembers: true } },
-  { name: 'Member', position: 0, permissions: { manageChannels: false, manageMembers: false } },
+  { name: 'Owner', position: 100, permissions: { manageChannels: true, manageMembers: true, manageRoles: true } },
+  { name: 'Admin', position: 50, permissions: { manageChannels: true, manageMembers: true, manageRoles: true } },
+  { name: 'Member', position: 0, permissions: { manageChannels: false, manageMembers: false, manageRoles: false } },
 ];
 
 function isSystemRole(role) {
@@ -69,11 +70,12 @@ export class SpaceService {
       const roles = await tx.listRoles(spaceId);
       return {
         ...space,
-        access,
-        members,
+        access: { ...access, permissions: rolePermissions(access.role) },
+        members: members.map((member) => ({ ...member, ...memberCapabilities(space, userId, access.role, member) })),
         roles: roles.map((role) => ({
           ...role,
           isSystem: isSystemRole(role),
+          assignable: canAssignRole(space, userId, access.role, role),
           memberCount: members.filter((member) => member.role?.id === role.id).length,
         })),
         channels: await tx.listChannels(spaceId),
@@ -404,13 +406,41 @@ export class SpaceService {
     });
   }
 
+  async applyRoleOrder(tx, spaceId, actorId, roles, roleIds) {
+    const custom = roles.filter((role) => !isSystemRole(role));
+    const after = roleIds.map((id, index) => ({
+      id, name: custom.find((role) => role.id === id).name, position: 49 - index,
+    }));
+    if (after.every((item) => custom.find((role) => role.id === item.id).position === item.position)) return;
+    const before = custom.map(({ id, name, position }) => ({ id, name, position }));
+    for (const role of after) await tx.updateRolePosition(spaceId, role.id, role.position);
+    await tx.appendAudit(spaceId, actorId, 'ROLE_ORDER_CHANGED', spaceId, 'Đổi thứ bậc vai trò',
+      { before, after });
+  }
+
+  reorderRoles(spaceId, userId, roleIds) {
+    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+      this.requireOwner(access);
+      const roles = await tx.listRoles(spaceId);
+      const custom = roles.filter((role) => !isSystemRole(role));
+      assert(roleIds.length === custom.length && new Set(roleIds).size === roleIds.length
+        && roleIds.every((id) => custom.some((role) => role.id === id)),
+      409, 'ROLE_ORDER_STALE', 'Danh sách vai trò đã thay đổi. Tải lại trước khi sắp xếp');
+      await this.applyRoleOrder(tx, spaceId, userId, roles, roleIds);
+      return { roleIds, roles: await tx.listRoles(spaceId) };
+    });
+  }
+
   createRole(spaceId, userId, input) {
     return this.inSpace(spaceId, userId, async (tx, _space, access) => {
       this.requireOwner(access);
       const roles = await tx.listRoles(spaceId);
+      const custom = roles.filter((role) => !isSystemRole(role));
+      assert(custom.length < 49, 409, 'ROLE_LIMIT', 'UniSpace tối đa 49 vai trò tùy chỉnh');
       assert(!roles.some((item) => item.name.toLowerCase() === input.name.toLowerCase()),
         409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
-      const role = await tx.createRole(spaceId, { ...input, position: 10, isDefault: false });
+      const role = await tx.createRole(spaceId, { ...input, position: 49 - custom.length, isDefault: false });
+      await this.applyRoleOrder(tx, spaceId, userId, [...roles, role], [...custom.map((item) => item.id), role.id]);
       await tx.appendAudit(spaceId, userId, 'ROLE_CREATED', role.id, 'Tạo vai trò ' + role.name,
         { before: null, after: role });
       return role;
@@ -421,12 +451,16 @@ export class SpaceService {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
       this.requireOwner(access);
       const roles = await tx.listRoles(spaceId);
-      const role = requireCustomRole(roles, roleId);
+      const role = roles.find((item) => item.id === roleId);
+      assert(role, 404, 'ROLE_NOT_FOUND', 'Không tìm thấy vai trò trong UniSpace này');
+      if (isSystemRole(role)) assert(Object.keys(input).every((key) => key === 'colorHex'),
+        403, 'SYSTEM_ROLE_PROTECTED', 'Vai trò hệ thống chỉ được đổi màu');
       const updated = { ...role, ...input, permissions: { ...role.permissions, ...input.permissions } };
       assert(!roles.some((item) => item.id !== roleId
         && item.name.toLowerCase() === updated.name.toLowerCase()),
       409, 'ROLE_NAME_EXISTS', 'Tên vai trò đã tồn tại');
-      if (role.name !== updated.name || JSON.stringify(role.permissions) !== JSON.stringify(updated.permissions)) {
+      if (role.name !== updated.name || (role.colorHex ?? null) !== (updated.colorHex ?? null)
+          || JSON.stringify(role.permissions) !== JSON.stringify(updated.permissions)) {
         await tx.appendAudit(spaceId, userId, 'ROLE_UPDATED', roleId, 'Sửa vai trò ' + role.name + ' → ' + updated.name,
           { before: role, after: updated });
       }
@@ -483,12 +517,15 @@ export class SpaceService {
 
   changeRole(spaceId, userId, memberId, roleId) {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
-      this.requireOwner(access);
       assert(memberId !== space.ownerId, 403, 'SPACE_OWNER_PROTECTED', 'Không thể đổi vai trò của chủ UniSpace');
       const member = members.find((item) => item.userId === memberId);
       assert(member, 404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên');
+      assert(canManageMember(space, userId, access.role, member, 'manageRoles'),
+        403, 'ROLE_HIERARCHY_REQUIRED', 'Cần quyền đổi vai trò và thứ bậc cao hơn thành viên');
       const role = (await tx.listRoles(spaceId)).find((item) => item.id === roleId && item.position < 100);
       assert(role, 422, 'INVALID_ROLE', 'Vai trò không hợp lệ trong UniSpace này');
+      assert(canAssignRole(space, userId, access.role, role),
+        403, 'ROLE_HIERARCHY_REQUIRED', 'Chỉ gán vai trò thấp hơn vai trò của bạn');
       if (member.role?.id === role.id) return member;
       await tx.appendAudit(spaceId, userId, 'MEMBER_ROLE_CHANGED', memberId,
         'Đổi vai trò của ' + member.displayName + ': ' + (member.role?.name ?? 'Member') + ' → ' + role.name,
@@ -515,8 +552,8 @@ export class SpaceService {
       if (userId !== memberId) requirePermission(access, 'manageMembers');
       const member = members.find((item) => item.userId === memberId);
       if (!member) return { removed: true };
-      assert(access.isOwner || userId === memberId || !member.role || member.role.isDefault,
-        403, 'SPACE_OWNER_REQUIRED', 'Chỉ chủ UniSpace có thể xóa thành viên có vai trò quản lý hoặc tùy chỉnh');
+      assert(userId === memberId || canManageMember(space, userId, access.role, member, 'manageMembers'),
+        403, 'ROLE_HIERARCHY_REQUIRED', 'Chỉ quản lý được thành viên có vai trò thấp hơn bạn');
       await tx.appendAudit(spaceId, userId, userId === memberId ? 'MEMBER_LEFT' : 'MEMBER_REMOVED', memberId,
         userId === memberId ? member.displayName + ' rời UniSpace' : 'Xóa thành viên ' + member.displayName,
         { username: member.username, before: member.role, after: null });

@@ -329,13 +329,11 @@ public class UniSpaceActivity extends AppCompatActivity {
                 for (int i = 0; i < matches.length(); i++) {
                     JSONObject member = matches.optJSONObject(i);
                     JSONObject memberRole = member.optJSONObject("role");
-                    long id = member.optLong("userId");
-                    boolean isOther = id != api.userId() && id != space.optLong("ownerId");
-                    boolean canRemove = isOther && (owner || (manageMembers
-                            && (memberRole == null || memberRole.optBoolean("isDefault"))));
-                    card(results, member.optString("displayName"),
-                            "@" + member.optString("username") + " · " + roleName(memberRole),
-                            canRemove ? () -> memberActions(member, roles, base, owner, refresh) : null);
+                    boolean canChange = member.optBoolean("canChangeRole");
+                    boolean canRemove = member.optBoolean("canRemove");
+                    roleCard(results, member.optString("displayName"), "@" + member.optString("username"),
+                            memberRole, true, canChange || canRemove
+                                    ? () -> memberActions(member, roles, base, canChange, canRemove, refresh) : null);
                 }
             };
             searchField("Tìm thành viên hoặc @username", memberQuery,
@@ -344,7 +342,13 @@ public class UniSpaceActivity extends AppCompatActivity {
             update.run();
         } else if (selectedTab == 2) {
             hero("PHÂN QUYỀN RÕ RÀNG", "Vai trò", "Mỗi người một vai trò, cùng xây dựng một cộng đồng.");
-            if (owner) button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
+            if (owner) {
+                button(binding.spaceContent, "+ Tạo vai trò", () -> editRole(null, base, refresh));
+                int customCount = 0;
+                for (int i = 0; i < roles.length(); i++) if (!roles.optJSONObject(i).optBoolean("isSystem")) customCount++;
+                if (customCount > 1) button(binding.spaceContent, "Sắp xếp thứ bậc vai trò",
+                        () -> orderRoles(roles, base, refresh));
+            }
             label("Vai trò của nhóm · " + roles.length(), true);
             for (int i = 0; i < roles.length(); i++) {
                 JSONObject item = roles.optJSONObject(i);
@@ -352,10 +356,12 @@ public class UniSpaceActivity extends AppCompatActivity {
                 String details = flags.optBoolean("manageChannels") ? "Quản lý kênh" : "";
                 if (flags.optBoolean("manageMembers"))
                     details = details.isEmpty() ? "Quản lý thành viên" : details + " · Quản lý thành viên";
+                if (flags.optBoolean("manageRoles", "Admin".equals(item.optString("name")) || "Owner".equals(item.optString("name"))))
+                    details = details.isEmpty() ? "Đổi vai trò thành viên" : details + " · Đổi vai trò thành viên";
                 String summary = details.isEmpty() ? "Xem UniSpace và các kênh" : details;
-                summary += "\n" + item.optInt("memberCount") + " thành viên";
-                boolean editable = owner && !item.optBoolean("isSystem", true);
-                card(item.optString("name"), summary, editable ? () -> roleActions(item, roles, base, refresh) : null);
+                summary += "\nThứ bậc " + item.optInt("position") + " · " + item.optInt("memberCount") + " thành viên";
+                roleCard(binding.spaceContent, item.optString("name"), summary, item, false,
+                        owner ? () -> roleActions(item, roles, base, refresh) : null);
             }
         } else {
             hero("CÀI ĐẶT KHÔNG GIAN", "Quản trị", "Bạn đang tham gia với vai trò " + roleTitle + ".");
@@ -1140,18 +1146,17 @@ public class UniSpaceActivity extends AppCompatActivity {
                 }).setNegativeButton("Đóng", null).show();
     }
 
-    private void memberActions(JSONObject member, JSONArray roles, String base, boolean owner, Runnable refresh) {
+    private void memberActions(JSONObject member, JSONArray roles, String base,
+                               boolean canChange, boolean canRemove, Runnable refresh) {
         String path = base + "/members/" + member.optLong("userId");
-        String[] items = owner ? new String[]{"Đổi vai trò", "Xóa khỏi UniSpace"}
-                : new String[]{"Xóa khỏi UniSpace"};
+        java.util.List<String> choices = new java.util.ArrayList<>();
+        if (canChange) choices.add("Đổi vai trò");
+        if (canRemove) choices.add("Xóa khỏi UniSpace");
         new MaterialAlertDialogBuilder(this).setTitle(member.optString("displayName"))
-                .setItems(items, (dialog, index) -> {
-                    if (owner && index == 0) {
-                        chooseRole(roles, path, refresh);
-                    } else {
-                        confirm("Xóa thành viên?", "Tài khoản sẽ mất quyền truy cập các kênh.",
-                                () -> mutate("DELETE", path, null, refresh));
-                    }
+                .setItems(choices.toArray(new String[0]), (dialog, index) -> {
+                    if ("Đổi vai trò".equals(choices.get(index))) chooseRole(roles, path, refresh);
+                    else confirm("Xóa thành viên?", "Tài khoản sẽ mất quyền truy cập các kênh.",
+                            () -> mutate("DELETE", path, null, refresh));
                 }).show();
     }
 
@@ -1160,11 +1165,12 @@ public class UniSpaceActivity extends AppCompatActivity {
         java.util.List<Long> ids = new java.util.ArrayList<>();
         for (int i = 0; i < roles.length(); i++) {
             JSONObject role = roles.optJSONObject(i);
-            if (role.optInt("position") < 100) {
+            if (role.optBoolean("assignable")) {
                 names.add(role.optString("name"));
                 ids.add(role.optLong("id"));
             }
         }
+        if (ids.isEmpty()) { showError("Không có vai trò thấp hơn có thể gán."); return; }
         new MaterialAlertDialogBuilder(this).setTitle("Chọn vai trò")
                 .setItems(names.toArray(new String[0]), (dialog, index) -> run(
                         () -> api.spaces("PATCH", path, new JSONObject().put("roleId", ids.get(index))),
@@ -1187,6 +1193,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void roleActions(JSONObject role, JSONArray roles, String base, Runnable refresh) {
+        if (role.optBoolean("isSystem")) { editSystemRoleColor(role, base, refresh); return; }
         new MaterialAlertDialogBuilder(this).setTitle(role.optString("name"))
                 .setItems(new String[]{"Sửa vai trò", "Xóa vai trò"}, (dialog, index) -> {
                     if (index == 0) {
@@ -1202,21 +1209,127 @@ public class UniSpaceActivity extends AppCompatActivity {
         LinearLayout fields = form();
         EditText name = field(fields, "Tên vai trò", creating ? "" : role.optString("name"),
                 60, InputType.TYPE_CLASS_TEXT);
+        EditText color = roleColorField(fields, creating ? "Vai trò mới" : role.optString("name"),
+                creating || role.isNull("colorHex") ? "" : role.optString("colorHex"));
+        JSONObject flags = creating ? new JSONObject() : role.optJSONObject("permissions");
         CheckBox channels = checkBox(fields, "Quản lý kênh");
+        channels.setChecked(flags.optBoolean("manageChannels"));
         CheckBox members = checkBox(fields, "Quản lý thành viên");
-        JSONObject permissions = creating ? new JSONObject() : role.optJSONObject("permissions");
-        channels.setChecked(permissions != null && permissions.optBoolean("manageChannels"));
-        members.setChecked(permissions != null && permissions.optBoolean("manageMembers"));
-        String path = base + "/roles" + (creating ? "" : "/" + role.optLong("id"));
+        members.setChecked(flags.optBoolean("manageMembers"));
+        CheckBox roleChanges = checkBox(fields, "Đổi vai trò thành viên");
+        roleChanges.setChecked(flags.optBoolean("manageRoles"));
         mutationDialog(creating ? "Tạo vai trò" : "Sửa vai trò", "Lưu", fields,
-                creating ? "POST" : "PATCH", path, () -> {
-                    String value = requireName(name);
-                    if (value.isEmpty()) return null;
-                    return new JSONObject().put("name", value)
-                            .put("permissions", new JSONObject()
-                                    .put("manageChannels", channels.isChecked())
-                                    .put("manageMembers", members.isChecked()));
+                creating ? "POST" : "PATCH", creating ? base + "/roles" : base + "/roles/" + role.optLong("id"),
+                () -> {
+                    String value = UiUtils.text(name.getText());
+                    if (value.isEmpty()) { name.setError("Nhập tên vai trò"); return null; }
+                    Object chosenColor = roleColorValue(color);
+                    if (chosenColor == null) return null;
+                    return new JSONObject().put("name", value).put("colorHex", chosenColor)
+                            .put("permissions", new JSONObject().put("manageChannels", channels.isChecked())
+                                    .put("manageMembers", members.isChecked()).put("manageRoles", roleChanges.isChecked()));
                 }, refresh);
+    }
+
+    private EditText roleColorField(LinearLayout fields, String roleName, String initial) {
+        EditText color = field(fields, "Màu #RRGGBB", initial, 7,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        color.setSingleLine(true);
+        TextView hint = text("Để trống để dùng màu mặc định. Màu không tự cấp quyền quản lý.", 12, R.color.us_muted, false);
+        fields.addView(hint);
+        TextView preview = text("Xem trước · " + roleName, 13, R.color.us_text, true);
+        preview.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, -2);
+        previewParams.topMargin = dp(10);
+        fields.addView(preview, previewParams);
+        Runnable update = () -> {
+            String value = color.getText().toString().trim();
+            String background = RoleAppearance.valid(value) ? value : RoleAppearance.defaultColor(roleName);
+            preview.setBackground(coloredShape(background, 10));
+            preview.setTextColor(android.graphics.Color.parseColor(RoleAppearance.foreground(background)));
+            if (value.isEmpty() || RoleAppearance.valid(value)) color.setError(null);
+        };
+        color.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { update.run(); }
+            @Override public void afterTextChanged(Editable text) {}
+        });
+        String[] names = {"Xanh dương", "Tím", "Hồng", "Đỏ", "Cam", "Xanh lá", "Xám", "Mặc định"};
+        String[] colors = {"#5865F2", "#7C3AED", "#DB2777", "#DC2626", "#D97706", "#15803D", "#64748B", ""};
+        button(fields, "Bảng màu", () -> new MaterialAlertDialogBuilder(this).setTitle("Chọn màu vai trò")
+                .setItems(names, (dialog, index) -> color.setText(colors[index])).setNegativeButton("Hủy", null).show());
+        update.run();
+        return color;
+    }
+
+    @Nullable private Object roleColorValue(EditText field) {
+        String value = field.getText().toString().trim();
+        if (value.isEmpty()) return JSONObject.NULL;
+        if (!RoleAppearance.valid(value)) { field.setError("Nhập màu dạng #RRGGBB"); return null; }
+        return value.toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private void editSystemRoleColor(JSONObject role, String base, Runnable refresh) {
+        LinearLayout fields = form();
+        EditText color = roleColorField(fields, role.optString("name"),
+                role.isNull("colorHex") ? "" : role.optString("colorHex"));
+        mutationDialog("Màu vai trò " + role.optString("name"), "Lưu màu", fields,
+                "PATCH", base + "/roles/" + role.optLong("id"), () -> {
+                    Object value = roleColorValue(color);
+                    return value == null ? null : new JSONObject().put("colorHex", value);
+                }, refresh);
+    }
+
+    private void orderRoles(JSONArray roles, String base, Runnable refresh) {
+        java.util.List<JSONObject> ordered = new java.util.ArrayList<>();
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject role = roles.optJSONObject(i);
+            if (!role.optBoolean("isSystem")) ordered.add(role);
+        }
+        LinearLayout fields = form();
+        fields.addView(text("Vai trò cao đứng trên. Owner, Admin và Member giữ thứ bậc cố định. "
+                + "Người quản lý cần có quyền phù hợp và chỉ thao tác với vai trò thấp hơn.",
+                13, R.color.us_muted, false));
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        fields.addView(rows);
+        renderRoleOrderRows(rows, ordered);
+        mutationDialog("Sắp xếp thứ bậc vai trò", "Lưu thứ bậc", fields, "PATCH", base + "/roles/order",
+                () -> {
+                    JSONArray ids = new JSONArray();
+                    for (JSONObject role : ordered) ids.put(role.optLong("id"));
+                    return new JSONObject().put("roleIds", ids);
+                }, refresh);
+    }
+
+    private void renderRoleOrderRows(LinearLayout parent, java.util.List<JSONObject> ordered) {
+        parent.removeAllViews();
+        for (int i = 0; i < ordered.size(); i++) {
+            int index = i;
+            JSONObject role = ordered.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView name = text((i + 1) + ". " + role.optString("name"), 14, R.color.us_text, true);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            for (int direction : new int[]{-1, 1}) {
+                MaterialButton move = new MaterialButton(this);
+                move.setText(direction < 0 ? "↑" : "↓");
+                move.setTextSize(18);
+                move.setPadding(0, 0, 0, 0);
+                move.setMinWidth(0); move.setMinimumWidth(0);
+                move.setCornerRadius(dp(10));
+                move.setContentDescription((direction < 0 ? "Nâng vai trò " : "Hạ vai trò ") + role.optString("name"));
+                move.setEnabled(index + direction >= 0 && index + direction < ordered.size());
+                move.setOnClickListener(view -> {
+                    java.util.Collections.swap(ordered, index, index + direction);
+                    renderRoleOrderRows(parent, ordered);
+                });
+                row.addView(move, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            }
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(10);
+            parent.addView(row, params);
+        }
     }
 
     private void deleteRole(JSONObject role, JSONArray roles, String base, Runnable refresh) {
@@ -1380,11 +1493,11 @@ public class UniSpaceActivity extends AppCompatActivity {
         card(parent, title, subtitle, null);
     }
 
-    private void card(String title, String subtitle, @Nullable Runnable action) {
-        card(binding.spaceContent, title, subtitle, action);
+    private LinearLayout card(String title, String subtitle, @Nullable Runnable action) {
+        return card(binding.spaceContent, title, subtitle, action);
     }
 
-    private void card(LinearLayout parent, String title, String subtitle, @Nullable Runnable action) {
+    private LinearLayout card(LinearLayout parent, String title, String subtitle, @Nullable Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -1421,6 +1534,33 @@ public class UniSpaceActivity extends AppCompatActivity {
             row.setFocusable(true);
             row.setForeground(getDrawable(android.R.drawable.list_selector_background));
             row.setOnClickListener(view -> { if (!busy) action.run(); });
+        }
+        return row;
+    }
+
+    private android.graphics.drawable.GradientDrawable coloredShape(String hex, int radius) {
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(android.graphics.Color.parseColor(hex));
+        background.setCornerRadius(dp(radius));
+        return background;
+    }
+
+    private void roleCard(LinearLayout parent, String title, String subtitle, @Nullable JSONObject role,
+                          boolean showLabel, @Nullable Runnable action) {
+        LinearLayout row = card(parent, title, subtitle, action);
+        String background = RoleAppearance.background(role);
+        int foreground = android.graphics.Color.parseColor(RoleAppearance.foreground(background));
+        TextView avatar = (TextView) row.getChildAt(0);
+        avatar.setBackground(coloredShape(background, 12));
+        avatar.setTextColor(foreground);
+        if (showLabel) {
+            TextView label = text(roleName(role), 11, R.color.us_text, true);
+            label.setTextColor(foreground);
+            label.setBackground(coloredShape(background, 6));
+            label.setPadding(dp(7), dp(3), dp(7), dp(3));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.topMargin = dp(5);
+            ((LinearLayout) row.getChildAt(1)).addView(label, 1, params);
         }
     }
 
