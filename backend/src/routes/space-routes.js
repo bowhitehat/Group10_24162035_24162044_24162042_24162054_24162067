@@ -56,6 +56,12 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/:spaceId/member-invitations', respond((request) => spaceService.listSentMemberInvitations(
     spaceId(request), actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
   )));
+  router.post('/:spaceId/member-invitations/batch', validateBody(z.object({
+    recipientIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).min(1).max(50)
+      .refine((ids) => new Set(ids).size === ids.length, 'Danh sách người nhận không được trùng'),
+  }).strict()), respond((request) => spaceService.sendMemberInvitations(
+    spaceId(request), actor(request), request.body.recipientIds,
+  )));
   router.post('/:spaceId/member-invitations', validateBody(z.object({
     recipientId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   }).strict()), respond((request) => spaceService.sendMemberInvitation(

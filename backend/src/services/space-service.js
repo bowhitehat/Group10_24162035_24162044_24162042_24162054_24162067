@@ -1,6 +1,6 @@
 import { channelAccess } from './channel-access.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { assert } from '../utils/api-error.js';
+import { assert, ApiError } from '../utils/api-error.js';
 import { rolePermissions, canManageMember, canAssignRole, memberCapabilities } from './space-role-policy.js';
 
 const defaultRoles = [
@@ -156,23 +156,48 @@ export class SpaceService {
     }));
   }
 
-  sendMemberInvitation(spaceId, userId, recipientId) {
+  sendMemberInvitation(spaceId, userId, recipientId, { batch = false } = {}) {
     return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
       requirePermission(access, 'manageMembers');
       assert(recipientId !== userId, 422, 'CANNOT_INVITE_SELF', 'Không thể mời chính mình');
+      if (batch && members.some((member) => member.userId === recipientId)) return { status: 'MEMBER' };
       assert((await tx.inviteFriendIds(userId, recipientId)).includes(recipientId),
         409, 'INVITATION_FRIEND_REQUIRED', 'Chỉ mời bạn bè đang hoạt động và không chặn nhau');
       assert(!members.some((member) => member.userId === recipientId),
         409, 'ALREADY_SPACE_MEMBER', 'Người này đã là thành viên UniSpace');
       // All send/respond/revoke paths lock Space first; duplicate sends reuse the pending invitation.
       const pending = await tx.findPendingMemberInvitation(spaceId, recipientId);
-      if (pending) return pending;
+      if (pending) return batch ? { status: 'PENDING', invitationId: pending.id } : pending;
       const invitation = await tx.createMemberInvitation(spaceId, userId, recipientId,
         new Date(Date.now() + 7 * 24 * 3600000).toISOString());
       await tx.appendAudit(spaceId, userId, 'MEMBER_INVITATION_SENT', recipientId,
         'Mời bạn bè vào UniSpace', { invitationId: invitation.id, recipientId, spaceName: space.name });
-      return invitation;
+      return batch ? { status: 'SENT', invitationId: invitation.id } : invitation;
     });
+  }
+
+  async sendMemberInvitations(spaceId, userId, recipientIds) {
+    // Reject the whole operation before sending anything if the actor cannot manage this Space.
+    await this.inSpace(spaceId, userId, (_tx, _space, access) => requirePermission(access, 'manageMembers'));
+    const results = [];
+    for (const recipientId of recipientIds) {
+      try {
+        // One transaction per recipient: recheck friendship, roles and existing invitation under the Space lock.
+        results.push({ recipientId, ...await this.sendMemberInvitation(spaceId, userId, recipientId, { batch: true }) });
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500) {
+          results.push({ recipientId, status: 'FAILED', code: error.code, message: error.message });
+        } else {
+          // Do not turn an unknown failure into success or expose database internals.
+          results.push({ recipientId, status: 'FAILED', code: 'INVITATION_SEND_FAILED',
+            message: 'Chưa gửi được lời mời. Bạn có thể thử lại người này.' });
+        }
+      }
+    }
+    const counts = {};
+    for (const status of ['SENT', 'PENDING', 'MEMBER', 'FAILED'])
+      counts[status] = results.filter((result) => result.status === status).length;
+    return { results, counts };
   }
 
   listSentMemberInvitations(spaceId, userId, before) {
