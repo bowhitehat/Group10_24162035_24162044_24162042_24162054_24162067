@@ -310,7 +310,6 @@ public class UniSpaceActivity extends AppCompatActivity {
             hero("CÙNG NHAU KẾT NỐI", "Thành viên",
                     members.length() + " người trong không gian này. Vai trò quyết định quyền quản lý của từng người.");
             if (manageMembers) {
-                button(binding.spaceContent, "+ Thêm thành viên", () -> addMember(base, refresh));
                 button(binding.spaceContent, "+ Mời từ danh bạ", () -> inviteFromFriends(base));
                 button(binding.spaceContent, "Lời mời đã gửi", () -> sentMemberInvitations(base, 0));
                 button(binding.spaceContent, "Link và QR mời", () -> manageInvites(base, null));
@@ -1353,21 +1352,6 @@ public class UniSpaceActivity extends AppCompatActivity {
                 .setItems(names.toArray(new String[0]), (dialog, index) -> run(
                         () -> api.spaces("PATCH", path, new JSONObject().put("roleId", ids.get(index))),
                         ignored -> refresh.run())).show();
-    }
-
-    private void addMember(String base, Runnable refresh) {
-        LinearLayout fields = form();
-        EditText username = field(fields, "Username Zolo", "", 40, InputType.TYPE_CLASS_TEXT);
-        submitDialog("Thêm thành viên", fields, () -> {
-            String value = UiUtils.text(username.getText());
-            if (value.length() < 3) {
-                username.setError("Nhập username có ít nhất 3 ký tự");
-                return false;
-            }
-            run(() -> api.spaces("POST", base + "/members", new JSONObject().put("username", value)),
-                    ignored -> refresh.run());
-            return true;
-        });
     }
 
     private void roleActions(JSONObject role, JSONArray roles, String base, Runnable refresh) {

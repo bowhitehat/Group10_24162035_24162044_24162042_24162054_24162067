@@ -64,9 +64,9 @@ public class UniSpaceInterfaceTest {
             onView(withId(R.id.spaceProfileName)).check(matches(withText("Minh Nguyễn")));
             capture(screen, "tv3-channels");
             onView(withText("+ Tạo kênh")).perform(scrollTo(), click());
-            onView(withHint("Tên")).perform(replaceText("thiet-ke"), closeSoftKeyboard());
-            onView(withHint("Mô tả (tùy chọn)")).perform(replaceText("Ý tưởng cho giao diện mới"), closeSoftKeyboard());
-            onView(withText("Lưu")).perform(click());
+            onView(withHint("Tên kênh")).perform(replaceText("thiet-ke"), closeSoftKeyboard());
+            onView(withHint("Mô tả")).perform(replaceText("Ý tưởng cho giao diện mới"), closeSoftKeyboard());
+            onView(withText("Tạo")).perform(click());
             waitFor("thiet-ke", false);
             onView(withText("thiet-ke")).perform(scrollTo(), click());
             onView(withText("Quản lý")).perform(click());
@@ -79,7 +79,7 @@ public class UniSpaceInterfaceTest {
             waitFor("thiet-ke", false);
 
             onView(withContentDescription("Tab Thành viên")).perform(click());
-            waitFor("+ Thêm thành viên", false);
+            waitFor("+ Mời từ danh bạ", false);
             onView(withText("Bảo Trân")).perform(scrollTo()).check(matches(isDisplayed()));
             capture(screen, "tv3-members");
             onView(withContentDescription("Tab Vai trò")).perform(click());
