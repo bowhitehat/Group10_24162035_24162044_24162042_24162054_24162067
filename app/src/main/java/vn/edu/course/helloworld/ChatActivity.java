@@ -103,6 +103,7 @@ public class ChatActivity extends AppCompatActivity {
     private MessageAdapter adapter;
     private EditText inputField;
     private ImageButton sendButton;
+    private volatile boolean channelCanSend = true;
     private ImageButton attachButton;
     private ImageButton voiceButton;
     private ImageButton voiceCancelButton;
@@ -182,6 +183,7 @@ public class ChatActivity extends AppCompatActivity {
         if (convName != null && "null".equalsIgnoreCase(convName.trim())) convName = null;
         defaultConvName = convName != null && !convName.trim().isEmpty() ? convName.trim() : "Trò chuyện";
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
+        channelCanSend = spaceId <= 0;
         sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
@@ -308,12 +310,14 @@ public class ChatActivity extends AppCompatActivity {
 
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
+                if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "AUDIO", false, 0));
             });
         }
 
         if (videoCallButton != null) {
             videoCallButton.setOnClickListener(v -> {
+                if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "VIDEO", false, 0));
             });
         }
@@ -926,6 +930,7 @@ public class ChatActivity extends AppCompatActivity {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
+                    channelCanSend = conv.canSend;
                     isDirectConversation = "DIRECT".equals(conv.type);
                     if (isDirectConversation && targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
                         targetUserId = conv.otherMembers.get(0).id;
@@ -957,7 +962,16 @@ public class ChatActivity extends AppCompatActivity {
                     isBlockedByOther = isDirectConversation && conv.isBlockedByOther;
                     updateBlockUi();
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception error) {
+                if (error instanceof CollaborationApi.ApiException
+                        && ((CollaborationApi.ApiException) error).status == 403) {
+                    channelCanSend = false;
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "Bạn không còn quyền xem kênh này", Toast.LENGTH_LONG).show();
+                        finish();
+                    });
+                }
+            }
         });
     }
 
@@ -965,7 +979,19 @@ public class ChatActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (blockedBanner == null) return;
-            if (isBlockedByMe) {
+            if (audioCallButton != null) audioCallButton.setEnabled(channelCanSend);
+            if (videoCallButton != null) videoCallButton.setEnabled(channelCanSend);
+            if (!channelCanSend) {
+                blockedBanner.setVisibility(View.VISIBLE);
+                blockedBannerText.setText("Kênh chỉ đọc · Bạn có thể xem lịch sử trò chuyện.");
+                unblockBannerBtn.setVisibility(View.GONE);
+                inputField.setEnabled(false);
+                inputField.setHint("Kênh chỉ đọc");
+                sendButton.setEnabled(false);
+                if (attachButton != null) attachButton.setEnabled(false);
+                if (stickerButton != null) stickerButton.setEnabled(false);
+                if (voiceButton != null) voiceButton.setEnabled(false);
+            } else if (isBlockedByMe) {
                 blockedBanner.setVisibility(View.VISIBLE);
                 blockedBannerText.setText("Bạn đã chặn tin nhắn của người này.");
                 unblockBannerBtn.setVisibility(View.VISIBLE);
@@ -1058,6 +1084,7 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (chatApi != null && conversationId > 0) fetchConversationDetails();
         // A source-message Chat can temporarily own the shared Chat callbacks.
         // Reclaim them when returning to this Activity without replacing the socket.
         setupSocket();
@@ -1401,6 +1428,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void sendMessage() {
+        if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
         String text = inputField.getText().toString().trim();
         if (text.isEmpty()) return;
         inputField.setText("");

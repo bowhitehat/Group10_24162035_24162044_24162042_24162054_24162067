@@ -1,3 +1,4 @@
+import { conversationAccess } from './channel-access.js';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../utils/api-error.js';
 
@@ -49,13 +50,15 @@ export class CallService {
       }
     }
 
+    if (this.pool) await conversationAccess(this.pool, resolvedConvId, startedBy, true);
+
     const signalingRoomId = `call_${randomUUID().replace(/-/g, '')}`;
 
     if (this.pool) {
       if (!targetUserId && resolvedConvId) {
         try {
           const [members] = await this.pool.query(
-            'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1',
+            'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? AND left_at IS NULL LIMIT 1',
             [resolvedConvId, startedBy]
           );
           if (members && members.length > 0) {
@@ -122,6 +125,7 @@ export class CallService {
         [callId]
       );
       if (!call) return null;
+      if (userId) await conversationAccess(this.pool, call.conversation_id, userId);
 
       const [participants] = await this.pool.query(
         `SELECT cp.*, u.display_name, u.avatar_url, u.username
@@ -140,6 +144,9 @@ export class CallService {
 
   async acceptCall(callId, userId) {
     if (this.pool) {
+      const [[call]] = await this.pool.query('SELECT conversation_id FROM calls WHERE id = ?', [callId]);
+      if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
+      await conversationAccess(this.pool, call.conversation_id, userId, true);
       await this.pool.query(
         `UPDATE calls
          SET status = 'ACTIVE', answered_at = IFNULL(answered_at, NOW(3))

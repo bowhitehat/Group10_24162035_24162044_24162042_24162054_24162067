@@ -155,6 +155,7 @@ final class ChatApi {
         String lastMessageAt;
         int unreadCount;
         long spaceId;
+        boolean canSend = true;
         boolean isMessageBlocked;
         boolean isBlockedByMe;
         boolean isBlockedByOther;
@@ -174,6 +175,7 @@ final class ChatApi {
             d.lastMessageAt = j.optString("lastMessageAt", null);
             d.unreadCount = j.optInt("unreadCount", 0);
             d.spaceId = j.optLong("spaceId", 0);
+            d.canSend = j.optBoolean("canSend", true);
             d.isMessageBlocked = j.optBoolean("isBlocked", false);
             d.isBlockedByMe = j.optBoolean("isBlockedByMe", false);
             d.isBlockedByOther = j.optBoolean("isBlockedByOther", false);

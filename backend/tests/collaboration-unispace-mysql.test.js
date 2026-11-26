@@ -262,7 +262,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await send(api, owner, 'delete', channelPath, 200);
     const archived = await send(api, owner, 'get', spacePath, 200);
     expect(archived.channels).toEqual([]);
-    expect(archived.archivedChannels.map((channel) => channel.id)).toEqual([original.id, otherArchived.id]);
+    expect(archived.archivedChannels.map((channel) => channel.id)).toEqual([original.id, otherArchived.id, privateChannel.id]);
     expect((await send(api, member, 'get', spacePath, 200)).archivedChannels).toEqual([]);
     await send(api, owner, 'get', messagesPath, 403);
     await send(api, owner, 'put', votePath, 409, { optionId: first.id });
@@ -271,7 +271,8 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await send(api, owner, 'post', spacePath + '/channels/0/restore', 422);
     const foreign = await send(api, owner, 'post', '/spaces', 201, { name: 'Không nhầm UniSpace' });
     await send(api, owner, 'post', '/spaces/' + foreign.id + '/channels/' + original.id + '/restore', 404);
-    await send(api, owner, 'post', spacePath + '/channels/' + privateChannel.id + '/restore', 404);
+    // Private archived channels are now supported, but only channel managers may restore them.
+    await send(api, member, 'post', spacePath + '/channels/' + privateChannel.id + '/restore', 403);
 
     // Membership changed while the channel was archived.
     await send(api, owner, 'delete', spacePath + '/members/' + custom.user.id, 200);
@@ -283,7 +284,7 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     expect(restored).toMatchObject({ ...original, archived: false });
     const after = await send(api, owner, 'get', spacePath, 200);
     expect(after.channels).toEqual([original]);
-    expect(after.archivedChannels.map((channel) => channel.id)).toEqual([otherArchived.id]);
+    expect(after.archivedChannels.map((channel) => channel.id)).toEqual([otherArchived.id, privateChannel.id]);
     const [activeMembers] = await pool.execute(
       'SELECT user_id AS userId, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL ORDER BY user_id',
       [original.conversationId],
@@ -974,8 +975,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     await send(api, owner, 'post', action, 422, { ...form, assigneeId: outsider.user.id });
     await pool.execute('UPDATE conversation_members SET left_at = CURRENT_TIMESTAMP(3) WHERE conversation_id = ? AND user_id = ?',
       [channel.conversationId, owner.user.id]);
-    await send(api, owner, 'get', source, 404);
-    await send(api, owner, 'post', action, 404, form);
+    // Revoked conversation access is rejected before resolving Smart Action source metadata.
+    await send(api, owner, 'get', source, 403);
+    await send(api, owner, 'post', action, 403, form);
     await pool.execute('UPDATE conversation_members SET left_at = NULL WHERE conversation_id = ? AND user_id = ?',
       [channel.conversationId, owner.user.id]);
     const [created, retry] = await Promise.all([

@@ -335,7 +335,7 @@ public class CollaborationActivity extends AppCompatActivity {
             JSONObject option = options.optJSONObject(i);
             String result = option.optString("label") + " · " + option.optInt("votes") + " phiếu";
             if (option.optBoolean("selected")) result += " · Bạn đã chọn";
-            if (open && model.group.optBoolean("channelAvailable", true)) {
+            if (open && model.group.optBoolean("channelAvailable", true) && model.group.optBoolean("canWrite", true)) {
                 button(content, result, () -> model.mutateGroup("PUT", path + "/vote",
                         json("optionId", option.optLong("id")), false));
             } else {

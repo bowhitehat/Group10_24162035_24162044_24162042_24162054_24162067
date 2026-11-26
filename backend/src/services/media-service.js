@@ -1,3 +1,4 @@
+import { conversationAccess } from './channel-access.js';
 import { ApiError } from '../utils/api-error.js';
 
 export class MediaService {
@@ -6,6 +7,18 @@ export class MediaService {
     this.repository = repository;
     this.inMemoryAttachments = [];
     this.nextId = 1;
+  }
+
+  async authorizeMessage(messageId, userId, write = false) {
+    if (!this.pool || !messageId) return;
+    const [[message]] = await this.pool.query('SELECT conversation_id, sender_id FROM messages WHERE id = ? AND deleted_at IS NULL', [messageId]);
+    if (!message || (write && message.sender_id !== userId)) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
+    await conversationAccess(this.pool, message.conversation_id, userId, write);
+  }
+
+  async authorizeAttachment(attachment, userId) {
+    if (attachment.messageId) await this.authorizeMessage(attachment.messageId, userId);
+    else if (attachment.uploaderId !== userId) throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Không có quyền xem tệp này');
   }
 
   inferType(mimeType) {
@@ -36,6 +49,7 @@ export class MediaService {
     if (!uploaderId) {
       throw new ApiError(400, 'INVALID_UPLOADER', 'Thiếu thông tin người tải lên');
     }
+    await this.authorizeMessage(messageId, uploaderId, true);
     const resolvedType = type || this.inferType(mimeType);
 
     if (this.pool) {
@@ -123,6 +137,7 @@ export class MediaService {
   }
 
   async linkAttachmentToMessage(attachmentId, messageId, uploaderId) {
+    await this.authorizeMessage(messageId, uploaderId, true);
     if (this.pool) {
       await this.pool.query(
         `UPDATE attachments

@@ -1,3 +1,4 @@
+import { conversationAccess, archivedChannelAccess } from '../services/channel-access.js';
 import { assert } from '../utils/api-error.js';
 import { MySqlSpaceRepository } from './mysql-space-repository.js';
 import { backfillGroupRoles } from '../services/collaboration-migration.js';
@@ -8,7 +9,7 @@ const groupFields = `s.id, s.name, s.owner_id AS ownerId, ch.id AS channelId,
   ch.space_id AS channelSpaceId, c.id AS conversationId, ${memberRole} AS role,
   (g.space_id IS NOT NULL) AS enabled,
   (c.type = 'GROUP' AND c.deleted_at IS NULL AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
-    AND ch.is_private = FALSE) AS channelAvailable`;
+     ) AS channelAvailable`;
 const groupMembership = `
   FROM spaces s
   JOIN space_members sm ON sm.space_id = s.id AND sm.left_at IS NULL
@@ -71,7 +72,17 @@ export class CollaborationRepository {
        WHERE sm.user_id = ? AND s.deleted_at IS NULL AND (g.space_id IS NOT NULL OR ?)
        ORDER BY s.name, s.id`, [userId, this.unispaceEnabled],
     );
-    return groups.map((group) => ({
+    const visible = [];
+    for (const group of groups) {
+      try {
+        if (group.enabled) {
+          if (group.channelAvailable) await conversationAccess(this.pool, group.conversationId, userId);
+          else await archivedChannelAccess(this.pool, group.channelId, userId);
+        }
+        visible.push(group);
+      } catch (error) { if (error.status !== 403 && error.statusCode !== 403) throw error; }
+    }
+    return visible.map((group) => ({
       ...group, enabled: Boolean(group.enabled),
       canEnable: this.unispaceEnabled && !group.enabled && canManage(group),
     }));
@@ -114,6 +125,12 @@ export class CollaborationRepository {
       if (group.enabled) {
         assert(group.channelSpaceId === id, 409, 'INVALID_COLLABORATION_CHANNEL', 'Mapping kênh không thuộc đúng UniSpace');
         if (this.unispaceEnabled && !allowUnmapped) await this.requireTv3Visibility(db, id, userId);
+      }
+      group.canWrite = true;
+      if (group.enabled) {
+        group.canWrite = (group.channelAvailable
+          ? await conversationAccess(db, group.conversationId, userId)
+          : await archivedChannelAccess(db, group.channelId, userId)).canSend;
       }
       return action(db, group, (type, resourceId) => {
         change = { type, spaceId: id, resourceId };
@@ -190,7 +207,7 @@ export class CollaborationRepository {
         if (!polls.has(row.id)) {
           polls.set(row.id, {
             id: row.id, question: row.question, status: row.status,
-            canClose: row.status === 'OPEN' && (canManage(group) || row.creatorId === userId),
+            canClose: group.canWrite && row.status === 'OPEN' && (canManage(group) || row.creatorId === userId),
             options: [],
           });
         }
@@ -211,14 +228,14 @@ export class CollaborationRepository {
       );
       return {
         ...group, userId, enabled: true, channelAvailable: Boolean(group.channelAvailable), canManage: canManage(group),
-        canCreatePoll: (!this.unispaceEnabled || canManage(group)) && Boolean(group.channelAvailable),
-        canCreateTask: !this.unispaceEnabled || canManage(group), legacyManagement: !this.unispaceEnabled,
+        canCreatePoll: group.canWrite && (!this.unispaceEnabled || canManage(group)) && Boolean(group.channelAvailable),
+        canCreateTask: group.canWrite && (!this.unispaceEnabled || canManage(group)), legacyManagement: !this.unispaceEnabled,
         members, polls: [...polls.values()],
         tasks: tasks.map((task) => {
-          const canEdit = canManage(group) || task.creatorId === userId;
+          const canEdit = group.canWrite && (canManage(group) || task.creatorId === userId);
           return {
             ...task, canEdit,
-            canUpdateStatus: canEdit || (task.assigneeId === userId && task.status !== 'CANCELED'),
+            canUpdateStatus: group.canWrite && (canEdit || (task.assigneeId === userId && task.status !== 'CANCELED')),
           };
         }),
       };
@@ -287,6 +304,7 @@ export class CollaborationRepository {
 
   async createPoll(id, userId, { question, options, requestId }) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo bình chọn');
       this.requirePollChannel(group);
       const priorId = await this.findCreateRequest(db, id, userId, 'POLL', requestId);
@@ -306,6 +324,7 @@ export class CollaborationRepository {
 
   async vote(id, userId, pollId, optionId) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       this.requirePollChannel(group);
       const poll = await this.findPoll(db, group, pollId);
       assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
@@ -329,6 +348,7 @@ export class CollaborationRepository {
 
   async closePoll(id, userId, pollId) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       const poll = await this.findPoll(db, group, pollId);
       assert(canManage(group) || poll.creatorId === userId, 403, 'POLL_OWNER_REQUIRED', 'Bạn không có quyền đóng bình chọn');
       assert(poll.status !== 'CANCELED', 409, 'POLL_CANCELED', 'Bình chọn đã bị hủy');
@@ -349,6 +369,7 @@ export class CollaborationRepository {
 
   async createTask(id, userId, { requestId, ...task }) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       assert(!this.unispaceEnabled || canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
       const priorId = await this.findCreateRequest(db, id, userId, 'TASK', requestId);
       if (priorId != null) return { id: priorId };
@@ -386,6 +407,7 @@ export class CollaborationRepository {
        FOR SHARE`, [spaceId, userId, messageId],
     );
     assert(message && message.content.trim(), 404, 'SOURCE_MESSAGE_NOT_FOUND', 'Không tìm thấy tin nhắn văn bản trong kênh bạn có thể đọc');
+    await conversationAccess(db, message.conversationId, userId);
     return message;
   }
 
@@ -397,6 +419,7 @@ export class CollaborationRepository {
   async createTaskFromMessage(id, userId, { messageId, requestId, ...task }) {
     this.requireSmartAction();
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       assert(canManage(group), 403, 'GROUP_ADMIN_REQUIRED', 'Chỉ Owner hoặc Admin được tạo công việc');
       await this.findSourceMessage(db, id, userId, messageId);
       const [[existing]] = await db.execute(
@@ -418,6 +441,7 @@ export class CollaborationRepository {
 
   async editTask(id, userId, taskId, task) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       const current = await this.findTask(db, id, taskId);
       assert(canManage(group) || current.creatorId === userId, 403, 'TASK_OWNER_REQUIRED', 'Bạn không có quyền sửa công việc');
       validateTaskDueDate(task.dueDate, current.dueDate);
@@ -439,11 +463,12 @@ export class CollaborationRepository {
 
   async setTaskStatus(id, userId, taskId, status) {
     return this.inGroup(id, userId, async (db, group, changed) => {
+      assert(group.canWrite, 403, 'CHANNEL_READ_ONLY', 'Kênh Cộng tác chỉ đọc');
       const task = await this.findTask(db, id, taskId);
       const [[assignment]] = await db.execute(
         'SELECT user_id FROM task_assignees WHERE task_id = ? AND user_id = ?', [taskId, userId],
       );
-      const canEdit = canManage(group) || task.creatorId === userId;
+      const canEdit = group.canWrite && (canManage(group) || task.creatorId === userId);
       assert(canEdit || (assignment && task.status !== 'CANCELED' && status !== 'CANCELED'),
         403, 'TASK_UPDATE_FORBIDDEN', 'Bạn không có quyền đổi trạng thái công việc này');
       if (task.status !== status) {
