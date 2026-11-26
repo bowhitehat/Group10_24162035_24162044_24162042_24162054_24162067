@@ -7,6 +7,7 @@ import { UserService } from './services/user-service.js';
 import { FriendService } from './services/friend-service.js';
 import { CollaborationRepository } from './repositories/collaboration-repository.js';
 import { SpaceService } from './services/space-service.js';
+import { SpaceIconStore } from './services/space-icon-store.js';
 import { MemorySpaceRepository } from './repositories/memory-space-repository.js';
 import { MySqlSpaceRepository } from './repositories/mysql-space-repository.js';
 import { FcmProvider } from './providers/fcm-provider.js';
@@ -29,6 +30,7 @@ export function createContainer(config, overrides = {}) {
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
   const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
   const notificationService = new NotificationService(repository, fcmProvider);
+  const spaceIconStore = overrides.spaceIconStore ?? new SpaceIconStore();
   const friendService = new FriendService(repository, notificationService);
   const chatService = repository.pool ? new ChatService(repository.pool) : null;
   const mediaService = overrides.mediaService ?? new MediaService(repository.pool, repository);
@@ -42,7 +44,8 @@ export function createContainer(config, overrides = {}) {
     userService: new UserService(repository),
     friendService,
     notificationService,
-    spaceService: new SpaceService(spaceRepository, friendService),
+    spaceIconStore,
+    spaceService: new SpaceService(spaceRepository, friendService, spaceIconStore),
     chatService,
     mediaService,
     callService,

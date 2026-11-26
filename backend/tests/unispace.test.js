@@ -80,7 +80,7 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
     await send(owner, 'delete', path + '/roles/' + system.id, {}).expect(403);
   }
   const renamed = await send(owner, 'patch', rolePath, { name: 'Phụ trách kênh' }).expect(200);
-  expect(renamed.body.data.permissions).toEqual({ manageChannels: true, manageMembers: false });
+  expect(renamed.body.data.permissions).toEqual({ manageChannels: true, manageMembers: false, manageRoles: false });
   const conflict = await send(owner, 'patch', rolePath, { name: 'Admin' }).expect(409);
   expect(conflict.body.error.code).toBe('ROLE_NAME_EXISTS');
   await send(owner, 'patch', rolePath, {}).expect(422);
@@ -91,7 +91,7 @@ it('shares TV1 auth, enforces UniSpace roles, and syncs TV2 conversation access'
     .toMatchObject({ name: 'Phụ trách kênh', isSystem: false, memberCount: 1 });
   expect(changedDetail.roles.find((role) => role.name === 'Member').isSystem).toBe(true);
   const disabled = await send(owner, 'patch', rolePath, { permissions: { manageChannels: false } }).expect(200);
-  expect(disabled.body.data.permissions).toEqual({ manageChannels: false, manageMembers: true });
+  expect(disabled.body.data.permissions).toEqual({ manageChannels: false, manageMembers: true, manageRoles: false });
   await send(member, 'post', path + '/channels', { name: 'bị chặn' }).expect(403);
   expect(spaceRepository.data.conversationMembers.filter((item) => item.userId === member.user.id)
     .every((item) => item.role === 'MEMBER')).toBe(true);

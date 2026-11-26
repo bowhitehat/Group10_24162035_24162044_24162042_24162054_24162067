@@ -41,7 +41,7 @@ export function createApp(container) {
   app.use(cors(corsOptions(config.corsOrigins)));
   app.use(express.json({ limit: '512kb' }));
 
-  const uploadDir = resolve(process.cwd(), 'uploads');
+  const uploadDir = container.spaceIconStore?.directory ?? resolve(process.cwd(), 'uploads');
   app.use('/uploads', express.static(uploadDir, {
     fallthrough: false,
     maxAge: '1h',

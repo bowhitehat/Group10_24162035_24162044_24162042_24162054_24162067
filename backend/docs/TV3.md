@@ -315,3 +315,46 @@ Migration chỉ tạo bảng còn thiếu, giữ dữ liệu cũ. Sau đó Run l
 6. Kiểm tra lại tin nhắn, Poll/Task đã có; dữ liệu giữ nguyên.
 
 `space-member-invitations.test.js` chạy chung hợp đồng RAM/MySQL thật: quyền, quyền riêng tư ảnh, đồng thời, từ chối/mời lại, thu hồi, hết hạn, tài khoản bị khóa, rollback, phân trang, migration lặp và dữ liệu chat/TV4. `UniSpaceFriendInvitationIntegrationTest` kiểm tra giao diện gửi bằng tên/ảnh, thu hồi, để sau/từ chối/chấp nhận, xoay màn hình hộp thư và người đã tham gia, với `tv3Integration=true` và backend fixture riêng.
+
+## Ảnh đại diện UniSpace
+
+Owner mở **Quản trị → Ảnh đại diện UniSpace → Chọn ảnh từ máy**, xem trước rồi chọn **Lưu ảnh**. Có thể **Xóa ảnh hiện tại** để trở về chữ viết tắt. Thành viên được xem ảnh trên thanh chọn nhóm nhưng không được đổi/xóa.
+
+Android đọc ảnh có giới hạn kích thước, áp dụng hướng EXIF, cắt vuông và nén trước khi gửi. Backend kiểm tra dữ liệu ảnh, quyền Owner rồi ghi ảnh và `icon_url` trong cùng luồng cập nhật có nhật ký. Nếu giao dịch thất bại sẽ dọn file mới. URL ảnh do backend tạo là đường dẫn tương đối, dùng được với emulator và điện thoại thật theo API URL của từng máy.
+
+Không cần tạo bảng/cột mới vì `spaces.icon_url` đã có. Đổi tên UniSpace không xóa ảnh. Đổi/xóa ảnh giữ nguyên `spaceId`, kênh, hội thoại, thành viên, lịch sử chat và dữ liệu Cộng tác. Khi ảnh chưa có hoặc tải lỗi, thanh chọn nhóm vẫn hiện chữ viết tắt.
+
+- `POST /api/v1/spaces/:spaceId/icon`: body `{ "dataUrl": "data:image/jpeg;base64,..." }`; chỉ Owner; ảnh tối đa 320 KB sau nén, chiều ảnh tối đa 1024.
+- `DELETE /api/v1/spaces/:spaceId/icon`: xóa ảnh hiện tại; gọi lại an toàn.
+- Danh sách và chi tiết UniSpace trả thêm `iconUrl`.
+- Kiểm thử riêng: `space-icons.test.js` chạy cả RAM/MySQL và phục vụ file ảnh thật; `UniSpaceIconIntegrationTest` kiểm tra thư viện ảnh, xem trước, EXIF, ảnh thanh chọn nhóm, xoay màn hình, xóa ảnh và quyền Member.
+
+## Màu và thứ bậc vai trò
+
+Owner vào **Vai trò** để tạo/sửa màu `#RRGGBB`, chọn từ bảng màu hoặc để trống dùng mặc định. Màu hiện ở vai trò và nhãn thành viên; chữ được chọn đen/trắng theo độ tương phản. Owner/Admin/Member đổi được màu nhưng tên, quyền hệ thống và thứ bậc được bảo vệ.
+
+**Sắp xếp thứ bậc vai trò** dùng nút nâng/hạ, xem lại rồi lưu. Owner luôn 100, Admin 50, Member 0; vai trò tùy chỉnh xếp từ 49 trở xuống, tối đa 49 vai trò. Vai trò mới được thêm ở cuối danh sách tùy chỉnh. Mọi thao tác sắp xếp được lưu cùng giao dịch và có nhật ký.
+
+| Người thao tác | Quy tắc |
+| --- | --- |
+| Owner | Định nghĩa/màu/xóa/sắp xếp vai trò; quản lý thành viên khác; chuyển Owner qua luồng riêng |
+| Admin | Mặc định được đổi vai trò và xóa thành viên có thứ bậc thấp hơn 50 |
+| Vai trò tùy chỉnh | Cần quyền **Đổi vai trò thành viên** để gán vai trò, hoặc **Quản lý thành viên** để xóa; mục tiêu và vai trò được gán đều phải thấp hơn |
+| Member | Không quản trị; được rời nhóm theo luồng hiện có |
+
+Thứ bậc cao không tự cấp quyền. Không tự đổi vai trò, không quản lý người ngang/cao hơn và không gán vai trò ngang/cao hơn mình. Backend kiểm tra lại mỗi yêu cầu, kể cả khi giao diện/phiên đăng nhập còn dữ liệu cũ. Chỉ Owner được đổi định nghĩa vai trò hoặc thứ bậc toàn nhóm. Vai trò cũ ngang vị trí không quản lý lẫn nhau; lần Owner sắp xếp/tạo vai trò tiếp theo chuẩn hóa thứ tự. Admin có JSON cũ chưa chứa `manageRoles` vẫn giữ quyền Admin phù hợp.
+
+Không cần thêm cột: sử dụng `space_roles.color_hex` và `position` có sẵn; quyền `manageRoles` nằm trong JSON permissions. Danh sách vai trò trả `assignable`; thành viên trả `canChangeRole`/`canRemove` để UI hiển thị đúng các thao tác backend cho phép.
+
+- Tạo/sửa vai trò nhận `colorHex` (hex hoặc null) và `permissions.manageRoles`.
+- `PATCH /api/v1/spaces/:spaceId/roles/order` nhận `{ "roleIds": [3, 4] }` theo thứ tự cao xuống thấp, phải gồm đầy đủ vai trò tùy chỉnh một lần. Danh sách cũ/thiếu/trùng/ngoại nhóm bị từ chối.
+- Test riêng: `space-role-hierarchy.test.js` chạy RAM/MySQL cho màu, thứ bậc, ngang quyền, tự nâng quyền, thay đổi quyền trên phiên còn mở, rollback, đồng thời, giới hạn và giữ dữ liệu chat/Poll/Task.
+- Android: `RoleAppearanceTest` kiểm tra màu/độ tương phản; `UniSpaceRoleHierarchyIntegrationTest` kiểm tra tạo/chọn màu, nâng/hạ, lưu sau xoay màn hình và thao tác của người quản lý/người ngang vai trò.
+
+### Test nhanh
+
+1. Owner tạo hai vai trò, chọn màu và bật **Đổi vai trò thành viên/Quản lý thành viên** cho vai trò cao.
+2. Nâng/hạ rồi lưu; gán Bảo vào vai trò cao, Hà vào vai trò thấp.
+3. Đăng nhập Bảo: đổi được vai trò Hà sang vai trò thấp hơn Bảo; không chọn được vai trò của Bảo, Admin hoặc Owner.
+4. Owner gán Hà cùng vai trò Bảo, hoặc đặt vai trò Hà cao hơn. Tải lại bằng Bảo: không có thao tác đổi/xóa Hà; gọi API trực tiếp cũng bị từ chối.
+5. Kiểm tra lại ảnh nhóm, kênh/chat và Poll/Task cũ.

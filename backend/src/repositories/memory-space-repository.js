@@ -143,9 +143,13 @@ export class MemorySpaceRepository {
   }
 
   createSpace(ownerId, { name, description }) {
-    const space = { id: this.data.spaces.length + 1, ownerId, name, description, visibility: 'INVITE_ONLY' };
+    const space = { id: this.data.spaces.length + 1, ownerId, name, description, visibility: 'INVITE_ONLY', iconUrl: null };
     this.data.spaces.push(space);
     return space;
+  }
+
+  setSpaceIcon(spaceId, iconUrl) {
+    this.findSpaceForUpdate(spaceId).iconUrl = iconUrl;
   }
 
   setOwner(spaceId, ownerId) {
@@ -158,12 +162,12 @@ export class MemorySpaceRepository {
 
   listRoles(spaceId) {
     return this.data.roles.filter((role) => role.spaceId === spaceId)
-      .sort((left, right) => right.position - left.position)
+      .sort((left, right) => right.position - left.position || left.id - right.id)
       .map(({ spaceId: _spaceId, ...role }) => role);
   }
 
   createRole(spaceId, input) {
-    const role = { id: this.data.nextRoleId++, ...input };
+    const role = { id: this.data.nextRoleId++, colorHex: null, ...input };
     this.data.roles.push({ spaceId, ...role });
     return role;
   }
@@ -171,6 +175,11 @@ export class MemorySpaceRepository {
   updateRole(spaceId, roleId, input) {
     const role = this.data.roles.find((item) => item.spaceId === spaceId && item.id === roleId);
     Object.assign(role, input);
+  }
+
+  updateRolePosition(spaceId, roleId, position) {
+    const role = this.data.roles.find((item) => item.spaceId === spaceId && item.id === roleId);
+    role.position = position;
   }
 
   replaceRoleMembers(spaceId, roleId, replacementRoleId) {

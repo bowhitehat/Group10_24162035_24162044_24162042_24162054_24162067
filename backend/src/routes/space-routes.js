@@ -12,21 +12,26 @@ const channelInput = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(300).default(''),
 });
+const roleColor = z.string().regex(/^#[0-9a-fA-F]{6}$/).transform((value) => value.toUpperCase()).nullable();
 const roleInput = z.object({
   name: z.string().trim().min(1).max(60),
+  colorHex: roleColor.default(null),
   permissions: z.object({
     manageChannels: z.boolean().default(false),
     manageMembers: z.boolean().default(false),
-  }),
-});
+    manageRoles: z.boolean().default(false),
+  }).strict(),
+}).strict();
 
 const roleUpdateInput = z.object({
   name: roleInput.shape.name.optional(),
+  colorHex: roleColor.optional(),
   permissions: z.object({
     manageChannels: z.boolean().optional(),
     manageMembers: z.boolean().optional(),
-  }).optional(),
-}).refine((input) => Object.keys(input).length > 0, 'Cần ít nhất một trường thay đổi');
+    manageRoles: z.boolean().optional(),
+  }).strict().optional(),
+}).strict().refine((input) => Object.keys(input).length > 0, 'Cần ít nhất một trường thay đổi');
 
 export function createSpaceRouter({ spaceService, requireAuth }) {
   const router = Router();
@@ -84,6 +89,11 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/', respond((request) => spaceService.list(actor(request))));
   router.post('/', validateBody(spaceInput),
     respond((request) => spaceService.create(actor(request), request.body), 201));
+  router.post('/:spaceId/icon', validateBody(z.object({
+    dataUrl: z.string().max(450000),
+  }).strict()), respond((request) => spaceService.setIcon(spaceId(request), actor(request), request.body.dataUrl), 201));
+  router.delete('/:spaceId/icon', respond((request) => spaceService.setIcon(spaceId(request), actor(request), null)));
+
   router.get('/:spaceId/audit', respond((request) => spaceService.audit(
     spaceId(request), actor(request), z.object({
       before: id.optional(), limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -115,6 +125,9 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     )));
   router.post('/:spaceId/roles', validateBody(roleInput),
     respond((request) => spaceService.createRole(spaceId(request), actor(request), request.body), 201));
+  router.patch('/:spaceId/roles/order', validateBody(z.object({
+    roleIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).max(49),
+  }).strict()), respond((request) => spaceService.reorderRoles(spaceId(request), actor(request), request.body.roleIds)));
   router.patch('/:spaceId/roles/:roleId', validateBody(roleUpdateInput),
     respond((request) => spaceService.updateRole(
       spaceId(request), actor(request), id.parse(request.params.roleId), request.body,
