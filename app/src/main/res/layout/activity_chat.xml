@@ -245,7 +245,7 @@
         <!-- Sticker Tabs -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:background="@color/zolo_background"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -274,6 +274,8 @@
                 android:text="Emoji nhanh"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="13sp" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/createStickerButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="wrap_content" android:layout_height="48dp" android:minWidth="48dp" android:text="@string/sticker_create" android:textSize="12sp" android:paddingHorizontal="10dp" />
         </LinearLayout>
 
         <View

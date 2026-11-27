@@ -69,5 +69,6 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("io.socket:socket.io-client:2.1.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 
 }

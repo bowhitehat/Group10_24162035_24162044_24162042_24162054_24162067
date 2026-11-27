@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/stickerMakerRoot" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/preview_chat_canvas">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="72dp" android:gravity="center_vertical" android:paddingHorizontal="12dp">
+        <ImageButton android:id="@+id/stickerMakerBack" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp" android:src="@drawable/ic_arrow_back" android:contentDescription="@string/content_back" app:tint="@color/zolo_text" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="8dp" android:text="@string/sticker_create" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
+    </LinearLayout>
+    <androidx.core.widget.NestedScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="false" android:paddingHorizontal="20dp" android:paddingBottom="20dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="300dp" android:background="@drawable/preview_card" android:padding="12dp">
+                <vn.edu.course.helloworld.StickerCheckerboardView android:id="@+id/stickerMakerPreview" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="@string/sticker_preview_description" />
+                <ImageView android:id="@+id/stickerMakerPlaceholder" android:layout_width="80dp" android:layout_height="80dp" android:layout_gravity="center" android:src="@drawable/ic_sticker" app:tint="@color/zolo_primary" android:importantForAccessibility="no" />
+                <ProgressBar android:id="@+id/stickerMakerProgress" android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="center" android:visibility="gone" />
+            </FrameLayout>
+            <com.google.android.material.chip.ChipGroup android:id="@+id/stickerMakerComparison" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" app:singleSelection="true" app:selectionRequired="true" app:chipSpacingHorizontal="8dp">
+                <com.google.android.material.chip.Chip android:id="@+id/stickerMakerOriginal" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sticker_original" />
+                <com.google.android.material.chip.Chip android:id="@+id/stickerMakerResult" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/sticker_result" android:checked="true" />
+            </com.google.android.material.chip.ChipGroup>
+            <TextView android:id="@+id/stickerMakerStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="@string/sticker_intro" android:textColor="@color/zolo_text_secondary" android:textSize="14sp" android:accessibilityLiveRegion="polite" />
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/stickerMakerOutline" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/sticker_outline" android:checked="true" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/stickerMakerChoose" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="12dp" android:text="@string/sticker_choose" app:icon="@drawable/ic_attach_file" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/stickerMakerRetry" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="8dp" android:text="@string/sticker_retry" android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/stickerMakerSave" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="8dp" android:text="@string/sticker_save" android:enabled="false" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/sticker_local_note" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" android:lineSpacingExtra="3dp" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+</LinearLayout>

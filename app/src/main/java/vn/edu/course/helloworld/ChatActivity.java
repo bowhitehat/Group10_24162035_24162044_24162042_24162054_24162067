@@ -32,6 +32,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -119,6 +121,18 @@ public class ChatActivity extends AppCompatActivity {
     private TextView tabEmojis;
     private View emojiContainer;
     private boolean isStickerPanelOpen = false;
+    private boolean uploadingCustomSticker;
+    private final ActivityResultLauncher<Intent> stickerMaker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    refreshStickerList();
+                    isStickerPanelOpen = true;
+                    stickerPanel.setVisibility(View.VISIBLE);
+                    tabStickers.performClick();
+                    Toast.makeText(this, R.string.sticker_saved, Toast.LENGTH_LONG).show();
+                }
+            });
+
 
     private LinearLayout blockedBanner;
     private TextView blockedBannerText;
@@ -358,24 +372,12 @@ public class ChatActivity extends AppCompatActivity {
             });
         }
 
-        if (stickerRecycler != null) {
-            stickerRecycler.setLayoutManager(new GridLayoutManager(this, 4));
-            try {
-                String[] files = getAssets().list("stickers");
-                List<String> stickerFiles = new ArrayList<>();
-                if (files != null) {
-                    for (String f : files) {
-                        if (f.endsWith(".png") || f.endsWith(".webp")) stickerFiles.add(f);
-                    }
-                }
-                StickerAdapter stickerAdapter = new StickerAdapter(this, stickerFiles, stickerFileName -> {
-                    sendSticker(stickerFileName);
-                    isStickerPanelOpen = false;
-                    stickerPanel.setVisibility(View.GONE);
-                });
-                stickerRecycler.setAdapter(stickerAdapter);
-            } catch (Exception ignored) {}
-        }
+        findViewById(R.id.createStickerButton).setOnClickListener(view -> {
+            if (myUserId > 0 && myUserId == LocalStickerStore.currentOwner(this)) {
+                stickerMaker.launch(StickerMakerActivity.newIntent(this, myUserId));
+            } else Toast.makeText(this, R.string.sticker_session_changed, Toast.LENGTH_LONG).show();
+        });
+        refreshStickerList();
 
         RecyclerView emojiGrid = findViewById(R.id.quickEmojiGrid);
         com.google.android.material.chip.ChipGroup filters = findViewById(R.id.quickEmojiFilters);
@@ -404,6 +406,76 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    private void refreshStickerList() {
+        if (stickerRecycler == null) return;
+        stickerRecycler.setLayoutManager(new GridLayoutManager(this, 4));
+        List<String> files = new ArrayList<>();
+        try {
+            if (myUserId > 0 && myUserId == LocalStickerStore.currentOwner(this)) {
+                for (String id : new LocalStickerStore(this, myUserId).list()) files.add("custom:" + id);
+            }
+            String[] bundled = getAssets().list("stickers");
+            if (bundled != null) for (String name : bundled) {
+                if (name.endsWith(".png") || name.endsWith(".webp")) files.add(name);
+            }
+        } catch (IOException unavailable) {
+            Toast.makeText(this, R.string.sticker_save_failed, Toast.LENGTH_SHORT).show();
+        }
+        stickerRecycler.setAdapter(new StickerAdapter(this, files, name -> {
+            if (name.startsWith("custom:")) uploadAndSendCustomSticker(name.substring(7));
+            else sendSticker(name);
+            isStickerPanelOpen = false;
+            stickerPanel.setVisibility(View.GONE);
+        }, myUserId, id -> new AlertDialog.Builder(this)
+                .setTitle(R.string.sticker_remove).setMessage(R.string.sticker_remove_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.sticker_remove, (dialog, which) -> {
+                    try {
+                        if (myUserId != LocalStickerStore.currentOwner(this)) return;
+                        new LocalStickerStore(this, myUserId).delete(id);
+                        refreshStickerList();
+                    } catch (IOException error) { Toast.makeText(this, R.string.sticker_save_failed, Toast.LENGTH_SHORT).show(); }
+                }).show()));
+    }
+
+    private void uploadAndSendCustomSticker(String id) {
+        if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
+        if (uploadingCustomSticker) { Toast.makeText(this, R.string.sticker_send_wait, Toast.LENGTH_SHORT).show(); return; }
+        if (myUserId != LocalStickerStore.currentOwner(this)) return;
+        uploadingCustomSticker = true;
+        Toast.makeText(this, R.string.sticker_send_wait, Toast.LENGTH_SHORT).show();
+        MEDIA_EXECUTOR.execute(() -> {
+            try {
+                // Reuse TV1's authenticated request to refresh an expired session before multipart upload.
+                zoloApi.me();
+                if (myUserId != LocalStickerStore.currentOwner(this)) throw new IOException("Session changed");
+                File file = new LocalStickerStore(this, myUserId).file(id);
+                JSONObject upload = chatApi.uploadMedia(file, "IMAGE");
+                String publicUrl = upload.getString("publicUrl");
+                long attachmentId = upload.getLong("id");
+                Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
+                runOnUiThread(() -> {
+                    uploadingCustomSticker = false;
+                    if (isFinishing() || isDestroyed() || myUserId != LocalStickerStore.currentOwner(this)) return;
+                    if (bitmap != null) BITMAP_CACHE.put(adapter.resolveUrl(publicUrl), bitmap);
+                    ChatApi.MessageDto message = new ChatApi.MessageDto();
+                    message.id = -System.currentTimeMillis(); message.conversationId = conversationId;
+                    message.senderId = myUserId; message.senderName = "Tôi"; message.type = "STICKER";
+                    message.content = publicUrl; message.attachmentId = attachmentId;
+                    message.clientMessageId = UUID.randomUUID().toString();
+                    message.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+                    deliverSticker(message);
+                    recyclerView.smoothScrollToPosition(Math.max(0, adapter.getItemCount() - 1));
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    uploadingCustomSticker = false;
+                    if (!isFinishing() && !isDestroyed()) Toast.makeText(this, R.string.sticker_send_failed, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     private void sendSticker(String stickerFileName) {
         String stickerUrl = "/uploads/stickers/" + stickerFileName;
         String clientId = UUID.randomUUID().toString();
@@ -423,6 +495,10 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void deliverSticker(ChatApi.MessageDto pending) {
+        if (!channelCanSend || myUserId != LocalStickerStore.currentOwner(this)) {
+            Toast.makeText(this, "Không thể gửi sticker trong phiên hoặc kênh hiện tại.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if ("pending".equals(pending.deliveryState)) return;
         pending.deliveryState = "pending";
         int attempt = ++pending.deliveryAttempt;
@@ -444,9 +520,10 @@ public class ChatActivity extends AppCompatActivity {
         });
         if (socketManager != null && socketManager.isConnected()) {
             try {
-                socketManager.sendMessageConfirmed(new JSONObject()
-                        .put("conversationId", conversationId).put("content", pending.content)
-                        .put("clientMessageId", pending.clientMessageId).put("type", "STICKER"), result);
+                JSONObject payload = new JSONObject().put("conversationId", conversationId).put("content", pending.content)
+                        .put("clientMessageId", pending.clientMessageId).put("type", "STICKER");
+                if (pending.attachmentId != null) payload.put("attachmentId", pending.attachmentId);
+                socketManager.sendMessageConfirmed(payload, result);
             } catch (JSONException error) {
                 pending.deliveryState = "failed";
                 adapter.addMessage(pending);
@@ -455,7 +532,7 @@ public class ChatActivity extends AppCompatActivity {
             MEDIA_EXECUTOR.execute(() -> {
                 try {
                     ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, pending.content,
-                            pending.clientMessageId, null, "STICKER", null);
+                            pending.clientMessageId, null, "STICKER", pending.attachmentId);
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) adapter.addMessage(confirmed);
                     });

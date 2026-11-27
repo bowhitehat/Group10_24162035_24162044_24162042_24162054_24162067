@@ -4,6 +4,6 @@
     <string name="quick_emoji_faces">Mặt cười</string>
     <string name="quick_emoji_hands">Cử chỉ</string>
     <string name="quick_emoji_objects">Đồ vật</string>
-    <string name="quick_emoji_count">%1$d biểu cảm Zalo</string>
+    <string name="quick_emoji_count">%1$d biểu cảm nhanh</string>
     <string name="quick_emoji_unavailable">Không tải được bộ emoji</string>
 </resources>

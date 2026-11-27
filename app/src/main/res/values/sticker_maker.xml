@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sticker_create">Tạo sticker</string>
+    <string name="sticker_intro">Chọn một ảnh có người, thú cưng hoặc đồ vật để tự tách nền.</string>
+    <string name="sticker_choose">Chọn ảnh</string>
+    <string name="sticker_original">Ảnh gốc</string>
+    <string name="sticker_result">Đã tách nền</string>
+    <string name="sticker_outline">Thêm viền trắng</string>
+    <string name="sticker_save">Lưu sticker</string>
+    <string name="sticker_retry">Thử lại</string>
+    <string name="sticker_reading">Đang mở ảnh…</string>
+    <string name="sticker_preparing">Đang chuẩn bị tính năng tách nền. Lần đầu cần kết nối mạng.</string>
+    <string name="sticker_processing">Đang tách chủ thể và tạo sticker…</string>
+    <string name="sticker_ready">Kiểm tra kết quả, chỉnh viền rồi lưu vào bộ sticker của bạn.</string>
+    <string name="sticker_bad_image">Không mở được ảnh này. Hãy chọn ảnh khác rõ nét hơn.</string>
+    <string name="sticker_no_subject">Chưa tách được chủ thể rõ ràng. Hãy thử ảnh khác có nền dễ phân biệt.</string>
+    <string name="sticker_processing_failed">Chưa xử lý được ảnh trên thiết bị này. Hãy thử ảnh khác hoặc cập nhật Google Play services.</string>
+    <string name="sticker_model_unavailable">Chưa chuẩn bị được bộ tách nền. Kiểm tra mạng và Google Play services rồi thử lại.</string>
+    <string name="sticker_saving">Đang lưu sticker…</string>
+    <string name="sticker_saved">Đã lưu sticker. Chọn sticker trong bộ của bạn để gửi.</string>
+    <string name="sticker_save_failed">Chưa lưu được sticker. Kiểm tra dung lượng thiết bị và thử lại.</string>
+    <string name="sticker_session_changed">Phiên đăng nhập đã thay đổi. Hãy mở lại tính năng từ tài khoản hiện tại.</string>
+    <string name="sticker_limit">Bộ sticker đã có 100 ảnh. Nhấn giữ sticker không dùng để xóa rồi lưu lại.</string>
+    <string name="sticker_local_note">Ảnh được tách nền trên thiết bị. Sticker được lưu trên máy này; chỉ tải lên khi bạn chọn gửi trong chat.</string>
+    <string name="sticker_preview_description">Xem trước sticker trên nền trong suốt</string>
+    <string name="sticker_custom_description">Sticker của bạn</string>
+    <string name="sticker_remove">Xóa khỏi bộ sticker</string>
+    <string name="sticker_remove_confirm">Xóa sticker trên thiết bị này? Tin nhắn đã gửi vẫn được giữ nguyên.</string>
+    <string name="sticker_send_wait">Đang tải sticker lên…</string>
+    <string name="sticker_send_failed">Chưa gửi được sticker. Bạn có thể chọn lại để thử gửi.</string>
+    <string name="tab_sticker_description">Sticker có sẵn</string>
+</resources>

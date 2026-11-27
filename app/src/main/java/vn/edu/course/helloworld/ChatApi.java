@@ -86,7 +86,9 @@ final class ChatApi {
     }
 
     JSONObject uploadMedia(java.io.File file, String type) throws IOException, JSONException {
-        okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse("application/octet-stream"));
+        String mime = file.getName().endsWith(".png") ? "image/png"
+                : file.getName().endsWith(".webp") ? "image/webp" : "application/octet-stream";
+        okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse(mime));
         okhttp3.MultipartBody requestBody = new okhttp3.MultipartBody.Builder()
                 .setType(okhttp3.MultipartBody.FORM)
                 .addFormDataPart("file", file.getName(), fileBody)
