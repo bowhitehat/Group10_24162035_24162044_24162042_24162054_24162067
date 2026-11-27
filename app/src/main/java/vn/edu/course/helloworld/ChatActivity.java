@@ -87,6 +87,8 @@ public class ChatActivity extends AppCompatActivity {
     };
 
     private long conversationId;
+    private boolean previewMessagesLoaded;
+    private boolean previewKeyboardVisible;
     private String convName;
     private String defaultConvName;
     private long spaceId;
@@ -175,6 +177,8 @@ public class ChatActivity extends AppCompatActivity {
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
             );
             v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            previewKeyboardVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+            updatePreviewEmptyState();
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -263,6 +267,11 @@ public class ChatActivity extends AppCompatActivity {
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(adapter);
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onChanged() { updatePreviewEmptyState(); }
+            @Override public void onItemRangeInserted(int start, int count) { updatePreviewEmptyState(); }
+            @Override public void onItemRangeRemoved(int start, int count) { updatePreviewEmptyState(); }
+        });
 
         recyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (bottom < oldBottom && adapter != null && adapter.getItemCount() > 0) {
@@ -805,7 +814,7 @@ public class ChatActivity extends AppCompatActivity {
         hideConversationWallpaper();
         if (chatRoot != null) {
             if (bgColor == 0) {
-                chatRoot.setBackgroundColor(ContextCompat.getColor(this, R.color.zolo_background));
+                chatRoot.setBackgroundResource(R.drawable.preview_chat_canvas);
             } else {
                 chatRoot.setBackgroundColor(bgColor);
             }
@@ -1376,6 +1385,15 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    private void updatePreviewEmptyState() {
+        View empty = findViewById(R.id.previewChatEmptyState);
+        if (empty != null) {
+            empty.setVisibility(previewMessagesLoaded && !previewKeyboardVisible
+                    && adapter != null && adapter.getItemCount() == 0
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void loadInitialMessages() {
         ZoloApi.IO.execute(() -> {
             try {
@@ -1396,6 +1414,8 @@ public class ChatActivity extends AppCompatActivity {
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
                         if (socketManager != null) socketManager.markRead(conversationId, last.id);
                     }
+                    previewMessagesLoaded = true;
+                    updatePreviewEmptyState();
                 });
             } catch (IOException | JSONException error) {
                 runOnUiThread(() -> {
@@ -1538,7 +1558,8 @@ public class ChatActivity extends AppCompatActivity {
             Drawable bg = ContextCompat.getDrawable(context, R.drawable.bg_chat_bubble_sent);
             if (bg != null) {
                 bg = bg.mutate();
-                if (themeColor != 0) {
+                // Keep Anti's gradient for the default indigo theme; custom themes retain their color.
+                if (themeColor != 0 && themeColor != Color.rgb(79, 70, 229)) {
                     if (bg instanceof android.graphics.drawable.GradientDrawable) {
                         ((android.graphics.drawable.GradientDrawable) bg).setColor(themeColor);
                     } else {

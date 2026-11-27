@@ -4,19 +4,21 @@
     android:id="@+id/chatRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/zolo_background"
+    android:background="@drawable/preview_chat_canvas"
     android:orientation="vertical">
 
     <!-- Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@color/zolo_surface"
-        android:elevation="4dp"
+        android:layout_height="76dp"
+        android:background="@drawable/preview_card"
+        android:elevation="0dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingEnd="4dp">
+        android:paddingEnd="4dp"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp">
 
         <ImageButton
             android:id="@+id/chatBackButton"
@@ -26,7 +28,7 @@
             android:contentDescription="@string/content_back"
             android:padding="12dp"
             android:src="@drawable/ic_arrow_back"
-            app:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_text" />
 
         <!-- Avatar circle -->
         <FrameLayout
@@ -76,33 +78,35 @@
 
         <ImageButton
             android:id="@+id/chatAudioCallButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/preview_call_inset"
             android:contentDescription="Gọi thoại"
-            android:padding="10dp"
+            android:padding="13dp"
             android:src="@drawable/ic_call"
-            app:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_primary"
+            android:layout_marginEnd="0dp" />
 
         <ImageButton
             android:id="@+id/chatVideoCallButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/preview_call_inset"
             android:contentDescription="Gọi video"
-            android:padding="10dp"
+            android:padding="13dp"
             android:src="@drawable/ic_videocam"
-            app:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_primary"
+            android:layout_marginEnd="0dp" />
 
         <ImageButton
             android:id="@+id/chatMoreButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Tùy chọn đoạn chat"
-            android:padding="10dp"
+            android:padding="13dp"
             android:src="@drawable/ic_more"
-            app:tint="@color/zolo_primary" />
+            app:tint="@color/zolo_text_secondary" />
     </LinearLayout>
 
     <!-- Typing indicator -->
@@ -121,12 +125,6 @@
         android:textSize="12sp"
         android:textStyle="italic"
         android:visibility="gone" />
-
-    <!-- Divider -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/zolo_outline" />
 
     <!-- Conversation wallpaper and messages -->
     <FrameLayout
@@ -149,16 +147,50 @@
             android:background="#55F6F7FB"
             android:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/previewChatEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginHorizontal="32dp"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingVertical="24dp"
+            android:visibility="gone">
+            <ImageView
+                android:layout_width="120dp"
+                android:layout_height="120dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/preview_empty_chat" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="center"
+                android:text="@string/preview_chat_empty_title"
+                android:textColor="@color/zolo_primary_dark"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:text="@string/preview_chat_empty_body"
+                android:textColor="@color/zolo_text_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/chatRecycler"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:clipToPadding="false"
-            android:paddingStart="8dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="10dp"
+            android:paddingStart="12dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="14dp"
             android:scrollbarStyle="outsideOverlay"
             android:scrollbars="vertical" />
     </FrameLayout>
@@ -292,56 +324,30 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Divider above input -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/zolo_outline" />
-
-    <!-- Input bar -->
+    <!-- Floating composer: original handlers and IDs retained. -->
     <LinearLayout
+        android:id="@+id/previewChatComposer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/zolo_surface"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="8dp">
-
-        <!-- Attach button -->
-        <ImageButton
-            android:id="@+id/chatAttachButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Đính kèm"
-            android:padding="8dp"
-            android:src="@drawable/ic_attach_file"
-            app:tint="@color/zolo_text_secondary" />
-
-        <!-- Sticker button -->
-        <ImageButton
-            android:id="@+id/chatStickerButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="2dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Sticker"
-            android:padding="8dp"
-            android:src="@drawable/ic_sticker"
-            app:tint="@color/zolo_text_secondary" />
-
-        <!-- Input field -->
-        <EditText
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/preview_card"
+        android:orientation="vertical"
+        android:padding="8dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <EditText
             android:id="@+id/chatInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_chat_input"
+            android:background="@drawable/preview_composer"
             android:hint="Nhập tin nhắn..."
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="4"
@@ -351,43 +357,66 @@
             android:paddingBottom="9dp"
             android:textColor="@color/zolo_text"
             android:textColorHint="@color/zolo_text_secondary"
-            android:textSize="15sp" />
-
-        <!-- Voice cancel button -->
-        <ImageButton
+            android:textSize="15sp"
+            android:minHeight="48dp" />
+            <ImageButton
+            android:id="@+id/chatSendButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="2dp"
+            android:background="@drawable/preview_send_tile"
+            android:contentDescription="Gửi"
+            android:padding="13dp"
+            android:src="@drawable/preview_ic_send"
+            app:tint="@color/white" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <ImageButton
+            android:id="@+id/chatAttachButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Đính kèm"
+            android:padding="13dp"
+            android:src="@drawable/ic_attach_file"
+            app:tint="@color/zolo_primary" />
+            <ImageButton
+            android:id="@+id/chatStickerButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="0dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Sticker"
+            android:padding="13dp"
+            android:src="@drawable/ic_sticker"
+            app:tint="@color/zolo_primary" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton
             android:id="@+id/chatVoiceCancelButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hủy ghi âm"
-            android:padding="8dp"
+            android:padding="13dp"
             android:src="@drawable/ic_delete"
             app:tint="#E53935"
             android:visibility="gone" />
-
-        <!-- Voice button -->
-        <ImageButton
+            <ImageButton
             android:id="@+id/chatVoiceButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="2dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="0dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Ghi âm"
-            android:padding="8dp"
+            android:padding="13dp"
             android:src="@drawable/ic_mic"
-            app:tint="@color/zolo_text_secondary" />
-
-        <!-- Send button -->
-        <ImageButton
-            android:id="@+id/chatSendButton"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/bg_circle_primary"
-            android:contentDescription="Gửi"
-            android:padding="10dp"
-            android:src="@drawable/ic_chevron_right" />
+            app:tint="@color/zolo_primary" />
+        </LinearLayout>
     </LinearLayout>
-
 </LinearLayout>

@@ -4,18 +4,22 @@
     android:id="@+id/convListRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/zolo_background"
+    android:background="@drawable/preview_chat_canvas"
     android:orientation="vertical">
 
-    <!-- Header -->
+    <!-- Inbox header follows the inset Chat shell. -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="wrap_content"
+        android:minHeight="92dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/preview_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp">
-
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="12dp">
         <ImageButton
             android:id="@+id/convListBackButton"
             android:layout_width="48dp"
@@ -23,43 +27,45 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/content_back"
             android:padding="12dp"
-            android:src="@drawable/ic_arrow_back" />
-
-        <TextView
-            android:layout_width="0dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="@color/zolo_text" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginEnd="8dp">
+            <TextView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:paddingStart="4dp"
+            android:layout_weight="0"
+            android:paddingStart="0dp"
             android:text="Tin nhắn"
             android:textColor="@color/zolo_text"
             android:textSize="22sp"
             android:textStyle="bold" />
-
-        <!-- Nút tạo nhóm -->
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/preview_inbox_subtitle" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+        </LinearLayout>
         <ImageButton
             android:id="@+id/convListCreateGroupButton"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/preview_header_cta"
             android:contentDescription="Tạo nhóm"
             android:padding="12dp"
-            android:src="@drawable/ic_group_add" />
+            android:src="@drawable/ic_group_add"
+            app:tint="@color/white" />
     </LinearLayout>
-
     <!-- Search bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="64dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_card"
+            android:layout_height="@dimen/preview_search_height"
+            android:background="@drawable/preview_search"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="12dp"
@@ -93,10 +99,10 @@
 
             <ImageButton
                 android:id="@+id/convListClearSearch"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:padding="6dp"
+                android:padding="14dp"
                 android:src="@drawable/ic_close"
                 android:contentDescription="Xóa tìm kiếm"
                 android:visibility="gone"
@@ -104,6 +110,11 @@
         </LinearLayout>
     </LinearLayout>
 
+    <TextView
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="20dp" android:paddingTop="8dp" android:paddingBottom="12dp"
+        android:text="@string/preview_inbox_section" android:textColor="@color/zolo_primary_dark"
+        android:textSize="14sp" android:textStyle="bold" />
     <!-- Search results (friends) -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/convListSearchResults"
@@ -131,7 +142,7 @@
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
                 android:paddingHorizontal="20dp"
-                android:paddingTop="8dp"
+                android:paddingTop="4dp"
                 android:paddingBottom="24dp" />
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
