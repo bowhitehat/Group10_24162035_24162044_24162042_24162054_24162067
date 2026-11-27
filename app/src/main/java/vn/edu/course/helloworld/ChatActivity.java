@@ -377,21 +377,30 @@ public class ChatActivity extends AppCompatActivity {
             } catch (Exception ignored) {}
         }
 
-        if (emojiContainer instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) emojiContainer;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View child = vg.getChildAt(i);
-                if (child instanceof TextView) {
-                    ((TextView) child).setOnClickListener(v -> {
-                        String emoji = ((TextView) v).getText().toString().trim();
-                        String current = inputField.getText().toString();
-                        inputField.setText(current + emoji);
-                        inputField.setSelection(inputField.getText().length());
-                        isStickerPanelOpen = false;
-                        stickerPanel.setVisibility(View.GONE);
-                    });
-                }
-            }
+        RecyclerView emojiGrid = findViewById(R.id.quickEmojiGrid);
+        com.google.android.material.chip.ChipGroup filters = findViewById(R.id.quickEmojiFilters);
+        TextView status = findViewById(R.id.quickEmojiStatus);
+        try {
+            ZaloEmojiCatalog catalog = ZaloEmojiCatalog.get(this);
+            ZaloEmojiPickerAdapter emojiAdapter = new ZaloEmojiPickerAdapter(catalog,
+                    entry -> ZaloEmojiRenderer.insert(inputField, entry));
+            int widthDp = (int) (getResources().getDisplayMetrics().widthPixels
+                    / getResources().getDisplayMetrics().density);
+            emojiGrid.setLayoutManager(new GridLayoutManager(this, Math.max(4, (widthDp - 16) / 48)));
+            emojiGrid.setAdapter(emojiAdapter);
+            status.setText(getString(R.string.quick_emoji_count, catalog.entries("all").size()));
+            filters.setOnCheckedStateChangeListener((group, ids) -> {
+                if (ids.isEmpty()) return;
+                int id = ids.get(0);
+                String category = id == R.id.quickEmojiFaces ? "faces"
+                        : id == R.id.quickEmojiHands ? "hands"
+                        : id == R.id.quickEmojiObjects ? "objects" : "all";
+                emojiAdapter.showGroup(category);
+                emojiGrid.scrollToPosition(0);
+                status.setText(getString(R.string.quick_emoji_count, emojiAdapter.getItemCount()));
+            });
+        } catch (IOException unavailable) {
+            status.setText(R.string.quick_emoji_unavailable);
         }
     }
 
@@ -1687,7 +1696,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : msg.content);
+                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : ZaloEmojiRenderer.render(h.content, msg.content));
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             } else if (holder instanceof ReceivedVH) {
@@ -1749,7 +1758,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : msg.content);
+                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : ZaloEmojiRenderer.render(h.content, msg.content));
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             }

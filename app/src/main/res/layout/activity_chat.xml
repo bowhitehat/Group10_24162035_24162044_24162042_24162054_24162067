@@ -289,38 +289,25 @@
             android:clipToPadding="false"
             android:padding="8dp" />
 
-        <!-- Emoji Rows Container (hidden by default) -->
+        <!-- Original Zalo images, individually selectable; no network access at runtime. -->
         <LinearLayout
             android:id="@+id/chatEmojiContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
             android:orientation="vertical"
-            android:padding="16dp"
             android:visibility="gone">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="😀 😂 😍 🥳 😎 🤩"
-                android:textSize="28sp"
-                android:letterSpacing="0.1"
-                android:layout_marginBottom="12dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="❤️ 👍 🎉 🔥 💯 🙏"
-                android:textSize="28sp"
-                android:letterSpacing="0.1"
-                android:layout_marginBottom="12dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="😭 😅 🤔 😴 🥺 😡"
-                android:textSize="28sp"
-                android:letterSpacing="0.1" />
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="48dp" android:scrollbars="none">
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/quickEmojiFilters" android:layout_width="wrap_content" android:layout_height="match_parent"
+                    android:paddingHorizontal="8dp" app:singleLine="true" app:singleSelection="true" app:selectionRequired="true" app:chipSpacingHorizontal="6dp">
+                    <com.google.android.material.chip.Chip android:id="@+id/quickEmojiAll" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/quick_emoji_all" android:checked="true" />
+                    <com.google.android.material.chip.Chip android:id="@+id/quickEmojiFaces" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/quick_emoji_faces" />
+                    <com.google.android.material.chip.Chip android:id="@+id/quickEmojiHands" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/quick_emoji_hands" />
+                    <com.google.android.material.chip.Chip android:id="@+id/quickEmojiObjects" style="@style/Widget.ZoloPreview.Chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/quick_emoji_objects" />
+                </com.google.android.material.chip.ChipGroup>
+            </HorizontalScrollView>
+            <TextView android:id="@+id/quickEmojiStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="16dp" android:paddingBottom="4dp" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/quickEmojiGrid" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:paddingHorizontal="8dp" android:paddingBottom="8dp" android:clipToPadding="false" />
         </LinearLayout>
     </LinearLayout>
 

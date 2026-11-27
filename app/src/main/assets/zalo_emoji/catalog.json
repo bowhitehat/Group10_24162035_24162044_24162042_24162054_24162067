@@ -1,0 +1,530 @@
+[
+  {
+    "id": "42_08",
+    "code": ":)",
+    "label": "Mỉm cười",
+    "group": "faces"
+  },
+  {
+    "id": "43_16",
+    "code": ":~",
+    "label": "Biểu cảm :~",
+    "group": "faces"
+  },
+  {
+    "id": "42_13",
+    "code": ":b",
+    "label": "Biểu cảm :b",
+    "group": "faces"
+  },
+  {
+    "id": "42_03",
+    "code": ":')",
+    "label": "Biểu cảm :')",
+    "group": "faces"
+  },
+  {
+    "id": "42_19",
+    "code": "8-)",
+    "label": "Biểu cảm 8-)",
+    "group": "faces"
+  },
+  {
+    "id": "43_02",
+    "code": ":-((",
+    "label": "Biểu cảm :-((",
+    "group": "faces"
+  },
+  {
+    "id": "42_09",
+    "code": ":$",
+    "label": "Biểu cảm :$",
+    "group": "faces"
+  },
+  {
+    "id": "42_16",
+    "code": ":3",
+    "label": "Biểu cảm :3",
+    "group": "faces"
+  },
+  {
+    "id": "43_21",
+    "code": ":z",
+    "label": "Biểu cảm :z",
+    "group": "faces"
+  },
+  {
+    "id": "42_39",
+    "code": ":((",
+    "label": "Khóc",
+    "group": "faces"
+  },
+  {
+    "id": "43_15",
+    "code": "&-(",
+    "label": "Biểu cảm &-(",
+    "group": "faces"
+  },
+  {
+    "id": "43_03",
+    "code": ":-h",
+    "label": "Giận dữ",
+    "group": "faces"
+  },
+  {
+    "id": "42_17",
+    "code": ":p",
+    "label": "Biểu cảm :p",
+    "group": "faces"
+  },
+  {
+    "id": "42_01",
+    "code": ":d",
+    "label": "Cười lớn",
+    "group": "faces"
+  },
+  {
+    "id": "43_09",
+    "code": ":o",
+    "label": "Biểu cảm :o",
+    "group": "faces"
+  },
+  {
+    "id": "42_35",
+    "code": ":(",
+    "label": "Buồn",
+    "group": "faces"
+  },
+  {
+    "id": "42_21",
+    "code": ";-)",
+    "label": "Biểu cảm ;-)",
+    "group": "faces"
+  },
+  {
+    "id": "43_13",
+    "code": "--b",
+    "label": "Biểu cảm --b",
+    "group": "faces"
+  },
+  {
+    "id": "42_05",
+    "code": ":))",
+    "label": "Biểu cảm :))",
+    "group": "faces"
+  },
+  {
+    "id": "42_14",
+    "code": ":-*",
+    "label": "Biểu cảm :-*",
+    "group": "faces"
+  },
+  {
+    "id": "42_10",
+    "code": ";p",
+    "label": "Biểu cảm ;p",
+    "group": "faces"
+  },
+  {
+    "id": "42_12",
+    "code": ";-d",
+    "label": "Biểu cảm ;-d",
+    "group": "faces"
+  },
+  {
+    "id": "42_11",
+    "code": "/-showlove",
+    "label": "Biểu cảm /-showlove",
+    "group": "faces"
+  },
+  {
+    "id": "42_25",
+    "code": ";d",
+    "label": "Biểu cảm ;d",
+    "group": "faces"
+  },
+  {
+    "id": "42_36",
+    "code": ";o",
+    "label": "Biểu cảm ;o",
+    "group": "faces"
+  },
+  {
+    "id": "42_18",
+    "code": ";g",
+    "label": "Biểu cảm ;g",
+    "group": "faces"
+  },
+  {
+    "id": "43_19",
+    "code": "|-)",
+    "label": "Biểu cảm |-)",
+    "group": "faces"
+  },
+  {
+    "id": "43_01",
+    "code": ":!",
+    "label": "Biểu cảm :!",
+    "group": "faces"
+  },
+  {
+    "id": "42_29",
+    "code": ":l",
+    "label": "Biểu cảm :l",
+    "group": "faces"
+  },
+  {
+    "id": "42_04",
+    "code": ":>",
+    "label": "Biểu cảm :>",
+    "group": "faces"
+  },
+  {
+    "id": "42_20",
+    "code": ":;",
+    "label": "Biểu cảm :;",
+    "group": "faces"
+  },
+  {
+    "id": "42_24",
+    "code": ";f",
+    "label": "Biểu cảm ;f",
+    "group": "faces"
+  },
+  {
+    "id": "42_23",
+    "code": ":v",
+    "label": "Biểu cảm :v",
+    "group": "faces"
+  },
+  {
+    "id": "43_14",
+    "code": ":wipe",
+    "label": "Biểu cảm :wipe",
+    "group": "faces"
+  },
+  {
+    "id": "42_33",
+    "code": ":-dig",
+    "label": "Biểu cảm :-dig",
+    "group": "faces"
+  },
+  {
+    "id": "42_32",
+    "code": ":handclap",
+    "label": "Biểu cảm :handclap",
+    "group": "hands"
+  },
+  {
+    "id": "42_02",
+    "code": "b-)",
+    "label": "Biểu cảm b-)",
+    "group": "faces"
+  },
+  {
+    "id": "42_30",
+    "code": ":-r",
+    "label": "Biểu cảm :-r",
+    "group": "faces"
+  },
+  {
+    "id": "42_27",
+    "code": ":-<",
+    "label": "Biểu cảm :-<",
+    "group": "faces"
+  },
+  {
+    "id": "43_20",
+    "code": ":-o",
+    "label": "Biểu cảm :-o",
+    "group": "faces"
+  },
+  {
+    "id": "43_04",
+    "code": ";-s",
+    "label": "Biểu cảm ;-s",
+    "group": "faces"
+  },
+  {
+    "id": "43_08",
+    "code": ";?",
+    "label": "Biểu cảm ;?",
+    "group": "faces"
+  },
+  {
+    "id": "42_31",
+    "code": ";-x",
+    "label": "Biểu cảm ;-x",
+    "group": "faces"
+  },
+  {
+    "id": "43_17",
+    "code": ":-f",
+    "label": "Biểu cảm :-f",
+    "group": "faces"
+  },
+  {
+    "id": "43_11",
+    "code": "8*)",
+    "label": "Biểu cảm 8*)",
+    "group": "faces"
+  },
+  {
+    "id": "42_41",
+    "code": ";!",
+    "label": "Biểu cảm ;!",
+    "group": "faces"
+  },
+  {
+    "id": "43_22",
+    "code": ";-!",
+    "label": "Biểu cảm ;-!",
+    "group": "faces"
+  },
+  {
+    "id": "43_06",
+    "code": ";xx",
+    "label": "Biểu cảm ;xx",
+    "group": "faces"
+  },
+  {
+    "id": "42_06",
+    "code": ":-bye",
+    "label": "Biểu cảm :-bye",
+    "group": "faces"
+  },
+  {
+    "id": "42_34",
+    "code": ">-|",
+    "label": "Biểu cảm >-|",
+    "group": "faces"
+  },
+  {
+    "id": "42_37",
+    "code": "p-(",
+    "label": "Biểu cảm p-(",
+    "group": "faces"
+  },
+  {
+    "id": "42_38",
+    "code": ":--|",
+    "label": "Biểu cảm :--|",
+    "group": "faces"
+  },
+  {
+    "id": "43_05",
+    "code": ":q",
+    "label": "Biểu cảm :q",
+    "group": "faces"
+  },
+  {
+    "id": "42_22",
+    "code": "x-)",
+    "label": "Biểu cảm x-)",
+    "group": "faces"
+  },
+  {
+    "id": "42_15",
+    "code": ":*",
+    "label": "Biểu cảm :*",
+    "group": "faces"
+  },
+  {
+    "id": "43_10",
+    "code": ";-a",
+    "label": "Biểu cảm ;-a",
+    "group": "faces"
+  },
+  {
+    "id": "42_40",
+    "code": "8*",
+    "label": "Biểu cảm 8*",
+    "group": "faces"
+  },
+  {
+    "id": "42_28",
+    "code": ":|",
+    "label": "Biểu cảm :|",
+    "group": "faces"
+  },
+  {
+    "id": "43_12",
+    "code": ":x",
+    "label": "Biểu cảm :x",
+    "group": "faces"
+  },
+  {
+    "id": "43_18",
+    "code": ":t",
+    "label": "Biểu cảm :t",
+    "group": "faces"
+  },
+  {
+    "id": "43_07",
+    "code": ";-/",
+    "label": "Biểu cảm ;-/",
+    "group": "faces"
+  },
+  {
+    "id": "42_26",
+    "code": ":-l",
+    "label": "Biểu cảm :-l",
+    "group": "faces"
+  },
+  {
+    "id": "42_07",
+    "code": "$-)",
+    "label": "Biểu cảm $-)",
+    "group": "faces"
+  },
+  {
+    "id": "43_23",
+    "code": "/-beer",
+    "label": "Bia",
+    "group": "objects"
+  },
+  {
+    "id": "43_24",
+    "code": "/-coffee",
+    "label": "Cà phê",
+    "group": "objects"
+  },
+  {
+    "id": "43_25",
+    "code": "/-rose",
+    "label": "Hoa hồng",
+    "group": "objects"
+  },
+  {
+    "id": "43_26",
+    "code": "/-fade",
+    "label": "Biểu cảm /-fade",
+    "group": "objects"
+  },
+  {
+    "id": "43_27",
+    "code": "/-bd",
+    "label": "Biểu cảm /-bd",
+    "group": "objects"
+  },
+  {
+    "id": "43_28",
+    "code": "/-bome",
+    "label": "Biểu cảm /-bome",
+    "group": "objects"
+  },
+  {
+    "id": "43_29",
+    "code": "/-cake",
+    "label": "Bánh sinh nhật",
+    "group": "objects"
+  },
+  {
+    "id": "43_30",
+    "code": "/-heart",
+    "label": "Trái tim",
+    "group": "objects"
+  },
+  {
+    "id": "43_31",
+    "code": "/-break",
+    "label": "Biểu cảm /-break",
+    "group": "objects"
+  },
+  {
+    "id": "43_32",
+    "code": "/-shit",
+    "label": "Biểu cảm /-shit",
+    "group": "objects"
+  },
+  {
+    "id": "43_33",
+    "code": "/-li",
+    "label": "Biểu cảm /-li",
+    "group": "objects"
+  },
+  {
+    "id": "44_04",
+    "code": "/-flag",
+    "label": "Cờ Việt Nam",
+    "group": "objects"
+  },
+  {
+    "id": "43_34",
+    "code": "/-strong",
+    "label": "Thích",
+    "group": "hands"
+  },
+  {
+    "id": "43_35",
+    "code": "/-weak",
+    "label": "Không thích",
+    "group": "hands"
+  },
+  {
+    "id": "43_36",
+    "code": "/-ok",
+    "label": "Đồng ý",
+    "group": "hands"
+  },
+  {
+    "id": "43_37",
+    "code": "/-v",
+    "label": "Chiến thắng",
+    "group": "hands"
+  },
+  {
+    "id": "43_38",
+    "code": "/-thanks",
+    "label": "Cảm ơn",
+    "group": "hands"
+  },
+  {
+    "id": "43_39",
+    "code": "/-punch",
+    "label": "Biểu cảm /-punch",
+    "group": "hands"
+  },
+  {
+    "id": "43_40",
+    "code": "/-share",
+    "label": "Bắt tay",
+    "group": "hands"
+  },
+  {
+    "id": "43_41",
+    "code": "_()_",
+    "label": "Biểu cảm _()_",
+    "group": "hands"
+  },
+  {
+    "id": "44_01",
+    "code": "/-no",
+    "label": "Biểu cảm /-no",
+    "group": "hands"
+  },
+  {
+    "id": "44_02",
+    "code": "/-bad",
+    "label": "Biểu cảm /-bad",
+    "group": "hands"
+  },
+  {
+    "id": "44_03",
+    "code": "/-loveu",
+    "label": "Biểu cảm /-loveu",
+    "group": "hands"
+  },
+  {
+    "id": "44_05",
+    "code": ":-|",
+    "label": "Biểu cảm :-|",
+    "group": "faces"
+  },
+  {
+    "id": "44_06",
+    "code": ":+",
+    "label": "Biểu cảm :+",
+    "group": "faces"
+  }
+]

@@ -398,7 +398,7 @@ public class ConversationListActivity extends AppCompatActivity {
             } else {
                 preview = "Chưa có tin nhắn nào";
             }
-            h.preview.setText(preview);
+            h.preview.setText(ZaloEmojiRenderer.render(h.preview, preview));
 
             // Time preview
             if (conv.lastMessageAt != null && conv.lastMessageAt.length() >= 16) {

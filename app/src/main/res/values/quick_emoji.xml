@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_emoji_all">Tất cả</string>
+    <string name="quick_emoji_faces">Mặt cười</string>
+    <string name="quick_emoji_hands">Cử chỉ</string>
+    <string name="quick_emoji_objects">Đồ vật</string>
+    <string name="quick_emoji_count">%1$d biểu cảm Zalo</string>
+    <string name="quick_emoji_unavailable">Không tải được bộ emoji</string>
+</resources>
