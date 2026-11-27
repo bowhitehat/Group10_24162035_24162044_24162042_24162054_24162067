@@ -543,6 +543,27 @@ CREATE TABLE IF NOT EXISTS `channels` (
         FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
+-- TV3 categories are additive: existing channels remain uncategorized.
+CREATE TABLE IF NOT EXISTS `channel_categories` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `space_id` BIGINT UNSIGNED NOT NULL,
+    `name` VARCHAR(100) NOT NULL,
+    `position` INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_channel_categories_name` (`space_id`, `name`),
+    KEY `idx_channel_categories_order` (`space_id`, `position`),
+    FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `channel_category_assignments` (
+    `channel_id` BIGINT UNSIGNED NOT NULL,
+    `category_id` BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (`channel_id`),
+    KEY `idx_channel_category` (`category_id`),
+    FOREIGN KEY (`channel_id`) REFERENCES `channels` (`id`) ON DELETE CASCADE,
+    FOREIGN KEY (`category_id`) REFERENCES `channel_categories` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------------
 -- TV4 - Polls, tasks and events
 -- ---------------------------------------------------------------------------
