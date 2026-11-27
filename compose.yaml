@@ -1,0 +1,71 @@
+name: zolo
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: zolo
+      MYSQL_USER: zolo
+      MYSQL_PASSWORD: ${ZOLO_DOCKER_DB_PASSWORD:-zolo-local-demo-password}
+      MYSQL_ROOT_PASSWORD: ${ZOLO_DOCKER_ROOT_PASSWORD:-zolo-local-root-password}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --host=127.0.0.1 --user="$${MYSQL_USER}" --database="$${MYSQL_DATABASE}" --execute="SELECT 1" --silent'
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DB_MODE: mysql
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: zolo
+      DB_USER: zolo
+      DB_PASSWORD: ${ZOLO_DOCKER_DB_PASSWORD:-zolo-local-demo-password}
+      JWT_ACCESS_SECRET: ${ZOLO_DOCKER_ACCESS_SECRET:-zolo-docker-local-access-secret-change-for-deployment}
+      JWT_OTP_SECRET: ${ZOLO_DOCKER_OTP_SECRET:-zolo-docker-local-otp-secret-change-for-deployment}
+      OTP_DEV_ECHO: "true"
+      ZOLO_DOCKER_SEED_DEMO: ${ZOLO_DOCKER_SEED_DEMO:-true}
+      COLLABORATION_UNISPACE_ENABLED: ${COLLABORATION_UNISPACE_ENABLED:-false}
+      COLLABORATION_REALTIME_ENABLED: ${COLLABORATION_REALTIME_ENABLED:-false}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "3000:3000"
+      - "3443:3443"
+    volumes:
+      - uploads:/app/backend/uploads
+      - certificates:/app/backend/certs
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+volumes:
+  mysql_data:
+  uploads:
+  certificates:

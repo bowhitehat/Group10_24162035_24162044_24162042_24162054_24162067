@@ -7,6 +7,7 @@ keystore.properties
 
 backend/node_modules/
 backend/.env
+.env
 backend/coverage/
 *.log
 

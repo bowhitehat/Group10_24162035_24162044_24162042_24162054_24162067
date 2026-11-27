@@ -29,6 +29,21 @@
 
 ## Chạy project
 
+### Backend và MySQL bằng Docker (thành viên mới)
+
+Chỉ cần Docker Desktop đang chạy, không cần cài Node.js, pnpm hoặc MySQL riêng:
+
+```powershell
+docker compose up -d --build
+```
+
+Compose tự chạy MySQL, migration, seed demo cho DB mới và backend tại cổng 3000/3443.
+Dữ liệu được giữ qua restart bằng volume; không seed lại mỗi lần chạy.
+Xem [hướng dẫn Docker](DOCKER.md) để kiểm tra trạng thái, đăng nhập demo và quản lý dữ liệu.
+Android Studio/SDK vẫn cần cho phần Android bên dưới.
+
+### Build Android
+
 ```powershell
 .\gradlew.bat testDebugUnitTest assembleDebug
 ```

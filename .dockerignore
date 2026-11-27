@@ -1,0 +1,17 @@
+# Only backend runtime sources and the shared schema belong in the image.
+**
+!backend/
+!backend/Dockerfile
+!backend/package.json
+!backend/pnpm-lock.yaml
+!backend/src/
+!backend/src/**
+!backend/scripts/
+!backend/scripts/migrate.js
+!backend/scripts/migrate-collaboration.js
+!backend/scripts/seed.js
+!backend/scripts/docker-start.mjs
+!backend/public/
+!backend/public/**
+!database/
+!database/zolo_mysql.sql

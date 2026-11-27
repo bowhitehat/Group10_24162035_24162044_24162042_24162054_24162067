@@ -13,6 +13,12 @@ Backend REST API cho module TV1: Auth, OTP, users, friends, devices và quyền 
 - Nodemailer cho OTP email; webhook tùy chọn cho SMS
 - Vitest và Supertest
 
+## Chạy cả MySQL và backend bằng Docker
+
+Từ thư mục gốc repository, chạy `docker compose up -d --build` khi Docker Desktop đã mở.
+Không cần cài MySQL, Node.js hoặc pnpm trên máy. Compose tự migrate và seed lần đầu,
+giữ dữ liệu trong volume, cung cấp API 3000 và HTTPS 3443. Xem [DOCKER.md](../DOCKER.md).
+
 ## Chạy nhanh không cần MySQL
 
 ```powershell
