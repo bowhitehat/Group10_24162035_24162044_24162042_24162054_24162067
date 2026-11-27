@@ -79,7 +79,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="Tin nhắn thoại"
+                android:text="@string/voice_message"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>

@@ -1,6 +1,7 @@
 # Tạo sticker từ ảnh — bản thử nghiệm
 
-Nhánh: `codex/automatic-sticker-cutout`, từ main `4f9805b`.
+Nhánh triển khai: `codex/automatic-sticker-cutout`, ban đầu từ main `4f9805b`,
+đã đồng bộ PR #30 của TV1 tại `89bf388` trước khi đưa lên main.
 Người dùng đã yêu cầu commit/push ngày 27/11/2026 sau khi xem bản local và được báo giới hạn ML Kit trên emulator.
 Giữ nguyên hai thay đổi backend và ba tài liệu Anti có sẵn trên máy; không đưa chúng vào commit sticker.
 
@@ -32,7 +33,7 @@ Nhãn bộ biểu cảm đã đổi thành **88 biểu cảm nhanh**.
 - Dùng chung Socket/REST của Chat và `clientMessageId` hiện có để retry. Không tạo server, session, migration hay API mới.
 - Bảo toàn kiểm tra quyền gửi trong channel. Không sửa font, UniSpace, Collaboration hay WebRTC.
 
-## Kết quả kiểm tra 27/11/2026
+## Kết quả kiểm tra trước khi đồng bộ PR #30 — 27/11/2026
 
 | Kiểm tra | Kết quả |
 | --- | --- |
@@ -71,8 +72,35 @@ Log và ảnh kiểm tra local: `D:/zolo-sticker-test/`.
 `processing-fixture.png` là ảnh kiểm tra alpha bằng Canvas;
 không phải kết quả AI. Màn chat trong ảnh dùng ID hội thoại âm dành cho fixture và không gửi tin nhắn.
 
-APK bàn giao local: `D:/zolo-sticker-test/zolo-sticker-preview.apk`.
+APK local trước khi đồng bộ PR #30: `D:/zolo-sticker-test/zolo-sticker-preview.apk`.
 SHA256: `a50ce9f07cb4be106c99393ccdbd8538f578c8a09dcced3ff81d9bf0901aae71`.
+
+## Kiểm tra sau khi đồng bộ PR #30 — 27/11/2026
+
+Giữ nguyên ZoloApplication, Settings, phiên đa tài khoản, Bubble Chat, Room cache,
+schema và bản dịch của TV1. Conflict Manifest được giải quyết bằng cách giữ cả
+BubbleChatActivity lẫn StickerMakerActivity và metadata ML Kit.
+Bổ sung bản dịch tiếng Anh cho emoji/sticker để tương thích lựa chọn ngôn ngữ mới;
+chuỗi tiếng Việt mặc định vẫn là **88 biểu cảm nhanh**.
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Android unit tests | PASS — 42/42 |
+| Debug APK | PASS — đã cài bản cuối lên emulator bằng `install -r` |
+| Bộ Android UI/pixel/emoji/composer | PASS — 11/11 trên code đã ghép TV1 |
+| Lint | FAIL — 8 lỗi trong các file giữ nguyên từ origin/main; không còn lỗi dịch ở emoji/sticker |
+| Cắt nền ML Kit trên điện thoại thật | Chưa kiểm thử; giới hạn emulator ở trên vẫn chưa được nghiệm thu |
+
+Tám lỗi lint còn lại: NewApi ở ChatBubbleManager và theme UniSpace,
+WrongConstant ở UniSpaceActivity, hai UseAppTint ở activity_uni_space,
+ba MissingTranslation ở các chuỗi UniSpace. Các file này khớp origin/main `89bf388`.
+Không đổi backend/API sau khi ghép; không chạy lại backend/MySQL ở bước publish.
+Kết quả API/MySQL trước đó vẫn được ghi ở bảng trên.
+
+APK local sau đồng bộ: `D:/zolo-sticker-test/zolo-sticker-main.apk`.
+SHA256: `3bc868aed88c091b82f0739309830922b6b7acfb150174670aae20818e6f9933`.
+Log cuối: `publish-final-verification.log`, `publish-main-android-tests.log`
+trong `D:/zolo-sticker-test/`.
 
 ## Nguồn và fixture
 
@@ -84,7 +112,7 @@ SHA256: `a50ce9f07cb4be106c99393ccdbd8538f578c8a09dcced3ff81d9bf0901aae71`.
   [ảnh mẫu Google](https://developers.google.com/static/ml-kit/images/vision/subject-segmentation/latte.jpg),
   dùng trong test, không đóng gói vào APK sản phẩm.
   Trang nguồn [Subject Segmentation](https://developers.google.com/ml-kit/vision/subject-segmentation)
-  công bố nội dung theo CC BY 4.0 trừ phần có ghi khác; ghi công Google Developers.
+  công bố nội dung theo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) trừ phần có ghi khác; ghi công Google Developers.
 
 ## Chờ nghiệm thu
 

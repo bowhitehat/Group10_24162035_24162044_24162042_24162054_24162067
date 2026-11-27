@@ -22,7 +22,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Danh bạ"
+                android:text="@string/home_contacts_title"
                 android:textColor="@color/zolo_text"
                 android:id="@+id/homeTitle"
                 android:textSize="28sp"
@@ -33,7 +33,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="Những kết nối của bạn"
+                android:text="@string/home_connections"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -46,6 +46,17 @@
             android:src="@drawable/ic_qr"
             app:tint="@color/zolo_primary"
             android:contentDescription="@string/content_qr" />
+        <ImageButton
+            android:id="@+id/headerSettingsButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_icon_button"
+            android:padding="13dp"
+            android:src="@drawable/us_ic_settings"
+            app:tint="@color/zolo_text"
+            android:contentDescription="Cài đặt"
+            android:visibility="gone" />
         <ImageButton
             android:id="@+id/notificationButton"
             android:layout_width="48dp"
@@ -90,7 +101,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
-                        android:text="Một lời chào, gần nhau hơn."
+                        android:text="@string/home_welcome"
                         android:textSize="26sp"
                         android:textStyle="bold"
                         android:textColor="@color/white" />
@@ -99,7 +110,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Bắt đầu trò chuyện với bạn bè trên Zolo."
+                        android:text="@string/home_start_chat"
                         android:textSize="14sp"
                         android:lineSpacingExtra="3dp"
                         android:textColor="#EEEAFF" />
@@ -108,7 +119,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="24dp"
-                        android:text="Mở danh sách hội thoại"
+                        android:text="@string/home_open_conversations"
                         android:textColor="@color/zolo_primary_dark"
                         app:backgroundTint="@color/white"
                         app:icon="@drawable/ic_chevron_right"
@@ -125,7 +136,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Không gian chung"
+                        android:text="@string/home_shared_space"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                 </LinearLayout>
                 <LinearLayout
@@ -137,7 +148,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Cùng học. Cùng chia sẻ."
+                        android:text="@string/home_learn_share"
                         android:textColor="@color/zolo_text"
                         android:textSize="19sp"
                         android:textStyle="bold" />
@@ -145,7 +156,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Kết nối nhóm của bạn qua các kênh trò chuyện trong UniSpace."
+                        android:text="@string/home_unispace_desc"
                         android:textColor="@color/zolo_text_secondary"
                         android:textSize="14sp"
                         android:lineSpacingExtra="3dp" />
@@ -155,7 +166,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="50dp"
                         android:layout_marginTop="16dp"
-                        android:text="Khám phá UniSpace"
+                        android:text="@string/home_explore_unispace"
                         app:icon="@drawable/ic_collaboration"
                         app:iconTint="@color/zolo_primary" />
                 </LinearLayout>
@@ -187,7 +198,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 bạn bè"
+                            android:text="@string/home_zero_friends"
                             android:textColor="@color/zolo_text"
                             android:id="@+id/friendCountText"
                             android:layout_weight="1"
@@ -200,7 +211,7 @@
                             android:background="@drawable/preview_icon"
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="6dp"
-                            android:text="0 đang online"
+                            android:text="@string/home_zero_online"
                             android:textColor="@color/zolo_primary_dark"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -231,7 +242,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Quét QR"
+                                android:text="@string/home_scan_qr"
                                 android:textColor="@color/zolo_text"
                                 android:layout_marginTop="8dp"
                                 android:textSize="13sp"
@@ -260,7 +271,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Số điện thoại"
+                                android:text="@string/home_phone_number"
                                 android:textColor="@color/zolo_text"
                                 android:layout_marginTop="8dp"
                                 android:textSize="13sp"
@@ -289,7 +300,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Mời bạn"
+                                android:text="@string/home_invite_friend"
                                 android:textColor="@color/zolo_text"
                                 android:layout_marginTop="8dp"
                                 android:textSize="13sp"
@@ -305,7 +316,7 @@
                     android:background="@drawable/preview_search"
                     android:drawableStart="@drawable/ic_search"
                     android:drawablePadding="12dp"
-                    android:hint="Tìm tên, số điện thoại…"
+                    android:hint="@string/home_search_hint"
                     android:inputType="textPersonName"
                     android:maxLines="1"
                     android:singleLine="true"
@@ -335,32 +346,32 @@
                             style="@style/Widget.ZoloPreview.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Tất cả"
+                            android:text="@string/home_all"
                             android:checked="true" />
                         <com.google.android.material.chip.Chip
                             android:id="@+id/filterFavorite"
                             style="@style/Widget.ZoloPreview.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Yêu thích" />
+                            android:text="@string/home_favorites" />
                         <com.google.android.material.chip.Chip
                             android:id="@+id/filterFamily"
                             style="@style/Widget.ZoloPreview.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Gia đình" />
+                            android:text="@string/home_family" />
                         <com.google.android.material.chip.Chip
                             android:id="@+id/filterSchool"
                             style="@style/Widget.ZoloPreview.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Bạn học" />
+                            android:text="@string/home_classmates" />
                         <com.google.android.material.chip.Chip
                             android:id="@+id/filterWork"
                             style="@style/Widget.ZoloPreview.Chip"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Công việc" />
+                            android:text="@string/home_work" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
                 <LinearLayout
@@ -373,7 +384,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Bạn bè"
+                        android:text="@string/home_friends"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                 </LinearLayout>
                 <androidx.recyclerview.widget.RecyclerView
@@ -401,13 +412,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Lời mời kết bạn"
+                        android:text="@string/home_friend_requests"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                     <TextView
                         android:id="@+id/friendRequestCountText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0 lời mời"
+                        android:text="@string/home_zero_requests"
                         android:textColor="@color/zolo_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -437,13 +448,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Lời mời đã gửi"
+                        android:text="@string/home_sent_requests"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                     <TextView
                         android:id="@+id/outgoingRequestCountText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0 đang chờ"
+                        android:text="@string/home_zero_pending"
                         android:textColor="@color/zolo_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -460,7 +471,7 @@
                     android:layout_height="wrap_content"
                     android:paddingVertical="12dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Chưa có lời mời đang chờ"
+                    android:text="@string/home_no_pending"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="14sp" />
                 <LinearLayout
@@ -473,7 +484,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Có thể bạn quen"
+                        android:text="@string/home_people_you_know"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                 </LinearLayout>
                 <androidx.recyclerview.widget.RecyclerView
@@ -488,7 +499,7 @@
                     android:layout_height="wrap_content"
                     android:paddingVertical="12dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Gợi ý mới sẽ xuất hiện tại đây."
+                    android:text="@string/home_suggestions_later"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="14sp" />
             </LinearLayout>
@@ -557,7 +568,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Hồ sơ của bạn"
+                                android:text="@string/home_your_profile"
                                 android:textColor="@color/zolo_text"
                                 android:id="@+id/profileName"
                                 android:layout_marginTop="12dp"
@@ -588,7 +599,7 @@
                                 android:background="@drawable/bg_pill_soft"
                                 android:paddingHorizontal="14dp"
                                 android:paddingVertical="10dp"
-                                android:text="Đặt trạng thái của bạn"
+                                android:text="@string/home_set_status"
                                 android:textColor="@color/zolo_primary_dark"
                                 android:textSize="13sp" />
                             <LinearLayout
@@ -612,7 +623,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Bạn bè"
+                                        android:text="@string/home_friends"
                                         android:textColor="@color/zolo_text_secondary"
                                         android:textSize="12sp" />
                                 </LinearLayout>
@@ -621,7 +632,7 @@
                                     style="@style/Widget.Zolo.Button.Tonal"
                                     android:layout_width="wrap_content"
                                     android:layout_height="48dp"
-                                    android:text="Chỉnh sửa hồ sơ"
+                                    android:text="@string/home_edit_profile"
                                     android:textSize="13sp"
                                     app:icon="@drawable/ic_edit"
                                     app:iconSize="16dp"
@@ -640,7 +651,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Thiết lập của bạn"
+                        android:text="@string/home_settings_heading"
                         android:textAppearance="@style/TextAppearance.Zolo.Section" />
                 </LinearLayout>
                 <LinearLayout
@@ -678,7 +689,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Trạng thái cá nhân"
+                                android:text="@string/home_personal_status"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
                                 android:fontFamily="sans-serif-medium" />
@@ -686,7 +697,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Chia sẻ điều bạn đang làm"
+                                android:text="@string/home_share_activity"
                                 android:textColor="@color/zolo_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -732,7 +743,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Tài khoản &amp; bảo mật"
+                                android:text="@string/home_account_security"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
                                 android:fontFamily="sans-serif-medium" />
@@ -740,7 +751,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Mật khẩu và thiết bị đăng nhập"
+                                android:text="@string/home_password_devices"
                                 android:textColor="@color/zolo_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -786,7 +797,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Quyền riêng tư"
+                                android:text="@string/home_privacy"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
                                 android:fontFamily="sans-serif-medium" />
@@ -794,7 +805,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Bạn quyết định ai được nhìn thấy"
+                                android:text="@string/home_privacy_desc"
                                 android:textColor="@color/zolo_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -840,7 +851,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Mã QR của tôi"
+                                android:text="@string/home_my_qr"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
                                 android:fontFamily="sans-serif-medium" />
@@ -848,7 +859,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Chia sẻ hồ sơ, kết nối nhanh hơn"
+                                android:text="@string/home_share_profile"
                                 android:textColor="@color/zolo_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -866,13 +877,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:layout_marginTop="16dp"
-                    android:text="Đăng xuất"
+                    android:text="@string/home_logout"
                     android:textColor="#B3261E" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:text="zolo · Kết nối gần hơn"
+                    android:text="@string/home_tagline"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -886,7 +897,7 @@
         android:id="@+id/bottomNavigation"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/white"
+        android:background="@color/zolo_surface"
         app:elevation="0dp"
         app:itemIconSize="22dp"
         app:itemIconTint="@color/bottom_nav_color"
@@ -898,6 +909,6 @@
         app:itemRippleColor="@color/zolo_primary_soft"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu"
-            android:minHeight="80dp"
-            app:itemActiveIndicatorStyle="@style/Widget.ZoloPreview.BottomNavIndicator" />
+        android:minHeight="80dp"
+        app:itemActiveIndicatorStyle="@style/Widget.ZoloPreview.BottomNavIndicator" />
 </LinearLayout>

@@ -18,6 +18,8 @@ import java.io.IOException;
 import vn.edu.course.helloworld.databinding.ActivityMainBinding;
 
 public class MainActivity extends AppCompatActivity {
+    public static final String EXTRA_ADD_ACCOUNT = "add_account";
+    public static final String EXTRA_ACCOUNT_HINT = "account_hint";
 
     private ActivityMainBinding binding;
     private ZoloApi api;
@@ -37,7 +39,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         captureProfileLink(getIntent());
         api = ZoloApi.get(this);
-        if (api.hasSession()) {
+        if (api.hasSession() && !getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false)) {
             openHome();
             return;
         }
@@ -58,6 +60,24 @@ public class MainActivity extends AppCompatActivity {
                 startActivity(new Intent(this, RegisterActivity.class)));
         binding.forgotPasswordButton.setOnClickListener(view ->
                 startActivity(new Intent(this, ForgotPasswordActivity.class)));
+        binding.savedAccountsButton.setOnClickListener(view ->
+                startActivity(SettingsActivity.accountsIntent(this)));
+        String accountHint = getIntent().getStringExtra(EXTRA_ACCOUNT_HINT);
+        if (accountHint != null) binding.accountInput.setText(accountHint);
+        ZoloApi.IO.execute(() -> {
+            boolean hasSavedAccounts = !api.savedAccounts().isEmpty();
+            runOnUiThread(() -> {
+                if (isUsable()) binding.savedAccountsButton.setVisibility(
+                        hasSavedAccounts ? android.view.View.VISIBLE : android.view.View.GONE);
+            });
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (api != null && binding != null && api.hasSession()
+                && !getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false)) openHome();
     }
 
     @Override
@@ -65,7 +85,8 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         captureProfileLink(intent);
-        if (api != null && api.hasSession()) openHome();
+        if (api != null && api.hasSession()
+                && !intent.getBooleanExtra(EXTRA_ADD_ACCOUNT, false)) openHome();
     }
 
     private void captureProfileLink(Intent intent) {
@@ -175,7 +196,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void openHome() {
         Intent intent = new Intent(this, HomeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
         finish();
     }

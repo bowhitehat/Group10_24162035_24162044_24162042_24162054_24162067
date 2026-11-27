@@ -47,6 +47,7 @@ public class ConversationListActivity extends AppCompatActivity {
     private UserSearchAdapter searchAdapter;
     private ChatApi chatApi;
     private ZoloApi zoloApi;
+    private ChatCacheRepository chatCache;
 
     private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
     private List<ZoloApi.UserDto> friendList = new ArrayList<>();
@@ -64,6 +65,7 @@ public class ConversationListActivity extends AppCompatActivity {
         zoloApi = ZoloApi.get(this);
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
+        chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
 
         // Views
         ImageButton backButton = findViewById(R.id.convListBackButton);
@@ -84,6 +86,16 @@ public class ConversationListActivity extends AppCompatActivity {
         adapter = new ConvAdapter(this::openChat);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
+        if (chatCache.isAvailable()) {
+            chatCache.observeConversations().observe(this, rows -> {
+                List<ChatApi.ConversationDto> conversations = new ArrayList<>();
+                if (rows != null) {
+                    for (CachedConversation row : rows) conversations.add(row.toDto());
+                }
+                allConversations = conversations;
+                filterConversations(searchInput.getText().toString().trim());
+            });
+        }
 
         // Search results adapter
         searchAdapter = new UserSearchAdapter(user -> openChatWithUser(user));
@@ -132,11 +144,13 @@ public class ConversationListActivity extends AppCompatActivity {
         ZoloApi.IO.execute(() -> {
             try {
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
+                chatCache.replaceConversations(convs);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    allConversations = convs;
-                    adapter.setData(convs);
-                    emptyText.setVisibility(convs.isEmpty() ? View.VISIBLE : View.GONE);
+                    if (!chatCache.isAvailable()) {
+                        allConversations = convs;
+                        filterConversations(searchInput.getText().toString().trim());
+                    }
                     swipeRefresh.setRefreshing(false);
                 });
             } catch (IOException | JSONException e) {

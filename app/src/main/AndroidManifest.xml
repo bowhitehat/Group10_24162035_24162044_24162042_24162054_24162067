@@ -13,6 +13,7 @@
         android:required="false" />
 
     <application
+        android:name=".ZoloApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -59,6 +60,7 @@
         <activity android:name=".AddFriendActivity" android:exported="false" />
         <activity android:name=".EditProfileActivity" android:exported="false" />
         <activity android:name=".PrivacyActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".SecurityActivity" android:exported="false" />
         <activity android:name=".CustomStatusActivity" android:exported="false" />
         <activity android:name=".UserProfileActivity" android:exported="false" />
@@ -67,6 +69,13 @@
         <activity android:name=".ChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".StickerMakerActivity" android:exported="false" />
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="subject_segment" />
+        <activity
+            android:name=".BubbleChatActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CallActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".ZoloFirebaseMessagingService"

@@ -29,4 +29,18 @@
     <string name="chat_input_hint">Nhập tin nhắn...</string>
     <string name="chat_typing">Đang nhập...</string>
     <string name="conversations_empty">Chưa có hội thoại nào</string>
+    <string name="home_messages_subtitle">Giữ những câu chuyện luôn tiếp nối</string>
+    <string name="home_profile_subtitle">Một chút về bạn, theo cách của bạn</string>
+    <string name="home_pending_count">%1$d đang chờ</string>
+    <string name="home_greeting">Chào %1$s!</string>
+    <string name="home_presence_invisible">Ẩn trạng thái</string>
+    <string name="home_presence_dnd">Không làm phiền</string>
+    <string name="home_presence_idle">Đang rảnh</string>
+    <string name="home_presence_online">Đang hoạt động</string>
+    <string name="home_presence_offline">Ngoại tuyến</string>
+    <string name="home_search_hint">Tìm tên, số điện thoại…</string>
+    <string name="action_revoke">Thu hồi</string>
+    <string name="action_unblock">Bỏ chặn</string>
+    <string name="action_add_friend">Kết bạn</string>
+    <string name="voice_message">Tin nhắn thoại</string>
 </resources>

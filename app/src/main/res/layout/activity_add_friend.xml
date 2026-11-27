@@ -95,7 +95,7 @@
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:cardBackgroundColor="@color/white"
+                    app:cardBackgroundColor="@color/zolo_surface"
                     app:cardCornerRadius="30dp"
                     app:cardElevation="4dp"
                     app:strokeColor="@color/zolo_outline"
@@ -131,7 +131,7 @@
                             android:layout_width="224dp"
                             android:layout_height="224dp"
                             android:layout_marginTop="20dp"
-                            android:background="@color/white"
+                            android:background="@color/zolo_surface"
                             android:contentDescription="Mã QR kết bạn của Minh" />
 
                         <TextView
@@ -257,7 +257,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
                     android:visibility="gone"
-                    app:cardBackgroundColor="@color/white"
+                    app:cardBackgroundColor="@color/zolo_surface"
                     app:cardCornerRadius="22dp"
                     app:cardElevation="0dp"
                     app:strokeColor="@color/zolo_outline"

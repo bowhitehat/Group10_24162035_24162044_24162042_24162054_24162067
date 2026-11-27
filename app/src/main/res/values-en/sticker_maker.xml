@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sticker_create">Create sticker</string>
+    <string name="sticker_intro">Choose a photo of a person, pet or object to remove the background automatically.</string>
+    <string name="sticker_choose">Choose photo</string>
+    <string name="sticker_original">Original photo</string>
+    <string name="sticker_result">Background removed</string>
+    <string name="sticker_outline">Add white outline</string>
+    <string name="sticker_save">Save sticker</string>
+    <string name="sticker_retry">Try again</string>
+    <string name="sticker_reading">Opening photo…</string>
+    <string name="sticker_preparing">Preparing background removal. An internet connection is needed the first time.</string>
+    <string name="sticker_processing">Removing the background and creating your sticker…</string>
+    <string name="sticker_ready">Review the result, adjust the outline and save it to your sticker collection.</string>
+    <string name="sticker_bad_image">Cannot open this photo. Please choose another clear photo.</string>
+    <string name="sticker_no_subject">No clear subject could be separated. Try a photo with a more distinct background.</string>
+    <string name="sticker_processing_failed">Could not process this photo on your device. Try another photo or update Google Play services.</string>
+    <string name="sticker_model_unavailable">Background removal is not ready. Check your connection and Google Play services, then try again.</string>
+    <string name="sticker_saving">Saving sticker…</string>
+    <string name="sticker_saved">Sticker saved. Select it from your collection to send it.</string>
+    <string name="sticker_save_failed">Could not save the sticker. Check device storage and try again.</string>
+    <string name="sticker_session_changed">Your signed-in account has changed. Reopen this feature from the current account.</string>
+    <string name="sticker_limit">Your collection already has 100 stickers. Touch and hold an unused sticker to delete it, then save again.</string>
+    <string name="sticker_local_note">Photos are processed on your device. Stickers stay on this device and are uploaded only when you send them in chat.</string>
+    <string name="sticker_preview_description">Sticker preview on a transparent background</string>
+    <string name="sticker_custom_description">Your sticker</string>
+    <string name="sticker_remove">Remove from collection</string>
+    <string name="sticker_remove_confirm">Remove this sticker from your device? Sent messages will be kept.</string>
+    <string name="sticker_send_wait">Uploading sticker…</string>
+    <string name="sticker_send_failed">Could not send the sticker. Select it again to retry.</string>
+    <string name="tab_sticker_description">Built-in sticker</string>
+</resources>

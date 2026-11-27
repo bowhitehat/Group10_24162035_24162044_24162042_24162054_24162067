@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="10dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="@color/zolo_surface"
     app:cardCornerRadius="18dp"
     app:cardElevation="0dp">
 
@@ -67,7 +67,7 @@
             style="@style/Widget.Zolo.Button.Tonal"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
-            android:text="Bỏ chặn"
+            android:text="@string/action_unblock"
             android:textSize="12sp"
             app:icon="@null" />
     </LinearLayout>

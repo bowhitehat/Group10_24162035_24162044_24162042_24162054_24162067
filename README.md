@@ -45,7 +45,14 @@ Schema MySQL 8 dùng chung cho TV1-TV5 nằm tại `database/zolo_mysql.sql`. Im
 mysql -u root -p < database/zolo_mysql.sql
 ```
 
-Android chỉ gọi REST API/Socket.IO. Backend là thành phần trực tiếp đọc và ghi MySQL.
+Android gọi REST API/Socket.IO để đồng bộ; backend là thành phần trực tiếp đọc và ghi MySQL.
+App cũng lưu bản sao hội thoại và tin nhắn gần đây vào file SQLite riêng trên điện thoại bằng Room.
+File `zolo_chat.db` nằm trong bộ nhớ riêng của app; khi mất mạng vẫn xem được dữ liệu đã tải.
+Mỗi hàng có `accountId` để việc chuyển tài khoản không hiển thị chat của tài khoản trước.
+Hai bảng `conversations` và `messages` có khóa ngoại và chỉ mục; Room tạo một instance dùng chung.
+Tuỳ chọn giao diện nhỏ vẫn dùng SharedPreferences. Gửi tin và đồng bộ nhiều thiết bị vẫn cần backend.
+Schema Room phiên bản 1 được lưu trong `app/schemas/`; khi đổi entity cần tăng version và thêm migration,
+không dùng `fallbackToDestructiveMigration()` để tránh mất dữ liệu đã lưu.
 
 Backend Node.js/Express của TV1 nằm trong thư mục `backend/`. Xem hướng dẫn chạy tại
 `backend/README.md`; tài liệu endpoint nằm tại `backend/docs/API.md`.

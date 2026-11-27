@@ -45,6 +45,7 @@ final class ZoloApi {
     private final OkHttpClient client;
     private final String baseUrl;
     private final SecureSessionStore sessionStore;
+    private final Context appContext;
     private final String deviceUid;
     private volatile SecureSessionStore.Credentials credentials;
     private long sessionEpoch;
@@ -59,6 +60,7 @@ final class ZoloApi {
     }
 
     private ZoloApi(Context context) {
+        appContext = context;
         sessionStore = new SecureSessionStore(context);
         credentials = sessionStore.load();
         deviceUid = DeviceIds.get(context);
@@ -91,6 +93,20 @@ final class ZoloApi {
     String getAccessToken() {
         SecureSessionStore.Credentials c = credentials;
         return c != null ? c.accessToken : null;
+    }
+
+    List<SecureSessionStore.Account> savedAccounts() {
+        return sessionStore.accounts();
+    }
+
+    synchronized boolean switchAccount(String id) {
+        SecureSessionStore.Credentials selected = sessionStore.activate(id);
+        if (selected == null) return false;
+        ChatBubbleManager.dismissAll(appContext);
+        sessionEpoch++;
+        credentials = selected;
+        SharedSocketManager.reset();
+        return true;
     }
 
     /**
@@ -210,7 +226,9 @@ final class ZoloApi {
     }
 
     UserDto me() throws IOException {
-        return executeAuthenticated(service::me);
+        UserDto user = executeAuthenticated(service::me);
+        sessionStore.updateProfile(user);
+        return user;
     }
 
     UserDto profile(long userId) throws IOException {
@@ -378,6 +396,7 @@ final class ZoloApi {
     }
 
     synchronized void clearSession() {
+        ChatBubbleManager.dismissAll(appContext);
         sessionEpoch++;
         credentials = null;
         sessionStore.clear();
@@ -454,23 +473,29 @@ final class ZoloApi {
     }
 
     private void saveSession(LoginData data) {
-        saveCredentials(data.accessToken, data.refreshToken);
+        saveCredentials(data.accessToken, data.refreshToken, false, data.user);
     }
 
     private void saveSession(SessionData data) {
-        saveCredentials(data.accessToken, data.refreshToken);
+        saveCredentials(data.accessToken, data.refreshToken, false, data.user);
     }
 
     private void saveCredentials(String accessToken, String refreshToken) {
-        saveCredentials(accessToken, refreshToken, false);
+        saveCredentials(accessToken, refreshToken, false, null);
     }
 
     private synchronized void saveCredentials(String accessToken, String refreshToken, boolean refreshed) {
+        saveCredentials(accessToken, refreshToken, refreshed, null);
+    }
+
+    private synchronized void saveCredentials(String accessToken, String refreshToken,
+                                              boolean refreshed, UserDto user) {
         if (accessToken == null || refreshToken == null) {
             throw new IllegalStateException("Backend không trả về phiên đăng nhập");
         }
-        sessionStore.save(accessToken, refreshToken);
+        sessionStore.save(accessToken, refreshToken, user);
         if (!refreshed) {
+            ChatBubbleManager.dismissAll(appContext);
             sessionEpoch++;
             SharedSocketManager.reset();
         }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_emoji_all">All</string>
+    <string name="quick_emoji_faces">Faces</string>
+    <string name="quick_emoji_hands">Gestures</string>
+    <string name="quick_emoji_objects">Objects</string>
+    <string name="quick_emoji_count">%1$d quick expressions</string>
+    <string name="quick_emoji_unavailable">Cannot load the emoji collection</string>
+</resources>

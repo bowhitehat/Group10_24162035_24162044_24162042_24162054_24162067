@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="9dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="@color/zolo_surface"
     app:cardCornerRadius="18dp"
     app:cardElevation="0dp">
 
@@ -17,6 +17,6 @@
             <TextView android:id="@+id/nameText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
             <TextView android:id="@+id/reasonText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
         </LinearLayout>
-        <com.google.android.material.button.MaterialButton android:id="@+id/addButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="Kết bạn" android:textSize="12sp" app:backgroundTint="@color/zolo_primary" app:icon="@null" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/addButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="@string/action_add_friend" android:textSize="12sp" app:backgroundTint="@color/zolo_primary" app:icon="@null" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
