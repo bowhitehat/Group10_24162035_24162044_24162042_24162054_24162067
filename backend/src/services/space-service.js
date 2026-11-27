@@ -1,3 +1,4 @@
+import { SpaceCategoryService, nextChannelPosition } from './space-category-service.js';
 import { channelAccess } from './channel-access.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { assert, ApiError } from '../utils/api-error.js';
@@ -33,6 +34,7 @@ function requirePermission(access, permission) {
 export class SpaceService {
   constructor(spaces, friendService = null, iconStore = null) {
     this.spaces = spaces;
+    this.categories = new SpaceCategoryService(this);
     this.friendService = friendService;
     this.iconStore = iconStore;
   }
@@ -71,7 +73,13 @@ export class SpaceService {
       const roles = await tx.listRoles(spaceId);
       const viewer = members.find((member) => member.userId === userId);
       const channels = (await tx.listChannels(spaceId)).filter((ch) => channelAccess(ch, viewer, space) !== 'NONE')
-        .map(({ rules, ...ch }) => ({ ...ch, canSend: channelAccess({ ...ch, rules }, viewer, space) === 'WRITE' }));
+        .map(({ rules, ...ch }) => ({ ...ch, categoryId: ch.categoryId ?? null, position: ch.position ?? 0,
+          canSend: channelAccess({ ...ch, rules }, viewer, space) === 'WRITE' }));
+      const allCategories = await tx.listCategories(spaceId);
+      const manageChannels = access.isOwner || Boolean(access.role?.permissions.manageChannels);
+      const categories = allCategories.map((category) => ({ ...category,
+        channelCount: channels.filter((ch) => ch.categoryId === category.id).length,
+      })).filter((category) => manageChannels || category.channelCount > 0);
       return {
         ...space,
         access: { ...access, permissions: rolePermissions(access.role) },
@@ -83,6 +91,7 @@ export class SpaceService {
           memberCount: members.filter((member) => member.role?.id === role.id).length,
         })),
         channels,
+        categories,
         archivedChannels: access.isOwner || access.role?.permissions.manageChannels
           ? (await tx.listArchivedChannels(spaceId)).map(({ rules, ...ch }) => ch) : [],
       };
@@ -376,7 +385,13 @@ export class SpaceService {
   }
 
   async addChannel(tx, space, userId, input, members) {
+    const categoryId = input.categoryId ?? null;
+    if (categoryId != null) assert((await tx.listCategories(space.id)).some((item) => item.id === categoryId),
+      404, 'CATEGORY_NOT_FOUND', 'Không tìm thấy danh mục trong UniSpace này');
+    const position = nextChannelPosition(await tx.listChannels(space.id, { includeArchived: true }), categoryId);
     let channel = await tx.createChannel(space.id, userId, input);
+    await tx.setChannelCategory(space.id, channel.id, categoryId, position);
+    channel = { ...channel, categoryId, position };
     if (input.isPrivate !== undefined || input.defaultAccess !== undefined || input.rules !== undefined) {
       const policy = { isPrivate: input.isPrivate ?? false, defaultAccess: input.defaultAccess ?? 'WRITE', rules: input.rules ?? [] };
       const available = members ?? await tx.listMembers(space.id);

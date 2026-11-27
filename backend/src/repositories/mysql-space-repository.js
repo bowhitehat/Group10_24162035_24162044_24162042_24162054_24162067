@@ -4,7 +4,7 @@ const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WH
 
 const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility, s.icon_url AS iconUrl';
 const roleFields = 'id, name, color_hex AS colorHex, position, permissions, is_default AS isDefault';
-const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type, ch.is_private AS isPrivate';
+const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type, ch.is_private AS isPrivate, ch.position, ca.category_id AS categoryId';
 
 function mapRole(row) {
   if (row.id == null) return null;
@@ -277,8 +277,42 @@ export class MySqlSpaceRepository {
       [spaceId, userId]);
   }
 
+  listCategories(spaceId) {
+    return this.rows('SELECT id, name, position FROM channel_categories WHERE space_id = ? ORDER BY position, id', [spaceId]);
+  }
+
+  async createCategory(spaceId, { name, position }) {
+    const result = await this.rows('INSERT INTO channel_categories (space_id, name, position) VALUES (?, ?, ?)',
+      [spaceId, name, position]);
+    return { id: result.insertId, name, position };
+  }
+
+  renameCategory(spaceId, categoryId, name) {
+    return this.rows('UPDATE channel_categories SET name = ? WHERE space_id = ? AND id = ?', [name, spaceId, categoryId]);
+  }
+
+  deleteCategory(spaceId, categoryId) {
+    return this.rows('DELETE FROM channel_categories WHERE space_id = ? AND id = ?', [spaceId, categoryId]);
+  }
+
+  setCategoryPosition(spaceId, categoryId, position) {
+    return this.rows('UPDATE channel_categories SET position = ? WHERE space_id = ? AND id = ?', [position, spaceId, categoryId]);
+  }
+
+  async setChannelCategory(spaceId, channelId, categoryId, position) {
+    if (categoryId == null) await this.rows('DELETE FROM channel_category_assignments WHERE channel_id = ?', [channelId]);
+    else await this.rows(`INSERT INTO channel_category_assignments (channel_id, category_id) VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE category_id = ?`, [channelId, categoryId, categoryId]);
+    await this.setChannelPosition(spaceId, channelId, position);
+  }
+
+  setChannelPosition(spaceId, channelId, position) {
+    return this.rows('UPDATE channels SET position = ? WHERE space_id = ? AND id = ?', [position, spaceId, channelId]);
+  }
+
   async listChannels(spaceId, { includeArchived = false } = {}) {
     const channels = await this.rows(`SELECT ${channelFields} FROM channels ch
+      LEFT JOIN channel_category_assignments ca ON ca.channel_id = ch.id
       JOIN conversations c ON c.id = ch.conversation_id
       WHERE ch.space_id = ? AND (c.deleted_at IS NULL OR ?)
         AND c.type = 'GROUP' AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
@@ -288,6 +322,7 @@ export class MySqlSpaceRepository {
 
   async listArchivedChannels(spaceId) {
     const channels = await this.rows(`SELECT ${channelFields} FROM channels ch
+      LEFT JOIN channel_category_assignments ca ON ca.channel_id = ch.id
       JOIN conversations c ON c.id = ch.conversation_id
       WHERE ch.space_id = ? AND c.deleted_at IS NOT NULL
         AND c.type = 'GROUP' AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
