@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zolo</string>
+    <string name="open_chat_list">Open conversations</string>
+    <string name="nav_messages">Messages</string>
+    <string name="nav_contacts">Contacts</string>
+    <string name="nav_collaboration">Collaborate</string>
+    <string name="nav_profile">Profile</string>
+    <string name="content_back">Back</string>
+    <string name="content_notifications">Notifications</string>
+    <string name="content_qr">QR code</string>
+    <string name="content_edit">Edit</string>
+    <string name="friend_count">%1$d friends</string>
+    <string name="online_friend_count">%1$d online</string>
+    <string name="friend_request_count">%1$d requests</string>
+    <string name="friend_summary">You are connected with %1$d friends on Zolo.</string>
+    <string name="friend_online">Online</string>
+    <string name="friend_from_database">Zolo friends</string>
+    <string name="friend_request_default_message">Wants to connect with you</string>
+    <string name="content_message_friend">Message friend</string>
+    <string name="content_accept_friend">Accept friend request</string>
+    <string name="content_decline_friend">Decline friend request</string>
+    <string name="friends_empty">No friends yet</string>
+    <string name="friend_requests_empty">No new friend requests</string>
+    <string name="friends_load_failed">Could not load contacts from the server</string>
+    <string name="backend_unavailable">Cannot connect to the server. Start it on port 3000.</string>
+    <string name="chat_no_messages">No messages yet</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_input_hint">Type a message…</string>
+    <string name="chat_typing">Typing…</string>
+    <string name="conversations_empty">No conversations yet</string>
+    <string name="home_messages_subtitle">Keep your conversations going</string>
+    <string name="home_profile_subtitle">A little about you, your way</string>
+    <string name="home_pending_count">%1$d pending</string>
+    <string name="home_greeting">Hello %1$s!</string>
+    <string name="home_presence_invisible">Invisible</string>
+    <string name="home_presence_dnd">Do not disturb</string>
+    <string name="home_presence_idle">Idle</string>
+    <string name="home_presence_online">Online</string>
+    <string name="home_presence_offline">Offline</string>
+    <string name="home_search_hint">Search names or phone numbers…</string>
+    <string name="action_revoke">Cancel</string>
+    <string name="action_unblock">Unblock</string>
+    <string name="action_add_friend">Add friend</string>
+    <string name="voice_message">Voice message</string>
+</resources>

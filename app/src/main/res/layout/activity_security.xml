@@ -15,7 +15,29 @@
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="28dp">
 
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" app:cardBackgroundColor="@color/white" app:cardCornerRadius="24dp" app:cardElevation="0dp" app:strokeColor="@color/zolo_outline" app:strokeWidth="1dp">
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/personalInfoCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/zolo_surface"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/zolo_outline"
+                app:strokeWidth="1dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:padding="18dp">
+                    <ImageView android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/bg_circle_soft" android:padding="11dp" android:src="@drawable/ic_profile" app:tint="@color/zolo_primary" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thông tin cá nhân" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
+                        <TextView android:id="@+id/personalInfoName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Đang tải…" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" app:cardBackgroundColor="@color/zolo_surface" app:cardCornerRadius="24dp" app:cardElevation="0dp" app:strokeColor="@color/zolo_outline" app:strokeWidth="1dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
                     <TextView android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_circle_soft" android:gravity="center" android:text="✓" android:textColor="@color/zolo_success" android:textSize="25sp" android:textStyle="bold" />
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
@@ -31,6 +53,12 @@
                 <TextView android:id="@+id/phoneText" android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="☎  Đang tải…" android:textColor="@color/zolo_text" android:textSize="14sp" />
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
                 <TextView android:id="@+id/emailText" android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="✉  Đang tải…" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
+                <LinearLayout android:id="@+id/myQrRow" android:layout_width="match_parent" android:layout_height="64dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:paddingHorizontal="16dp">
+                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_qr" app:tint="@color/zolo_primary" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Mã QR của tôi" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
+                </LinearLayout>
             </LinearLayout>
 
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Bảo mật nâng cao" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
@@ -61,7 +89,7 @@
                 <ProgressBar android:id="@+id/devicesLoading" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" />
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton android:id="@+id/logoutOtherDevicesButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Đăng xuất các thiết bị khác" android:textColor="@color/zolo_coral" android:textStyle="bold" app:backgroundTint="#FFF0F0" app:cornerRadius="17dp" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/logoutOtherDevicesButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Đăng xuất các thiết bị khác" android:textColor="@color/zolo_coral" android:textStyle="bold" app:backgroundTint="@color/zolo_danger_surface" app:cornerRadius="17dp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

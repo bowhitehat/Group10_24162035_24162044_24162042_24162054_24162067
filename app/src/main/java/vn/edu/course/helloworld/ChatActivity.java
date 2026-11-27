@@ -21,8 +21,10 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -93,6 +95,7 @@ public class ChatActivity extends AppCompatActivity {
     private long sourceMessageId;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
+    private boolean quickReplyPickerOpen;
     private boolean isBlockedByOther = false;
     private boolean isDirectConversation;
 
@@ -123,6 +126,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private TextView typingIndicator;
     private ChatApi chatApi;
+    private ChatCacheRepository chatCache;
     private SharedSocketManager socketManager;
     private ZoloApi zoloApi;
     private long myUserId;
@@ -244,6 +248,7 @@ public class ChatActivity extends AppCompatActivity {
         zoloApi = ZoloApi.get(this);
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
+        chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
 
         myUserId = extractUserIdFromToken(zoloApi.getAccessToken());
 
@@ -282,6 +287,9 @@ public class ChatActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable s) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if ("/".contentEquals(s) && !quickReplyPickerOpen) {
+                    inputField.post(ChatActivity.this::showQuickReplyPicker);
+                }
                 if (socketManager != null) {
                     if (s.length() > 0) {
                         socketManager.sendTyping(conversationId, true);
@@ -295,6 +303,16 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         sendButton.setOnClickListener(v -> sendMessage());
+        inputField.setOnEditorActionListener((view, actionId, event) -> {
+            if (!SettingsPreferences.get(this, SettingsPreferences.SEND_WITH_ENTER, false)) return false;
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN && !event.isShiftPressed();
+            if (actionId == EditorInfo.IME_ACTION_SEND || enter) {
+                sendMessage();
+                return true;
+            }
+            return false;
+        });
 
         if (attachButton != null) {
             attachButton.setOnClickListener(v -> pickAttachment());
@@ -458,6 +476,17 @@ public class ChatActivity extends AppCompatActivity {
         View nicknameAction = view.findViewById(R.id.chatActionNickname);
         View createGroupAction = view.findViewById(R.id.chatActionCreateGroup);
         View bgAction = view.findViewById(R.id.chatActionBackground);
+        View bubbleAction = view.findViewById(R.id.chatActionBubble);
+        bubbleAction.setVisibility(Build.VERSION.SDK_INT >= 29 ? View.VISIBLE : View.GONE);
+        bubbleAction.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (!SettingsPreferences.get(this, SettingsPreferences.BUBBLE_CHAT, true)) {
+                Toast.makeText(this, R.string.chat_bubble_disabled, Toast.LENGTH_LONG).show();
+                return;
+            }
+            ChatBubbleManager.show(this, conversationId, convName, spaceId, targetUserId,
+                    myUserId, isDirectConversation);
+        });
         View blockMsgAction = view.findViewById(R.id.chatActionBlockMessages);
         TextView blockMsgText = view.findViewById(R.id.chatBlockMessagesText);
         ImageView blockMsgIcon = view.findViewById(R.id.chatBlockMessagesIcon);
@@ -1058,9 +1087,38 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (inputField != null) {
+            boolean sendWithEnter = SettingsPreferences.get(this,
+                    SettingsPreferences.SEND_WITH_ENTER, false);
+            inputField.setSingleLine(sendWithEnter);
+            inputField.setMaxLines(sendWithEnter ? 1 : 5);
+            inputField.setImeOptions(sendWithEnter
+                    ? EditorInfo.IME_ACTION_SEND : EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+        }
         // A source-message Chat can temporarily own the shared Chat callbacks.
         // Reclaim them when returning to this Activity without replacing the socket.
         setupSocket();
+    }
+
+    private void showQuickReplyPicker() {
+        if (quickReplyPickerOpen || inputField == null
+                || !"/".contentEquals(inputField.getText())) return;
+        List<SettingsPreferences.QuickReply> replies = SettingsPreferences.quickReplies(this);
+        if (replies.isEmpty()) return;
+        quickReplyPickerOpen = true;
+        String[] titles = new String[replies.size()];
+        for (int i = 0; i < replies.size(); i++) {
+            titles[i] = "/" + replies.get(i).shortcut + "  ·  " + replies.get(i).message;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Tin nhắn nhanh")
+                .setItems(titles, (dialog, which) -> {
+                    inputField.setText(replies.get(which).message);
+                    inputField.setSelection(inputField.length());
+                })
+                .setNegativeButton("Hủy", null)
+                .setOnDismissListener(dialog -> quickReplyPickerOpen = false)
+                .show();
     }
 
     private void setupSocket() {
@@ -1071,6 +1129,8 @@ public class ChatActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed()) return;
             if (msg.conversationId == conversationId) {
                 adapter.addMessage(msg);
+                ZoloApi.IO.execute(() -> chatCache.saveMessages(conversationId,
+                        java.util.Collections.singletonList(msg)));
                 recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
                 socketManager.markRead(conversationId, msg.id);
             }
@@ -1351,15 +1411,26 @@ public class ChatActivity extends AppCompatActivity {
 
     private void loadInitialMessages() {
         ZoloApi.IO.execute(() -> {
+            List<ChatApi.MessageDto> cached = chatCache.recentMessages(conversationId, 30);
+            if (!cached.isEmpty()) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    oldestMessageId = cached.get(0).id;
+                    adapter.setMessages(cached);
+                    recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                });
+            }
             try {
                 List<ChatApi.MessageDto> msgs = sourceMessageId > 0
                         ? chatApi.getMessageContext(conversationId, sourceMessageId)
                         : chatApi.getMessages(conversationId, null, 30);
+                if (sourceMessageId == 0 && msgs.isEmpty()) chatCache.clearMessages(conversationId);
+                else chatCache.saveMessages(conversationId, msgs);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
+                    adapter.setMessages(msgs);
                     if (!msgs.isEmpty()) {
                         oldestMessageId = msgs.get(0).id;
-                        adapter.setMessages(msgs);
                         if (sourceMessageId > 0) {
                             int position = adapter.highlightMessage(sourceMessageId);
                             ((LinearLayoutManager) recyclerView.getLayoutManager()).scrollToPositionWithOffset(position, 80);
@@ -1368,13 +1439,15 @@ public class ChatActivity extends AppCompatActivity {
                         }
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
                         if (socketManager != null) socketManager.markRead(conversationId, last.id);
+                    } else {
+                        oldestMessageId = null;
                     }
                 });
             } catch (IOException | JSONException error) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
-                    if (sourceMessageId > 0) finish();
+                    if (sourceMessageId > 0 && cached.isEmpty()) finish();
                 });
             }
         });
@@ -1386,6 +1459,7 @@ public class ChatActivity extends AppCompatActivity {
         ZoloApi.IO.execute(() -> {
             try {
                 List<ChatApi.MessageDto> msgs = chatApi.getMessages(conversationId, oldestMessageId, 30);
+                chatCache.saveMessages(conversationId, msgs);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     isLoadingMore = false;

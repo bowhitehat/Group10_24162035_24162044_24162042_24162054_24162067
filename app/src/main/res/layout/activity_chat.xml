@@ -59,7 +59,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Trò chuyện"
+                android:text="@string/chat_title"
                 android:textColor="@color/zolo_text"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -68,7 +68,7 @@
                 android:id="@+id/chatSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Đang hoạt động"
+                android:text="@string/chat_active"
                 android:textColor="@color/zolo_success"
                 android:textSize="11sp"
                 android:visibility="gone" />
@@ -79,7 +79,7 @@
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Gọi thoại"
+            android:contentDescription="@string/chat_voice_call"
             android:padding="10dp"
             android:src="@drawable/ic_call"
             app:tint="@color/zolo_primary" />
@@ -89,7 +89,7 @@
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Gọi video"
+            android:contentDescription="@string/chat_video_call"
             android:padding="10dp"
             android:src="@drawable/ic_videocam"
             app:tint="@color/zolo_primary" />
@@ -99,7 +99,7 @@
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Tùy chọn đoạn chat"
+            android:contentDescription="@string/chat_options"
             android:padding="10dp"
             android:src="@drawable/ic_more"
             app:tint="@color/zolo_primary" />
@@ -116,7 +116,7 @@
         android:paddingTop="4dp"
         android:paddingEnd="16dp"
         android:paddingBottom="6dp"
-        android:text="Đối phương đang nhập..."
+        android:text="@string/chat_peer_typing"
         android:textColor="@color/zolo_primary"
         android:textSize="12sp"
         android:textStyle="italic"
@@ -138,7 +138,7 @@
             android:id="@+id/chatWallpaper"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Ảnh nền cuộc trò chuyện"
+            android:contentDescription="@string/chat_wallpaper_desc"
             android:scaleType="centerCrop"
             android:visibility="gone" />
 
@@ -146,7 +146,7 @@
             android:id="@+id/chatWallpaperScrim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#55F6F7FB"
+            android:background="@color/zolo_wallpaper_scrim"
             android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
@@ -182,7 +182,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Bạn không thể gửi tin nhắn cho người dùng này."
+            android:text="@string/chat_blocked_notice"
             android:textColor="#C62828"
             android:textSize="13sp" />
 
@@ -194,7 +194,7 @@
             android:paddingTop="4dp"
             android:paddingEnd="8dp"
             android:paddingBottom="4dp"
-            android:text="Bỏ chặn"
+            android:text="@string/chat_unblock"
             android:textColor="#C62828"
             android:textStyle="bold"
             android:textSize="13sp"
@@ -227,7 +227,7 @@
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="Sticker 3D"
+                android:text="@string/chat_3d_stickers"
                 android:textColor="@color/zolo_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -239,7 +239,7 @@
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="Emoji nhanh"
+                android:text="@string/chat_quick_emoji"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -316,7 +316,7 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Đính kèm"
+            android:contentDescription="@string/chat_attach"
             android:padding="8dp"
             android:src="@drawable/ic_attach_file"
             app:tint="@color/zolo_text_secondary" />
@@ -328,7 +328,7 @@
             android:layout_height="40dp"
             android:layout_marginStart="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Sticker"
+            android:contentDescription="@string/chat_sticker"
             android:padding="8dp"
             android:src="@drawable/ic_sticker"
             app:tint="@color/zolo_text_secondary" />
@@ -342,7 +342,7 @@
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_chat_input"
-            android:hint="Nhập tin nhắn..."
+            android:hint="@string/chat_input"
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="4"
             android:paddingStart="14dp"
@@ -360,7 +360,7 @@
             android:layout_height="40dp"
             android:layout_marginStart="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Hủy ghi âm"
+            android:contentDescription="@string/chat_cancel_record"
             android:padding="8dp"
             android:src="@drawable/ic_delete"
             app:tint="#E53935"
@@ -373,7 +373,7 @@
             android:layout_height="40dp"
             android:layout_marginStart="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Ghi âm"
+            android:contentDescription="@string/chat_record"
             android:padding="8dp"
             android:src="@drawable/ic_mic"
             app:tint="@color/zolo_text_secondary" />
@@ -385,7 +385,7 @@
             android:layout_height="44dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_circle_primary"
-            android:contentDescription="Gửi"
+            android:contentDescription="@string/chat_send_desc"
             android:padding="10dp"
             android:src="@drawable/ic_chevron_right" />
     </LinearLayout>

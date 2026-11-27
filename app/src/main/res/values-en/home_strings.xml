@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_contacts_title">Contacts</string>
+    <string name="home_connections">Your connections</string>
+    <string name="home_welcome">A hello brings us closer.</string>
+    <string name="home_start_chat">Start chatting with friends on Zolo.</string>
+    <string name="home_open_conversations">Open conversations</string>
+    <string name="home_shared_space">Shared space</string>
+    <string name="home_learn_share">Learn together. Share together.</string>
+    <string name="home_unispace_desc">Connect your group through UniSpace channels.</string>
+    <string name="home_explore_unispace">Explore UniSpace</string>
+    <string name="home_zero_friends">0 friends</string>
+    <string name="home_zero_online">0 online</string>
+    <string name="home_scan_qr">Scan QR</string>
+    <string name="home_phone_number">Phone number</string>
+    <string name="home_invite_friend">Invite friends</string>
+    <string name="home_all">All</string>
+    <string name="home_favorites">Favorites</string>
+    <string name="home_family">Family</string>
+    <string name="home_classmates">Classmates</string>
+    <string name="home_work">Work</string>
+    <string name="home_friends">Friends</string>
+    <string name="home_friend_requests">Friend requests</string>
+    <string name="home_zero_requests">0 requests</string>
+    <string name="home_sent_requests">Sent requests</string>
+    <string name="home_zero_pending">0 pending</string>
+    <string name="home_no_pending">No pending requests</string>
+    <string name="home_people_you_know">People you may know</string>
+    <string name="home_suggestions_later">New suggestions will appear here.</string>
+    <string name="home_your_profile">Your profile</string>
+    <string name="home_set_status">Set your status</string>
+    <string name="home_share_activity">Share what you\'re doing</string>
+    <string name="home_edit_profile">Edit profile</string>
+    <string name="home_settings_heading">Your settings</string>
+    <string name="home_personal_status">Personal status</string>
+    <string name="home_account_security">Account &amp; security</string>
+    <string name="home_password_devices">Password and signed-in devices</string>
+    <string name="home_privacy">Privacy</string>
+    <string name="home_privacy_desc">You control who can see you</string>
+    <string name="home_my_qr">My QR code</string>
+    <string name="home_share_profile">Share your profile and connect faster</string>
+    <string name="home_logout">Sign out</string>
+    <string name="home_tagline">zolo · Closer connections</string>
+</resources>

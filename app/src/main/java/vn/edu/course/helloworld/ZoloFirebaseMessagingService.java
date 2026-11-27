@@ -30,12 +30,22 @@ public class ZoloFirebaseMessagingService extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage message) {
+        String type = message.getData().get("type");
+        if ("FRIEND_REQUEST".equals(type)
+                && !SettingsPreferences.get(this, SettingsPreferences.FRIEND_REQUESTS, true)) return;
+        if ("FRIEND_ACCEPTED".equals(type)
+                && !SettingsPreferences.get(this, SettingsPreferences.FRIEND_ACCEPTED, true)) return;
+        if ("LOGIN_ALERT".equals(type)
+                && !SettingsPreferences.get(this, SettingsPreferences.LOGIN_ALERTS, true)) return;
         String title = message.getNotification() == null
                 ? message.getData().get("title") : message.getNotification().getTitle();
         String body = message.getNotification() == null
                 ? message.getData().get("body") : message.getNotification().getBody();
         if (title == null) title = "Zolo";
         if (body == null) body = "Bạn có thông báo mới";
+        if (!SettingsPreferences.get(this, SettingsPreferences.NOTIFICATION_PREVIEW, true)) {
+            body = "Mở Zolo để xem nội dung";
+        }
 
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
