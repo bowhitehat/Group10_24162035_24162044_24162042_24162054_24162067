@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
+    this.data = { categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -190,6 +190,9 @@ export class MemorySpaceRepository {
 
   deleteRole(spaceId, roleId) {
     this.data.roles = this.data.roles.filter((role) => role.spaceId !== spaceId || role.id !== roleId);
+    for (const channel of this.data.channels.filter((ch) => ch.spaceId === spaceId)) {
+      channel.rules = (channel.rules ?? []).filter((r) => r.subjectType !== 'ROLE' || r.subjectId !== roleId);
+    }
   }
 
   async listMembers(spaceId) {
@@ -211,20 +214,71 @@ export class MemorySpaceRepository {
     this.data.members = this.data.members.filter((member) => member.spaceId !== spaceId || member.userId !== userId);
   }
 
+  listCategories(spaceId) {
+    return this.data.categories.filter((item) => item.spaceId === spaceId)
+      .sort((a, b) => a.position - b.position || a.id - b.id)
+      .map(({ spaceId: _spaceId, ...item }) => ({ ...item }));
+  }
+
+  createCategory(spaceId, input) {
+    const item = { id: this.data.nextCategoryId++, ...input };
+    this.data.categories.push({ spaceId, ...item });
+    return item;
+  }
+
+  renameCategory(spaceId, categoryId, name) {
+    this.data.categories.find((item) => item.spaceId === spaceId && item.id === categoryId).name = name;
+  }
+
+  deleteCategory(spaceId, categoryId) {
+    this.data.categories = this.data.categories.filter((item) => item.spaceId !== spaceId || item.id !== categoryId);
+    for (const channel of this.data.channels) {
+      if (channel.spaceId === spaceId && channel.categoryId === categoryId) channel.categoryId = null;
+    }
+  }
+
+  setCategoryPosition(spaceId, categoryId, position) {
+    this.data.categories.find((item) => item.spaceId === spaceId && item.id === categoryId).position = position;
+  }
+
+  setChannelCategory(spaceId, channelId, categoryId, position) {
+    Object.assign(this.data.channels.find((item) => item.spaceId === spaceId && item.id === channelId), { categoryId, position });
+  }
+
+  setChannelPosition(spaceId, channelId, position) {
+    this.data.channels.find((item) => item.spaceId === spaceId && item.id === channelId).position = position;
+  }
+
   listChannels(spaceId, { includeArchived = false } = {}) {
-    return this.data.channels.filter((channel) => channel.spaceId === spaceId && (includeArchived || !channel.archived));
+    return this.data.channels.filter((channel) => channel.spaceId === spaceId && (includeArchived || !channel.archived))
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id);
   }
 
   listArchivedChannels(spaceId) {
     return this.data.channels.filter((channel) => channel.spaceId === spaceId && channel.archived
-      && !channel.isPrivate && ['TEXT', 'ANNOUNCEMENT'].includes(channel.type) && channel.conversationId != null);
+      && ['TEXT', 'ANNOUNCEMENT'].includes(channel.type) && channel.conversationId != null);
   }
 
   createChannel(spaceId, _userId, { name, description }) {
     const id = this.data.channels.length + 1;
-    const channel = { id, spaceId, conversationId: id, name, description, type: 'TEXT' };
+    const channel = { id, spaceId, conversationId: id, name, description, type: 'TEXT', categoryId: null, position: 0, isPrivate: false, defaultAccess: 'WRITE', rules: [] };
     this.data.channels.push(channel);
     return channel;
+  }
+
+  setChannelAccess(channelId, input) {
+    Object.assign(this.data.channels.find((channel) => channel.id === channelId), structuredClone(input));
+  }
+
+  removeConversationMember(conversationId, userId) {
+    this.data.conversationMembers = this.data.conversationMembers.filter(
+      (member) => member.conversationId !== conversationId || member.userId !== userId);
+  }
+
+  clearChannelUserRules(spaceId, userId) {
+    for (const channel of this.data.channels.filter((ch) => ch.spaceId === spaceId)) {
+      channel.rules = (channel.rules ?? []).filter((r) => r.subjectType !== 'USER' || r.subjectId !== userId);
+    }
   }
 
   updateChannel(channel, input) {

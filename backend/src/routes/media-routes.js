@@ -1,3 +1,4 @@
+import { conversationAccess } from '../services/channel-access.js';
 import { mkdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -85,6 +86,7 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir }) {
         throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy file đính kèm');
       }
 
+      await mediaService.authorizeAttachment(attachment, req.auth.userId);
       res.json({ success: true, data: attachment });
     } catch (err) {
       next(err);
@@ -101,6 +103,7 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir }) {
       const limit = req.query.limit ? Number(req.query.limit) : 50;
       const type = req.query.type ? String(req.query.type).toUpperCase() : null;
 
+      if (mediaService.pool) await conversationAccess(mediaService.pool, convId, req.auth.userId);
       const attachments = await mediaService.listConversationAttachments(convId, { limit, type });
       res.json({ success: true, data: attachments });
     } catch (err) {

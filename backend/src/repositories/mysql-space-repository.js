@@ -4,7 +4,7 @@ const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WH
 
 const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility, s.icon_url AS iconUrl';
 const roleFields = 'id, name, color_hex AS colorHex, position, permissions, is_default AS isDefault';
-const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type';
+const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type, ch.is_private AS isPrivate, ch.position, ca.category_id AS categoryId';
 
 function mapRole(row) {
   if (row.id == null) return null;
@@ -277,19 +277,85 @@ export class MySqlSpaceRepository {
       [spaceId, userId]);
   }
 
-  listChannels(spaceId, { includeArchived = false } = {}) {
-    return this.rows(`SELECT ${channelFields} FROM channels ch
-      LEFT JOIN conversations c ON c.id = ch.conversation_id
-      WHERE ch.space_id = ? AND (ch.is_private = FALSE AND c.deleted_at IS NULL OR ?)
-      ORDER BY ch.position, ch.id`, [spaceId, includeArchived]);
+  listCategories(spaceId) {
+    return this.rows('SELECT id, name, position FROM channel_categories WHERE space_id = ? ORDER BY position, id', [spaceId]);
   }
 
-  listArchivedChannels(spaceId) {
-    return this.rows(`SELECT ${channelFields} FROM channels ch
+  async createCategory(spaceId, { name, position }) {
+    const result = await this.rows('INSERT INTO channel_categories (space_id, name, position) VALUES (?, ?, ?)',
+      [spaceId, name, position]);
+    return { id: result.insertId, name, position };
+  }
+
+  renameCategory(spaceId, categoryId, name) {
+    return this.rows('UPDATE channel_categories SET name = ? WHERE space_id = ? AND id = ?', [name, spaceId, categoryId]);
+  }
+
+  deleteCategory(spaceId, categoryId) {
+    return this.rows('DELETE FROM channel_categories WHERE space_id = ? AND id = ?', [spaceId, categoryId]);
+  }
+
+  setCategoryPosition(spaceId, categoryId, position) {
+    return this.rows('UPDATE channel_categories SET position = ? WHERE space_id = ? AND id = ?', [position, spaceId, categoryId]);
+  }
+
+  async setChannelCategory(spaceId, channelId, categoryId, position) {
+    if (categoryId == null) await this.rows('DELETE FROM channel_category_assignments WHERE channel_id = ?', [channelId]);
+    else await this.rows(`INSERT INTO channel_category_assignments (channel_id, category_id) VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE category_id = ?`, [channelId, categoryId, categoryId]);
+    await this.setChannelPosition(spaceId, channelId, position);
+  }
+
+  setChannelPosition(spaceId, channelId, position) {
+    return this.rows('UPDATE channels SET position = ? WHERE space_id = ? AND id = ?', [position, spaceId, channelId]);
+  }
+
+  async listChannels(spaceId, { includeArchived = false } = {}) {
+    const channels = await this.rows(`SELECT ${channelFields} FROM channels ch
+      LEFT JOIN channel_category_assignments ca ON ca.channel_id = ch.id
       JOIN conversations c ON c.id = ch.conversation_id
-      WHERE ch.space_id = ? AND ch.is_private = FALSE AND c.deleted_at IS NOT NULL
+      WHERE ch.space_id = ? AND (c.deleted_at IS NULL OR ?)
+        AND c.type = 'GROUP' AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
+      ORDER BY ch.position, ch.id`, [spaceId, includeArchived]);
+    return Promise.all(channels.map((channel) => this.withChannelAccess(channel)));
+  }
+
+  async listArchivedChannels(spaceId) {
+    const channels = await this.rows(`SELECT ${channelFields} FROM channels ch
+      LEFT JOIN channel_category_assignments ca ON ca.channel_id = ch.id
+      JOIN conversations c ON c.id = ch.conversation_id
+      WHERE ch.space_id = ? AND c.deleted_at IS NOT NULL
         AND c.type = 'GROUP' AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
       ORDER BY ch.position, ch.id`, [spaceId]);
+    return Promise.all(channels.map((channel) => this.withChannelAccess(channel)));
+  }
+
+  async withChannelAccess(channel) {
+    const [policy] = await this.rows('SELECT default_access AS defaultAccess FROM channel_access_policies WHERE channel_id = ?', [channel.id]);
+    const rules = await this.rows(`SELECT IF(user_id IS NULL, 'ROLE', 'USER') AS subjectType,
+      COALESCE(user_id, role_id) AS subjectId, access FROM channel_access_rules WHERE channel_id = ? ORDER BY id`, [channel.id]);
+    return { ...channel, isPrivate: Boolean(channel.isPrivate), defaultAccess: policy?.defaultAccess ?? 'WRITE', rules };
+  }
+
+  async setChannelAccess(channelId, input) {
+    await this.rows('UPDATE channels SET is_private = ? WHERE id = ?', [input.isPrivate, channelId]);
+    await this.rows(`INSERT INTO channel_access_policies (channel_id, default_access) VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE default_access = ?`, [channelId, input.defaultAccess, input.defaultAccess]);
+    await this.rows('DELETE FROM channel_access_rules WHERE channel_id = ?', [channelId]);
+    for (const rule of input.rules) await this.rows(
+      'INSERT INTO channel_access_rules (channel_id, role_id, user_id, access) VALUES (?, ?, ?, ?)',
+      [channelId, rule.subjectType === 'ROLE' ? rule.subjectId : null,
+        rule.subjectType === 'USER' ? rule.subjectId : null, rule.access]);
+  }
+
+  removeConversationMember(conversationId, userId) {
+    return this.rows('UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+      [conversationId, userId]);
+  }
+
+  clearChannelUserRules(spaceId, userId) {
+    return this.rows(`DELETE r FROM channel_access_rules r JOIN channels ch ON ch.id = r.channel_id
+      WHERE ch.space_id = ? AND r.user_id = ?`, [spaceId, userId]);
   }
 
   async createChannel(spaceId, userId, { name, description }) {

@@ -56,6 +56,12 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.get('/:spaceId/member-invitations', respond((request) => spaceService.listSentMemberInvitations(
     spaceId(request), actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
   )));
+  router.post('/:spaceId/member-invitations/batch', validateBody(z.object({
+    recipientIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).min(1).max(50)
+      .refine((ids) => new Set(ids).size === ids.length, 'Danh sách người nhận không được trùng'),
+  }).strict()), respond((request) => spaceService.sendMemberInvitations(
+    spaceId(request), actor(request), request.body.recipientIds,
+  )));
   router.post('/:spaceId/member-invitations', validateBody(z.object({
     recipientId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   }).strict()), respond((request) => spaceService.sendMemberInvitation(
@@ -109,7 +115,44 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   }).strict()), respond((request) => spaceService.transferOwner(
     spaceId(request), actor(request), request.body.newOwnerId,
   )));
-  router.post('/:spaceId/channels', validateBody(channelInput),
+  const categoryId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable();
+  const categoryInput = z.object({ name: z.string().trim().min(1).max(100).transform((value) => value.normalize('NFC')) }).strict();
+  router.get('/:spaceId/categories', respond((request) => spaceService.categories.list(spaceId(request), actor(request))));
+  router.post('/:spaceId/categories', validateBody(categoryInput),
+    respond((request) => spaceService.categories.create(spaceId(request), actor(request), request.body), 201));
+  router.patch('/:spaceId/categories/order', validateBody(z.object({
+    categoryIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).max(100),
+  }).strict()), respond((request) => spaceService.categories.reorder(spaceId(request), actor(request), request.body.categoryIds)));
+  router.patch('/:spaceId/categories/:categoryId', validateBody(categoryInput),
+    respond((request) => spaceService.categories.rename(spaceId(request), actor(request), id.parse(request.params.categoryId), request.body)));
+  router.delete('/:spaceId/categories/:categoryId',
+    respond((request) => spaceService.categories.remove(spaceId(request), actor(request), id.parse(request.params.categoryId))));
+  router.patch('/:spaceId/channels/order', validateBody(z.object({
+    categoryId, channelIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).max(5000),
+  }).strict()), respond((request) => spaceService.categories.reorderChannels(spaceId(request), actor(request), request.body)));
+  router.patch('/:spaceId/channels/:channelId/category', validateBody(z.object({ categoryId }).strict()),
+    respond((request) => spaceService.categories.moveChannel(spaceId(request), actor(request), id.parse(request.params.channelId), request.body.categoryId)));
+
+  const channelAccessInput = z.object({
+    isPrivate: z.boolean(),
+    defaultAccess: z.enum(['READ', 'WRITE']),
+    rules: z.array(z.object({
+      subjectType: z.enum(['ROLE', 'USER']),
+      subjectId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      access: z.enum(['NONE', 'READ', 'WRITE']),
+    }).strict()).max(500),
+  }).strict();
+  router.get('/:spaceId/channels/:channelId/access', respond((request) => spaceService.channelPermissions(
+    spaceId(request), actor(request), id.parse(request.params.channelId),
+  )));
+  router.patch('/:spaceId/channels/:channelId/access', validateBody(channelAccessInput),
+    respond((request) => spaceService.channelPermissions(
+      spaceId(request), actor(request), id.parse(request.params.channelId), request.body,
+    )));
+  router.post('/:spaceId/channels', validateBody(channelInput.extend({
+    isPrivate: z.boolean().optional(), defaultAccess: z.enum(['READ', 'WRITE']).optional(),
+    rules: channelAccessInput.shape.rules.optional(), categoryId: categoryId.optional(),
+  }).strict()),
     respond((request) => spaceService.createChannel(spaceId(request), actor(request), request.body), 201));
   router.patch('/:spaceId/channels/:channelId', validateBody(channelInput),
     respond((request) => spaceService.updateChannel(

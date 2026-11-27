@@ -384,6 +384,8 @@ public class ConversationListActivity extends AppCompatActivity {
             h.name.setText(name);
 
             // Avatar initial text — group shows icon 👥
+            h.groupIcon.setVisibility("GROUP".equals(conv.type) ? View.VISIBLE : View.GONE);
+            h.avatarText.setVisibility("GROUP".equals(conv.type) ? View.INVISIBLE : View.VISIBLE);
             if ("GROUP".equals(conv.type)) {
                 h.avatarText.setText("👥");
             } else if (name != null && !name.isEmpty()) {
@@ -410,7 +412,7 @@ public class ConversationListActivity extends AppCompatActivity {
             } else {
                 preview = "Chưa có tin nhắn nào";
             }
-            h.preview.setText(preview);
+            h.preview.setText(ZaloEmojiRenderer.render(h.preview, preview));
 
             // Time preview
             if (conv.lastMessageAt != null && conv.lastMessageAt.length() >= 16) {
@@ -439,9 +441,11 @@ public class ConversationListActivity extends AppCompatActivity {
 
         static class VH extends RecyclerView.ViewHolder {
             TextView avatarText, name, preview, time, badge;
+            View groupIcon;
             VH(@NonNull View v) {
                 super(v);
                 avatarText = v.findViewById(R.id.convAvatarText);
+                groupIcon = v.findViewById(R.id.previewConversationGroupIcon);
                 name = v.findViewById(R.id.convName);
                 preview = v.findViewById(R.id.convPreview);
                 time = v.findViewById(R.id.convTime);
