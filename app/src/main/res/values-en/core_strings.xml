@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_tagline">Connect every day</string>
+    <string name="login_hero">Closer together,\nevery day.</string>
+    <string name="login_hero_subtitle">One hello. One more connection.</string>
+    <string name="login_welcome">Welcome back</string>
+    <string name="login_continue">Sign in to continue your conversations.</string>
+    <string name="login_account_hint">Phone number or email</string>
+    <string name="login_password_hint">Password</string>
+    <string name="login_forgot">Forgot password?</string>
+    <string name="login_sign_in">Sign in</string>
+    <string name="login_new_user">New to Zolo? </string>
+    <string name="login_create_account">Create account</string>
+    <string name="login_privacy_note">OTP verification · You control your privacy</string>
+    <string name="conversation_title">Messages</string>
+    <string name="conversation_new_group">Create group</string>
+    <string name="conversation_search">Search</string>
+    <string name="conversation_search_hint">Search people or conversations...</string>
+    <string name="conversation_clear_search">Clear search</string>
+    <string name="conversation_empty">No conversations yet</string>
+    <string name="chat_title">Chat</string>
+    <string name="chat_active">Online</string>
+    <string name="chat_voice_call">Voice call</string>
+    <string name="chat_video_call">Video call</string>
+    <string name="chat_options">Chat options</string>
+    <string name="chat_open_bubble">Open chat bubble</string>
+    <string name="chat_bubble_disabled">Turn on chat bubbles in Settings &gt; Messages</string>
+    <string name="chat_bubble_open_conversation">Open conversation</string>
+    <string name="chat_peer_typing">Typing...</string>
+    <string name="chat_wallpaper_desc">Conversation wallpaper</string>
+    <string name="chat_blocked_notice">You cannot message this person.</string>
+    <string name="chat_unblock">Unblock</string>
+    <string name="chat_3d_stickers">3D stickers</string>
+    <string name="chat_quick_emoji">Quick emoji</string>
+    <string name="chat_attach">Attach</string>
+    <string name="chat_sticker">Sticker</string>
+    <string name="chat_input">Type a message...</string>
+    <string name="chat_cancel_record">Cancel recording</string>
+    <string name="chat_record">Record voice message</string>
+    <string name="chat_send_desc">Send</string>
+    <string name="login_saved_accounts">Switch to a saved account</string>
+</resources>

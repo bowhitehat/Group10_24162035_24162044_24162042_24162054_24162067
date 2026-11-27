@@ -47,7 +47,7 @@
                 android:background="@drawable/bg_pill_soft"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="7dp"
-                android:text="Kết nối mỗi ngày"
+                android:text="@string/login_tagline"
                 android:textSize="11sp"
                 android:textColor="@color/zolo_primary_dark"
                 android:fontFamily="sans-serif-medium" />
@@ -56,7 +56,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="34dp"
-            android:text="Gần nhau hơn,\nmỗi ngày."
+            android:text="@string/login_hero"
             android:textColor="@color/zolo_text"
             android:textSize="34sp"
             android:textStyle="bold"
@@ -66,7 +66,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Một lời chào. Thêm một kết nối."
+            android:text="@string/login_hero_subtitle"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="15sp" />
         <com.google.android.material.card.MaterialCardView
@@ -81,7 +81,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Chào mừng trở lại"
+                    android:text="@string/login_welcome"
                     android:textColor="@color/zolo_text"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -89,7 +89,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Đăng nhập để tiếp tục câu chuyện của bạn."
+                    android:text="@string/login_continue"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="13sp" />
                 <com.google.android.material.textfield.TextInputLayout
@@ -98,7 +98,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
-                    android:hint="Số điện thoại hoặc email">
+                    android:hint="@string/login_account_hint">
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/accountInput"
                         android:layout_width="match_parent"
@@ -115,7 +115,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:hint="Mật khẩu"
+                    android:hint="@string/login_password_hint"
                     app:endIconMode="password_toggle">
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/passwordInput"
@@ -134,7 +134,7 @@
                     android:layout_gravity="end"
                     android:gravity="center"
                     android:paddingHorizontal="4dp"
-                    android:text="Quên mật khẩu?"
+                    android:text="@string/login_forgot"
                     android:textColor="@color/zolo_primary"
                     android:textSize="13sp"
                     android:fontFamily="sans-serif-medium" />
@@ -144,7 +144,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="54dp"
                     android:layout_marginTop="4dp"
-                    android:text="Đăng nhập"
+                    android:text="@string/login_sign_in"
                     app:icon="@drawable/ic_chevron_right"
                     app:iconTint="@color/white"
                     app:iconGravity="textEnd" />
@@ -157,7 +157,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Mới dùng Zolo? "
+                        android:text="@string/login_new_user"
                         android:textColor="@color/zolo_text_secondary"
                         android:textSize="13sp" />
                     <TextView
@@ -166,13 +166,21 @@
                         android:layout_height="48dp"
                         android:paddingHorizontal="4dp"
                         android:gravity="center"
-                        android:text="Tạo tài khoản"
+                        android:text="@string/login_create_account"
                         android:textColor="@color/zolo_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/savedAccountsButton"
+            style="@style/Widget.Zolo.Button.Tonal"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="16dp"
+            android:text="@string/login_saved_accounts"
+            android:visibility="gone" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -188,7 +196,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="7dp"
-                android:text="Xác thực OTP · Bạn kiểm soát quyền riêng tư"
+                android:text="@string/login_privacy_note"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>

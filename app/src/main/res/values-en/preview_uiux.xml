@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="preview_chat_empty_title">One hello,\ncloser together.</string>
+    <string name="preview_chat_empty_body">No messages yet</string>
+    <string name="preview_inbox_subtitle">Keep your conversations going</string>
+    <string name="preview_inbox_section">Conversations</string>
+</resources>

@@ -12,7 +12,7 @@
     <color name="us_accent_text">#454FC4</color>
     <color name="us_danger">#B52F43</color>
     <color name="us_danger_surface">#FDECEF</color>
-    <style name="Theme.Zolo.UniSpace" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Zolo.UniSpace" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/us_accent_text</item>
         <item name="colorOnPrimary">@color/us_on_accent</item>
         <item name="colorSecondary">@color/us_accent_text</item>
@@ -31,8 +31,6 @@
         <item name="android:textColorSecondary">@color/us_muted</item>
         <item name="android:textColorHint">@color/us_muted</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:statusBarColor">@color/us_panel</item>
         <item name="android:navigationBarColor">@color/us_panel</item>
         <item name="android:colorAccent">@color/us_accent_text</item>

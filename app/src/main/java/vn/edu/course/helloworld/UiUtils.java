@@ -2,6 +2,7 @@ package vn.edu.course.helloworld;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.net.InetAddresses;
 import android.net.Uri;
@@ -25,11 +26,12 @@ final class UiUtils {
 
     static void applyEdgeToEdge(ComponentActivity activity, View root) {
         EdgeToEdge.enable(activity);
-        // Zolo currently uses the same light palette in both system appearance modes.
+        boolean lightBars = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
         WindowCompat.getInsetsController(activity.getWindow(), root)
-                .setAppearanceLightStatusBars(true);
+                .setAppearanceLightStatusBars(lightBars);
         WindowCompat.getInsetsController(activity.getWindow(), root)
-                .setAppearanceLightNavigationBars(true);
+                .setAppearanceLightNavigationBars(lightBars);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);

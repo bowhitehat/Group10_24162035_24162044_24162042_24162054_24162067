@@ -83,6 +83,8 @@ public class HomeActivity extends AppCompatActivity {
         binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
         binding.quickInviteButton.setOnClickListener(view -> shareInvite());
         binding.notificationButton.setOnClickListener(view -> showNotifications());
+        binding.headerSettingsButton.setOnClickListener(view ->
+                startActivity(new Intent(this, SettingsActivity.class)));
         binding.editProfileButton.setOnClickListener(view ->
                 startActivity(new Intent(this, EditProfileActivity.class)));
         binding.customStatusRow.setOnClickListener(view ->
@@ -148,6 +150,7 @@ public class HomeActivity extends AppCompatActivity {
         });
         int selected = savedInstanceState == null ? R.id.nav_contacts
                 : savedInstanceState.getInt(STATE_SECTION, R.id.nav_contacts);
+        if (getIntent().getBooleanExtra("open_contacts", false)) selected = R.id.nav_contacts;
         binding.bottomNavigation.setSelectedItemId(selected);
         showSection(selected);
     }
@@ -416,7 +419,8 @@ public class HomeActivity extends AppCompatActivity {
         binding.friendCountText.setText(getString(R.string.friend_count, friends.size()));
         binding.onlineFriendCountText.setText(getString(R.string.online_friend_count, onlineCount));
         binding.friendRequestCountText.setText(getString(R.string.friend_request_count, requests.size()));
-        binding.outgoingRequestCountText.setText(outgoingRequests.size() + " đang chờ");
+        binding.outgoingRequestCountText.setText(getString(R.string.home_pending_count,
+                outgoingRequests.size()));
         binding.messageFriendSummaryText.setText(getString(R.string.friend_summary, friends.size()));
         binding.profileFriendCountText.setText(String.valueOf(friends.size()));
         binding.friendRequestList.setVisibility(requests.isEmpty() ? View.GONE : View.VISIBLE);
@@ -441,10 +445,10 @@ public class HomeActivity extends AppCompatActivity {
         binding.profileBioText.setText(myProfile.bio == null ? "" : myProfile.bio);
         binding.profileBioText.setVisibility(myProfile.bio == null || myProfile.bio.trim().isEmpty()
                 ? View.GONE : View.VISIBLE);
-        binding.messageGreetingText.setText("Chào " + myProfile.displayName + "!");
+        binding.messageGreetingText.setText(getString(R.string.home_greeting, myProfile.displayName));
         String status = myProfile.customStatusText;
         binding.profileStatusText.setText(status == null || status.isEmpty()
-                ? "Đặt trạng thái của bạn"
+                ? getString(R.string.home_set_status)
                 : (myProfile.customStatusEmoji == null ? "" : myProfile.customStatusEmoji + " ")
                 + status);
     }
@@ -479,15 +483,16 @@ public class HomeActivity extends AppCompatActivity {
         binding.messagesContent.setVisibility(itemId == R.id.nav_messages ? View.VISIBLE : View.GONE);
         binding.contactsContent.setVisibility(itemId == R.id.nav_contacts ? View.VISIBLE : View.GONE);
         binding.profileContent.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);
+        binding.headerSettingsButton.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);
         if (itemId == R.id.nav_messages) {
-            binding.homeTitle.setText("Tin nhắn");
-            binding.homeSubtitle.setText("Giữ những câu chuyện luôn tiếp nối");
+            binding.homeTitle.setText(R.string.nav_messages);
+            binding.homeSubtitle.setText(R.string.home_messages_subtitle);
         } else if (itemId == R.id.nav_profile) {
-            binding.homeTitle.setText("Cá nhân");
-            binding.homeSubtitle.setText("Một chút về bạn, theo cách của bạn");
+            binding.homeTitle.setText(R.string.nav_profile);
+            binding.homeSubtitle.setText(R.string.home_profile_subtitle);
         } else {
-            binding.homeTitle.setText("Danh bạ");
-            binding.homeSubtitle.setText("Những kết nối của bạn");
+            binding.homeTitle.setText(R.string.nav_contacts);
+            binding.homeSubtitle.setText(R.string.home_connections);
         }
     }
 
@@ -530,10 +535,11 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private String presenceLabel(ZoloApi.UserDto user) {
-        if ("INVISIBLE".equals(user.presenceStatus)) return "Ẩn trạng thái";
-        if ("DO_NOT_DISTURB".equals(user.presenceStatus)) return "Không làm phiền";
-        if ("IDLE".equals(user.presenceStatus)) return "Đang rảnh";
-        return ZoloApi.isOnline(user) ? "Đang hoạt động" : "Ngoại tuyến";
+        if ("INVISIBLE".equals(user.presenceStatus)) return getString(R.string.home_presence_invisible);
+        if ("DO_NOT_DISTURB".equals(user.presenceStatus)) return getString(R.string.home_presence_dnd);
+        if ("IDLE".equals(user.presenceStatus)) return getString(R.string.home_presence_idle);
+        return getString(ZoloApi.isOnline(user) ? R.string.home_presence_online
+                : R.string.home_presence_offline);
     }
 
     private String nullable(String value) {

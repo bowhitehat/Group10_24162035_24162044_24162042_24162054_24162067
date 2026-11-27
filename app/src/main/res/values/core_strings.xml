@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_tagline">Kết nối mỗi ngày</string>
+    <string name="login_hero">Gần nhau hơn,\nmỗi ngày.</string>
+    <string name="login_hero_subtitle">Một lời chào. Thêm một kết nối.</string>
+    <string name="login_welcome">Chào mừng trở lại</string>
+    <string name="login_continue">Đăng nhập để tiếp tục câu chuyện của bạn.</string>
+    <string name="login_account_hint">Số điện thoại hoặc email</string>
+    <string name="login_password_hint">Mật khẩu</string>
+    <string name="login_forgot">Quên mật khẩu?</string>
+    <string name="login_sign_in">Đăng nhập</string>
+    <string name="login_new_user">Mới dùng Zolo? </string>
+    <string name="login_create_account">Tạo tài khoản</string>
+    <string name="login_privacy_note">Xác thực OTP · Bạn kiểm soát quyền riêng tư</string>
+    <string name="conversation_title">Tin nhắn</string>
+    <string name="conversation_new_group">Tạo nhóm</string>
+    <string name="conversation_search">Tìm kiếm</string>
+    <string name="conversation_search_hint">Tìm kiếm người hoặc hội thoại...</string>
+    <string name="conversation_clear_search">Xóa tìm kiếm</string>
+    <string name="conversation_empty">Chưa có cuộc trò chuyện nào</string>
+    <string name="chat_title">Trò chuyện</string>
+    <string name="chat_active">Đang hoạt động</string>
+    <string name="chat_voice_call">Gọi thoại</string>
+    <string name="chat_video_call">Gọi video</string>
+    <string name="chat_options">Tùy chọn đoạn chat</string>
+    <string name="chat_open_bubble">Mở bong bóng chat</string>
+    <string name="chat_bubble_disabled">Bật Dùng bong bóng chat trong Cài đặt &gt; Tin nhắn</string>
+    <string name="chat_bubble_open_conversation">Mở cuộc trò chuyện</string>
+    <string name="chat_peer_typing">Đối phương đang nhập...</string>
+    <string name="chat_wallpaper_desc">Ảnh nền cuộc trò chuyện</string>
+    <string name="chat_blocked_notice">Bạn không thể gửi tin nhắn cho người dùng này.</string>
+    <string name="chat_unblock">Bỏ chặn</string>
+    <string name="chat_3d_stickers">Sticker 3D</string>
+    <string name="chat_quick_emoji">Emoji nhanh</string>
+    <string name="chat_attach">Đính kèm</string>
+    <string name="chat_sticker">Sticker</string>
+    <string name="chat_input">Nhập tin nhắn...</string>
+    <string name="chat_cancel_record">Hủy ghi âm</string>
+    <string name="chat_record">Ghi âm</string>
+    <string name="chat_send_desc">Gửi</string>
+    <string name="login_saved_accounts">Chuyển sang tài khoản đã lưu</string>
+</resources>

@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.SayHello" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Base.Theme.SayHello" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/zolo_primary</item>
-        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorOnPrimary">@color/zolo_on_primary</item>
         <item name="colorSecondary">@color/zolo_blue</item>
         <item name="colorSurface">@color/zolo_surface</item>
         <item name="colorOnSurface">@color/zolo_text</item>
@@ -26,9 +26,8 @@
         <item name="editTextStyle">@style/Widget.Zolo.EditText</item>
         <item name="android:colorAccent">@color/zolo_primary</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">@color/zolo_background</item>
-        <item name="android:navigationBarColor">@color/white</item>
+        <item name="android:navigationBarColor">@color/zolo_background</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 

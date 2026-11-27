@@ -1,6 +1,7 @@
 package vn.edu.course.helloworld;
 
 import android.graphics.Typeface;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -37,6 +38,10 @@ public class SecurityActivity extends AppCompatActivity {
         api = ZoloApi.get(this);
 
         binding.backButton.setOnClickListener(view -> finish());
+        binding.personalInfoCard.setOnClickListener(view ->
+                startActivity(new Intent(this, EditProfileActivity.class)));
+        binding.myQrRow.setOnClickListener(view ->
+                startActivity(new Intent(this, AddFriendActivity.class)));
         binding.changePasswordRow.setOnClickListener(view -> showChangePasswordDialog());
         binding.changePhoneRow.setOnClickListener(view -> showChangePhoneDialog());
         binding.logoutOtherDevicesButton.setOnClickListener(view -> confirmRevokeOthers());
@@ -44,7 +49,12 @@ public class SecurityActivity extends AppCompatActivity {
         binding.twoFactorSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (!bindingValues) updateTwoFactor(checked);
         });
-        loadSecurity();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (binding != null) loadSecurity();
     }
 
     private void loadSecurity() {
@@ -60,6 +70,7 @@ public class SecurityActivity extends AppCompatActivity {
                             : "☎  " + me.phone + "     ✓");
                     binding.emailText.setText(me.email == null
                             ? "✉  Chưa liên kết email" : "✉  " + me.email + "     ✓");
+                    binding.personalInfoName.setText(me.displayName);
                     bindingValues = true;
                     binding.twoFactorSwitch.setChecked(privacy.twoFactorEnabled);
                     bindingValues = false;
