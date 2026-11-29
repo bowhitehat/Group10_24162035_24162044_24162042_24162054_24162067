@@ -1,7 +1,9 @@
+import { hydrateJoinRequest } from '../services/space-join-state.js';
+
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { templates: [], nextTemplateId: 1, categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
+    this.data = { joinPolicies: [], joinRequests: [], nextJoinRequestId: 1, templates: [], nextTemplateId: 1, categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -15,6 +17,72 @@ export class MemorySpaceRepository {
     });
     this.pending = pending.catch(() => {});
     return pending;
+  }
+
+  getJoinPolicy(spaceId) {
+    const row = this.data.joinPolicies.find((item) => item.spaceId === spaceId);
+    if (!row) return { enabled: false, version: 0, questions: [] };
+    const { spaceId: _id, ...policy } = row;
+    return structuredClone(policy);
+  }
+
+  setJoinPolicy(spaceId, input) {
+    this.data.joinPolicies = this.data.joinPolicies.filter((item) => item.spaceId !== spaceId);
+    this.data.joinPolicies.push({ spaceId, ...structuredClone(input) });
+  }
+
+  async joinRequestRow(row) {
+    if (!row) return null;
+    const space = this.data.spaces.find((item) => item.id === row.spaceId);
+    const user = await this.users.findUserById(row.applicantId);
+    const reviewer = row.reviewerId ? await this.users.findUserById(row.reviewerId) : null;
+    const invite = this.data.invites.find((item) => item.id === row.inviteId);
+    return hydrateJoinRequest({ ...structuredClone(row), spaceName: space.name, archived: Boolean(space.archived),
+      displayName: user.displayName, username: user.username, reviewerName: reviewer?.displayName ?? null,
+      inviteExists: Boolean(invite), revokedAt: invite?.revokedAt, inviteExpiresAt: invite?.expiresAt,
+      inviteUses: invite?.uses, inviteMaxUses: invite?.maxUses,
+      joined: !space.archived && this.data.members.some((item) => item.spaceId === row.spaceId && item.userId === row.applicantId) });
+  }
+
+  findJoinRequest(id, _forUpdate = false, spaceId = null) {
+    return this.joinRequestRow(this.data.joinRequests.find((row) => row.id === id && (spaceId == null || row.spaceId === spaceId)));
+  }
+
+  findLatestJoinRequest(spaceId, applicantId, pendingOnly = false) {
+    return this.joinRequestRow(this.data.joinRequests.filter((row) => row.spaceId === spaceId
+      && row.applicantId === applicantId && (!pendingOnly || row.status === 'PENDING')).at(-1));
+  }
+
+  async createJoinRequest(spaceId, applicantId, input) {
+    const row = { id: this.data.nextJoinRequestId++, spaceId, applicantId, ...structuredClone(input),
+      status: 'PENDING', reviewerId: null, reviewNote: '', createdAt: new Date().toISOString(), resolvedAt: null };
+    this.data.joinRequests.push(row);
+    return this.joinRequestRow(row);
+  }
+
+  resolveJoinRequest(id, status, reviewerId = null, reviewNote = '') {
+    const row = this.data.joinRequests.find((item) => item.id === id && item.status === 'PENDING');
+    if (row) Object.assign(row, { status, reviewerId, reviewNote, resolvedAt: new Date().toISOString() });
+  }
+
+  completePendingJoinRequests(spaceId, applicantId) {
+    for (const row of this.data.joinRequests.filter((item) => item.spaceId === spaceId
+      && item.applicantId === applicantId && item.status === 'PENDING')) this.resolveJoinRequest(row.id, 'SUPERSEDED');
+  }
+
+  async listJoinRequests({ spaceId = null, applicantId = null, status = 'ALL', before = null } = {}) {
+    const rows = await Promise.all(this.data.joinRequests.filter((row) =>
+      (spaceId == null || row.spaceId === spaceId) && (applicantId == null || row.applicantId === applicantId)
+      && (before == null || row.id < before)).slice().reverse().map((row) => this.joinRequestRow(row)));
+    const matches = rows.filter((row) => status === 'ALL' || row.status === status);
+    return { items: matches.slice(0, 50), nextBefore: matches.length > 50 ? matches[49].id : null };
+  }
+
+  async pendingJoinRequestCount(spaceId) {
+    let count = 0;
+    for (const row of this.data.joinRequests.filter((item) => item.spaceId === spaceId && item.status === 'PENDING'))
+      if ((await this.joinRequestRow(row)).status === 'PENDING') count++;
+    return count;
   }
 
   lockTemplateOwner(_userId) { /* Transactions are serialized in memory. */ }

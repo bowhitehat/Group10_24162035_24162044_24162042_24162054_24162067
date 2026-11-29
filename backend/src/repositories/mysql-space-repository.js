@@ -1,3 +1,4 @@
+import { hydrateJoinRequest } from '../services/space-join-state.js';
 import { ApiError } from '../utils/api-error.js';
 
 const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WHERE g.space_id = s.id))';
@@ -5,6 +6,22 @@ const uniSpaceScope = '(? OR NOT EXISTS (SELECT 1 FROM collaboration_groups g WH
 const spaceFields = 's.id, s.owner_id AS ownerId, s.name, s.description, s.visibility, s.icon_url AS iconUrl';
 const roleFields = 'id, name, color_hex AS colorHex, position, permissions, is_default AS isDefault';
 const channelFields = 'ch.id, ch.space_id AS spaceId, ch.conversation_id AS conversationId, ch.name, ch.description, ch.type, ch.is_private AS isPrivate, ch.position, ca.category_id AS categoryId';
+
+const effectiveJoinStatus = `CASE WHEN r.status = 'PENDING' AND
+  (s.deleted_at IS NOT NULL OR i.id IS NULL OR i.revoked_at IS NOT NULL
+   OR r.expires_at <= UTC_TIMESTAMP(3) OR i.expires_at <= UTC_TIMESTAMP(3) OR i.uses >= i.max_uses)
+  THEN 'EXPIRED' ELSE r.status END`;
+const joinRequestSelect = `SELECT r.id, r.space_id AS spaceId, s.name AS spaceName,
+  s.deleted_at IS NOT NULL AS archived, r.applicant_id AS applicantId, u.display_name AS displayName, u.username,
+  r.invite_id AS inviteId, i.id IS NOT NULL AS inviteExists, i.revoked_at AS revokedAt,
+  i.expires_at AS inviteExpiresAt, i.uses AS inviteUses, i.max_uses AS inviteMaxUses,
+  r.policy_version AS policyVersion, r.answers, r.status, r.reviewer_id AS reviewerId,
+  reviewer.display_name AS reviewerName, r.review_note AS reviewNote,
+  r.created_at AS createdAt, r.expires_at AS expiresAt, r.resolved_at AS resolvedAt,
+  EXISTS(SELECT 1 FROM space_members sm WHERE sm.space_id = s.id AND sm.user_id = u.id AND sm.left_at IS NULL
+    AND s.deleted_at IS NULL) AS joined
+  FROM space_join_requests r JOIN spaces s ON s.id = r.space_id JOIN users u ON u.id = r.applicant_id
+  LEFT JOIN space_invites i ON i.id = r.invite_id LEFT JOIN users reviewer ON reviewer.id = r.reviewer_id `;
 
 function mapRole(row) {
   if (row.id == null) return null;
@@ -42,6 +59,64 @@ export class MySqlSpaceRepository {
   async rows(sql, values) {
     const [result] = await this.db.execute(sql, values);
     return result;
+  }
+
+  async getJoinPolicy(spaceId) {
+    const [row] = await this.rows('SELECT enabled, version, questions FROM space_join_policies WHERE space_id = ?', [spaceId]);
+    return row ? { enabled: Boolean(row.enabled), version: row.version,
+      questions: typeof row.questions === 'string' ? JSON.parse(row.questions) : row.questions }
+      : { enabled: false, version: 0, questions: [] };
+  }
+
+  setJoinPolicy(spaceId, { enabled, version, questions }) {
+    return this.rows(`INSERT INTO space_join_policies (space_id, enabled, version, questions) VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE enabled = ?, version = ?, questions = ?`,
+    [spaceId, enabled, version, JSON.stringify(questions), enabled, version, JSON.stringify(questions)]);
+  }
+
+  async findJoinRequest(id, forUpdate = false, spaceId = null) {
+    const [row] = await this.rows(joinRequestSelect + ' WHERE r.id = ? AND (? IS NULL OR r.space_id = ?)' + (forUpdate ? ' FOR UPDATE' : ''), [id, spaceId, spaceId]);
+    return row ? hydrateJoinRequest(row) : null;
+  }
+
+  async findLatestJoinRequest(spaceId, applicantId, pendingOnly = false) {
+    const [row] = await this.rows(joinRequestSelect + ` WHERE r.space_id = ? AND r.applicant_id = ?
+      AND (? = FALSE OR r.status = 'PENDING') ORDER BY r.id DESC LIMIT 1 FOR UPDATE`, [spaceId, applicantId, pendingOnly]);
+    return row ? hydrateJoinRequest(row) : null;
+  }
+
+  async createJoinRequest(spaceId, applicantId, { inviteId, policyVersion, answers, expiresAt }) {
+    const row = await this.rows(`INSERT INTO space_join_requests
+      (space_id, applicant_id, invite_id, policy_version, answers, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`, [spaceId, applicantId, inviteId, policyVersion, JSON.stringify(answers),
+      expiresAt.slice(0, 23).replace('T', ' ')]);
+    return this.findJoinRequest(row.insertId);
+  }
+
+  resolveJoinRequest(id, status, reviewerId = null, reviewNote = '') {
+    return this.rows(`UPDATE space_join_requests SET status = ?, reviewer_id = ?, review_note = ?,
+      resolved_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'PENDING'`, [status, reviewerId, reviewNote, id]);
+  }
+
+  completePendingJoinRequests(spaceId, applicantId) {
+    return this.rows(`UPDATE space_join_requests SET status = 'SUPERSEDED', resolved_at = UTC_TIMESTAMP(3)
+      WHERE space_id = ? AND applicant_id = ? AND status = 'PENDING'`, [spaceId, applicantId]);
+  }
+
+  async listJoinRequests({ spaceId = null, applicantId = null, status = 'ALL', before = null } = {}) {
+    const rows = await this.rows(joinRequestSelect + ` WHERE (? IS NULL OR r.space_id = ?)
+      AND (? IS NULL OR r.applicant_id = ?) AND (? IS NULL OR r.id < ?)
+      AND (? = 'ALL' OR ` + effectiveJoinStatus + ` = ?) AND ` + uniSpaceScope + `
+      ORDER BY r.id DESC LIMIT 51`, [spaceId, spaceId, applicantId, applicantId, before, before, status, status,
+      this.includeCollaborationGroups]);
+    return { items: rows.slice(0, 50).map(hydrateJoinRequest), nextBefore: rows.length > 50 ? rows[49].id : null };
+  }
+
+  async pendingJoinRequestCount(spaceId) {
+    const [row] = await this.rows(`SELECT COUNT(*) AS total FROM space_join_requests r
+      JOIN spaces s ON s.id = r.space_id LEFT JOIN space_invites i ON i.id = r.invite_id
+      WHERE r.space_id = ? AND ` + effectiveJoinStatus + ` = 'PENDING'`, [spaceId]);
+    return Number(row.total);
   }
 
   lockTemplateOwner(userId) {
@@ -189,9 +264,10 @@ export class MySqlSpaceRepository {
   }
 
   async findInviteById(spaceId, inviteId) {
-    const rows = await this.rows('SELECT id, revoked_at AS revokedAt FROM space_invites WHERE space_id = ? AND id = ?',
-      [spaceId, inviteId]);
-    return rows[0];
+    const [row] = await this.rows(`SELECT id, space_id AS spaceId, expires_at AS expiresAt,
+      revoked_at AS revokedAt, uses, max_uses AS maxUses FROM space_invites WHERE space_id = ? AND id = ? FOR UPDATE`,
+    [spaceId, inviteId]);
+    return row ? this.mapInvite(row) : null;
   }
 
   async listInvites(spaceId, before) {

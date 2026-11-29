@@ -1,3 +1,5 @@
+import { SpaceJoinService } from './space-join-service.js';
+import { publicJoinRequest } from './space-join-state.js';
 import { SpaceTemplateService } from './space-template-service.js';
 import { SpaceCategoryService, nextChannelPosition } from './space-category-service.js';
 import { channelAccess } from './channel-access.js';
@@ -37,6 +39,7 @@ export class SpaceService {
     this.spaces = spaces;
     this.categories = new SpaceCategoryService(this);
     this.templates = new SpaceTemplateService(this);
+    this.joinRequests = new SpaceJoinService(this);
     this.friendService = friendService;
     this.iconStore = iconStore;
   }
@@ -99,6 +102,8 @@ export class SpaceService {
         })),
         channels,
         categories,
+        joinRequestsPending: access.isOwner || access.role?.permissions.manageMembers
+          ? await tx.pendingJoinRequestCount(spaceId) : 0,
         archivedChannels: access.isOwner || access.role?.permissions.manageChannels
           ? (await tx.listArchivedChannels(spaceId)).map(({ rules, ...ch }) => ch) : [],
       };
@@ -320,12 +325,11 @@ export class SpaceService {
     });
   }
 
-  async useInvite(userId, token, accept = false) {
+  async withInvite(userId, token, action) {
     const hash = this.inviteHash(token);
     const found = await this.spaces.findInvite(hash);
     assert(found, 404, 'INVITE_NOT_FOUND', 'Không tìm thấy lời mời');
     return this.spaces.transaction(async (tx) => {
-      // Lock Space first, as all TV3 mutations do, then re-read the invite under lock.
       const space = await tx.findSpaceForUpdate(found.spaceId);
       assert(space, 404, 'INVITE_NOT_FOUND', 'Không tìm thấy lời mời hoặc UniSpace');
       const invite = await tx.findInvite(hash, { forUpdate: true });
@@ -336,6 +340,15 @@ export class SpaceService {
       const members = await tx.listMembers(space.id);
       const existing = members.some((member) => member.userId === userId);
       assert(existing || invite.uses < invite.maxUses, 410, 'INVITE_EXHAUSTED', 'Lời mời đã hết lượt tham gia');
+      return action(tx, space, invite, user, members, existing);
+    });
+  }
+
+  useInvite(userId, token, accept = false) {
+    return this.withInvite(userId, token, async (tx, space, invite, user, _members, existing) => {
+      const joinPolicy = await tx.getJoinPolicy(space.id);
+      assert(!accept || existing || !joinPolicy.enabled, 409, 'JOIN_APPROVAL_REQUIRED',
+        'UniSpace yêu cầu duyệt. Hãy trả lời câu hỏi và gửi đơn tham gia');
       if (accept && !existing) {
         const role = (await tx.listRoles(space.id)).find((item) => item.isDefault && item.name === 'Member');
         assert(role, 409, 'SPACE_ROLES_REQUIRED', 'UniSpace chưa có vai trò Member');
@@ -343,10 +356,11 @@ export class SpaceService {
         await this.syncMembership(tx, space, { userId, role });
         await tx.consumeInvite(invite.id);
         await tx.appendAudit(space.id, userId, 'MEMBER_JOINED_BY_INVITE', userId,
-          user.displayName + ' tham gia qua lời mời',
-          { inviteId: invite.id, username: user.username, role: 'Member' });
+          user.displayName + ' tham gia qua lời mời', { inviteId: invite.id, username: user.username, role: 'Member' });
       }
-      return { spaceId: space.id, name: space.name, description: space.description,
+      const request = await tx.findLatestJoinRequest(space.id, userId);
+      return { spaceId: space.id, name: space.name, description: space.description, joinPolicy,
+        joinRequest: request ? publicJoinRequest(request) : null,
         expiresAt: invite.expiresAt, remainingUses: Math.max(0, invite.maxUses - invite.uses - (accept && !existing ? 1 : 0)),
         alreadyMember: existing, joined: accept };
     });
@@ -632,6 +646,7 @@ export class SpaceService {
   }
 
   async syncMembership(tx, space, member) {
+    await tx.completePendingJoinRequests(space.id, member.userId);
     for (const channel of await tx.listChannels(space.id)) {
       if (channel.conversationId != null) {
         await this.syncChannelMember(tx, space, channel, member);
