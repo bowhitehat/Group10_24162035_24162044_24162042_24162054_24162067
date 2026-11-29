@@ -564,6 +564,19 @@ CREATE TABLE IF NOT EXISTS `channel_category_assignments` (
     FOREIGN KEY (`category_id`) REFERENCES `channel_categories` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Private, versioned configuration snapshots; never references source Space data.
+CREATE TABLE IF NOT EXISTS `space_templates` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `owner_id` BIGINT UNSIGNED NOT NULL,
+    `name` VARCHAR(120) NOT NULL,
+    `description` VARCHAR(500) NOT NULL DEFAULT '',
+    `configuration` JSON NOT NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`id`),
+    KEY `idx_space_templates_owner` (`owner_id`, `id`),
+    FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------------
 -- TV4 - Polls, tasks and events
 -- ---------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { SpaceTemplateService } from './space-template-service.js';
 import { SpaceCategoryService, nextChannelPosition } from './space-category-service.js';
 import { channelAccess } from './channel-access.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -35,6 +36,7 @@ export class SpaceService {
   constructor(spaces, friendService = null, iconStore = null) {
     this.spaces = spaces;
     this.categories = new SpaceCategoryService(this);
+    this.templates = new SpaceTemplateService(this);
     this.friendService = friendService;
     this.iconStore = iconStore;
   }
@@ -45,15 +47,20 @@ export class SpaceService {
 
   create(userId, input) {
     return this.spaces.transaction(async (tx) => {
-      const space = await tx.createSpace(userId, input);
-      const roles = [];
-      for (const role of defaultRoles) {
-        roles.push(await tx.createRole(space.id, { ...role, isDefault: role.name === 'Member' }));
-      }
-      await tx.setMember(space.id, userId, roles[0].id);
+      const { space } = await this.createBase(tx, userId, input);
       await this.addChannel(tx, space, userId, { name: 'chung', description: 'Kênh trò chuyện chung' });
       return space;
     });
+  }
+
+  async createBase(tx, userId, input) {
+    const space = await tx.createSpace(userId, input);
+    const roles = [];
+    for (const role of defaultRoles) {
+      roles.push(await tx.createRole(space.id, { ...role, isDefault: role.name === 'Member' }));
+    }
+    await tx.setMember(space.id, userId, roles[0].id);
+    return { space, roles };
   }
 
   async inSpace(spaceId, userId, action) {

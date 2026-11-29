@@ -1,7 +1,7 @@
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
-    this.data = { categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
+    this.data = { templates: [], nextTemplateId: 1, categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
@@ -15,6 +15,31 @@ export class MemorySpaceRepository {
     });
     this.pending = pending.catch(() => {});
     return pending;
+  }
+
+  lockTemplateOwner(_userId) { /* Transactions are serialized in memory. */ }
+
+  listTemplates(userId) {
+    return this.data.templates.filter((row) => row.ownerId === userId).slice().reverse()
+      .map(({ ownerId: _owner, configuration, ...row }) => ({ ...row,
+        categoryCount: configuration.categories.length, channelCount: configuration.channels.length,
+        roleCount: configuration.roles.length }));
+  }
+
+  findTemplate(userId, id) {
+    const row = this.data.templates.find((item) => item.id === id && item.ownerId === userId);
+    return row ? structuredClone(row) : null;
+  }
+
+  createTemplate(userId, input) {
+    const row = { id: this.data.nextTemplateId++, ownerId: userId,
+      ...structuredClone(input), createdAt: new Date().toISOString() };
+    this.data.templates.push(row);
+    return row;
+  }
+
+  deleteTemplate(userId, id) {
+    this.data.templates = this.data.templates.filter((row) => row.id !== id || row.ownerId !== userId);
   }
 
   async appendAudit(spaceId, actorId, action, targetId, summary, details) {
@@ -259,9 +284,9 @@ export class MemorySpaceRepository {
       && ['TEXT', 'ANNOUNCEMENT'].includes(channel.type) && channel.conversationId != null);
   }
 
-  createChannel(spaceId, _userId, { name, description }) {
+  createChannel(spaceId, _userId, { name, description, type = 'TEXT' }) {
     const id = this.data.channels.length + 1;
-    const channel = { id, spaceId, conversationId: id, name, description, type: 'TEXT', categoryId: null, position: 0, isPrivate: false, defaultAccess: 'WRITE', rules: [] };
+    const channel = { id, spaceId, conversationId: id, name, description, type, categoryId: null, position: 0, isPrivate: false, defaultAccess: 'WRITE', rules: [] };
     this.data.channels.push(channel);
     return channel;
   }

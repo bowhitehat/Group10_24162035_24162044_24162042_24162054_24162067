@@ -198,8 +198,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             profile("Tài khoản Zolo");
             hero("KHÔNG GIAN CỦA BẠN", "Nơi cuộc trò chuyện bắt đầu.",
                     "Kết nối với nhóm, trao đổi ý tưởng và cùng nhau hoàn thành công việc.");
-            button(binding.spaceContent, "+ Tạo UniSpace", () -> nameDialog(
-                    "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
+            button(binding.spaceContent, "+ Tạo UniSpace", this::loadTemplatePicker);
             button(binding.spaceContent, "Tham gia bằng lời mời", this::enterInvite);
             JSONObject incoming = data.optJSONObject("invitations");
             JSONArray incomingItems = incoming.optJSONArray("items");
@@ -225,6 +224,130 @@ public class UniSpaceActivity extends AppCompatActivity {
             };
             searchField("Tìm UniSpace", spaceQuery, value -> { spaceQuery = value; update.run(); }, count);
             update.run();
+        });
+    }
+
+    private static final String TEMPLATE_SCOPE = "Sao chép danh mục, kênh đang hoạt động, màu, thứ bậc và quyền theo vai trò. "
+            + "Thành viên, tin nhắn, Poll/Task, ảnh nhóm và quyền riêng theo từng người không được sao chép. "
+            + "Mẫu đã lưu chỉ bạn sử dụng và giữ nguyên cấu hình tại thời điểm lưu.";
+
+    private String templateCounts(JSONObject item) {
+        return item.optInt("categoryCount") + " danh mục · " + item.optInt("channelCount")
+                + " kênh · " + item.optInt("roleCount") + " vai trò";
+    }
+
+    private void loadTemplatePicker() {
+        run(() -> api.spaces("GET", "/templates", null), result -> {
+            JSONArray items = (JSONArray) result;
+            String[] choices = new String[items.length() + 1];
+            choices[0] = "Không dùng mẫu · Tạo không gian trống";
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                choices[i + 1] = (item.optBoolean("builtIn") ? "" : "Đã lưu · ")
+                        + item.optString("name") + "\n" + templateCounts(item);
+            }
+            new MaterialAlertDialogBuilder(this).setTitle("Chọn mẫu UniSpace")
+                    .setItems(choices, (dialog, which) -> {
+                        if (which == 0) nameDialog("Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList);
+                        else previewTemplate(items.optJSONObject(which - 1).optString("id"));
+                    }).setNegativeButton("Hủy", null).show();
+        });
+    }
+
+    private void previewTemplate(String key) {
+        run(() -> api.spaces("GET", "/templates/" + key, null), result -> {
+            JSONObject item = (JSONObject) result;
+            LinearLayout fields = form();
+            fields.addView(text(item.optString("name"), 20, R.color.us_text, true));
+            fields.addView(text(templateCounts(item), 13, R.color.us_accent_text, true));
+            EditText name = field(fields, "Tên UniSpace mới", "", 120, InputType.TYPE_CLASS_TEXT);
+            EditText description = field(fields, "Mô tả UniSpace mới", item.optString("description"), 500,
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            fields.addView(text(TEMPLATE_SCOPE, 12, R.color.us_muted, false));
+            JSONObject config = item.optJSONObject("configuration");
+            JSONArray categories = config.optJSONArray("categories");
+            JSONArray channels = config.optJSONArray("channels");
+            JSONArray roles = config.optJSONArray("roles");
+            templateChannels(fields, "Chưa phân loại", null, channels, roles);
+            for (int i = 0; i < categories.length(); i++) {
+                JSONObject category = categories.optJSONObject(i);
+                templateChannels(fields, category.optString("name"), category.optString("key"), channels, roles);
+            }
+            fields.addView(text("Vai trò từ cao xuống thấp", 16, R.color.us_text, true));
+            // System roles keep fixed ranks; custom role order is preserved by the template.
+            for (String system : new String[]{"owner", "admin", "custom", "member"}) {
+                for (int i = 0; i < roles.length(); i++) {
+                    JSONObject role = roles.optJSONObject(i);
+                    String roleKey = role.optString("key");
+                    boolean isSystem = roleKey.equals("owner") || roleKey.equals("admin") || roleKey.equals("member");
+                    if (system.equals("custom") ? isSystem : !system.equals(roleKey)) continue;
+                    JSONObject permissions = role.optJSONObject("permissions");
+                    String details = permissions.optBoolean("manageChannels") ? "Quản lý kênh" : "Tham gia trò chuyện";
+                    if (permissions.optBoolean("manageMembers")) details += " · Quản lý thành viên";
+                    if (permissions.optBoolean("manageRoles")) details += " · Đổi vai trò";
+                    roleCard(fields, role.optString("name"), details, role, false, null);
+                }
+            }
+            final androidx.appcompat.app.AlertDialog[] preview = new androidx.appcompat.app.AlertDialog[1];
+            if (!item.optBoolean("builtIn")) button(fields, "Xóa mẫu đã lưu", () -> confirm(
+                    "Xóa mẫu này?", "Các UniSpace đã tạo từ mẫu vẫn được giữ nguyên.",
+                    () -> run(() -> api.spaces("DELETE", "/templates/" + key, null), ignored -> {
+                        if (preview[0] != null) preview[0].dismiss();
+                        loadTemplatePicker();
+                    })));
+            preview[0] = mutationDialog("Xem trước mẫu", "Tạo từ mẫu", fields,
+                    "POST", "/templates/" + key + "/create", () -> {
+                        String value = requireName(name);
+                        if (value.isEmpty()) return null;
+                        return new JSONObject().put("name", value).put("description", UiUtils.text(description.getText()));
+                    }, this::loadList);
+        });
+    }
+
+    private void templateChannels(LinearLayout fields, String title, @Nullable String categoryKey, JSONArray channels, JSONArray roles) {
+        boolean heading = false;
+        for (int i = 0; i < channels.length(); i++) {
+            JSONObject channel = channels.optJSONObject(i);
+            String channelCategory = channel.isNull("categoryKey") ? null : channel.optString("categoryKey");
+            if (!java.util.Objects.equals(categoryKey, channelCategory)) continue;
+            if (!heading) {
+                TextView label = text(title, 15, R.color.us_text, true);
+                label.setPadding(0, dp(18), 0, dp(8));
+                fields.addView(label);
+                heading = true;
+            }
+            String details = channel.optBoolean("isPrivate") ? "Riêng tư · Mặc định ẩn"
+                    : "Công khai" + (channel.optString("defaultAccess").equals("READ") ? " · Mặc định chỉ đọc" : " · Được nhắn");
+            JSONArray rules = channel.optJSONArray("rules");
+            for (int j = 0; rules != null && j < rules.length(); j++) {
+                JSONObject rule = rules.optJSONObject(j);
+                for (int k = 0; k < roles.length(); k++) {
+                    JSONObject role = roles.optJSONObject(k);
+                    if (!role.optString("key").equals(rule.optString("roleKey"))) continue;
+                    String access = rule.optString("access");
+                    details += "\n" + role.optString("name") + ": "
+                            + (access.equals("WRITE") ? "Được nhắn" : access.equals("READ") ? "Chỉ đọc" : "Ẩn kênh");
+                }
+            }
+            card(fields, (channel.optBoolean("isPrivate") ? "🔒 " : "# ") + channel.optString("name"), details, null);
+        }
+        // Include empty categories in the preview: these are copied too.
+        if (!heading && categoryKey != null) card(fields, title, "Danh mục trống", null);
+    }
+
+    private void saveTemplate(JSONObject space, Runnable refresh) {
+        LinearLayout fields = form();
+        EditText name = field(fields, "Tên mẫu", space.optString("name"), 120, InputType.TYPE_CLASS_TEXT);
+        EditText description = field(fields, "Mô tả mẫu", space.optString("description"), 500,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        fields.addView(text(TEMPLATE_SCOPE, 12, R.color.us_muted, false));
+        mutationDialog("Lưu UniSpace thành mẫu", "Lưu mẫu", fields, "POST", "/" + spaceId + "/templates", () -> {
+            String value = requireName(name);
+            if (value.isEmpty()) return null;
+            return new JSONObject().put("name", value).put("description", UiUtils.text(description.getText()));
+        }, () -> {
+            android.widget.Toast.makeText(this, "Đã lưu mẫu. Chọn + Tạo UniSpace để sử dụng.", android.widget.Toast.LENGTH_LONG).show();
+            refresh.run();
         });
     }
 
@@ -369,6 +492,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
             if (owner) {
                 label("Quản lý UniSpace", true);
+                button(binding.spaceContent, "Lưu UniSpace thành mẫu", () -> saveTemplate(space, refresh));
                 button(binding.spaceContent, "Ảnh đại diện UniSpace", () -> editSpaceIcon(space));
                 button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
                         "Sửa UniSpace", space.optString("name"), space.optString("description", ""),
@@ -535,8 +659,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             railButton(initials(space.optString("name")), "Mở UniSpace " + space.optString("name"),
                     id == spaceId, space.isNull("iconUrl") ? null : space.optString("iconUrl"), () -> loadSpace(id));
         }
-        railButton("+", "Tạo UniSpace", false, () -> nameDialog(
-                "Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList));
+        railButton("+", "Tạo UniSpace", false, this::loadTemplatePicker);
     }
 
     private void railButton(String title, String description, boolean active, Runnable action) {
@@ -1748,9 +1871,9 @@ public class UniSpaceActivity extends AppCompatActivity {
                 refresh);
     }
 
-    private void mutationDialog(String title, String action, LinearLayout fields,
+    private androidx.appcompat.app.AlertDialog mutationDialog(String title, String action, LinearLayout fields,
                                 String method, String path, MutationPayload payload, Runnable refresh) {
-        if (busy) return;
+        if (busy) return null;
         TextView error = new TextView(this);
         error.setTextColor(getColor(R.color.us_danger));
         error.setVisibility(View.GONE);
@@ -1780,7 +1903,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 dialog.dismiss();
                 refresh.run();
             }, message -> {
-                if (!api.isSignedIn() || spaceId == 0) {
+                if (!api.isSignedIn()) {
                     dialog.dismiss();
                     showError(message);
                     return;
@@ -1792,6 +1915,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 error.setVisibility(View.VISIBLE);
             });
         });
+        return dialog;
     }
 
     private void nameDialog(String title, String oldName, String oldDescription, int maxName,
