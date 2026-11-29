@@ -1,6 +1,6 @@
 # Zolo
 
-Ứng dụng Android cho đồ án chat. TV1 phụ trách xác thực, danh bạ, hồ sơ và quyền riêng tư. TV3 phụ trách UniSpace, kênh và vai trò. Xem [cách chạy và test TV3](backend/docs/TV3.md), [mẫu UniSpace](docs/TV3_UNISPACE_TEMPLATES.md), [duyệt yêu cầu tham gia](docs/TV3_JOIN_REQUESTS.md).
+Ứng dụng Android cho đồ án chat. TV1 phụ trách xác thực, danh bạ, hồ sơ và quyền riêng tư. TV3 phụ trách UniSpace, kênh và vai trò. Xem [cách chạy và test TV3](backend/docs/TV3.md), [mẫu UniSpace](docs/TV3_UNISPACE_TEMPLATES.md), [duyệt yêu cầu tham gia](docs/TV3_JOIN_REQUESTS.md), [quản trị realtime](docs/TV3_ADMIN_REALTIME.md).
 
 ## Chức năng đã có
 

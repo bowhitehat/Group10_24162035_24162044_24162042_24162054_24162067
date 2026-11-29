@@ -48,6 +48,48 @@ public class UniSpaceActivity extends AppCompatActivity {
             new ActivityResultContracts.GetContent(), uri -> {
                 if (uri != null) { pendingIconUri = uri.toString(); drainIconPick(); }
             });
+    private final android.os.Handler realtimeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private UniSpaceRealtime realtime;
+    private final java.util.Set<androidx.appcompat.app.AlertDialog> spaceDialogs = new java.util.HashSet<>();
+    private String renderedRailKey;
+    private int realtimeScroll = -1;
+    private String realtimeScreen;
+    private String realtimeSearchHint;
+    private int realtimeSelection;
+    private long lastSearchEdit;
+    private long lastTouchEvent;
+    private boolean touchInProgress;
+    private final Runnable touchSettled = () -> { if (realtime != null) realtime.poke(); };
+    private final Runnable searchSettled = () -> { if (realtime != null) realtime.poke(); };
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener realtimeLayout = () -> {
+        if (realtime != null) realtime.poke();
+    };
+
+    private final class SpaceDialogBuilder extends MaterialAlertDialogBuilder {
+        SpaceDialogBuilder() { super(UniSpaceActivity.this); }
+        @Override public androidx.appcompat.app.AlertDialog create() {
+            androidx.appcompat.app.AlertDialog dialog = super.create();
+            spaceDialogs.add(dialog);
+            dialog.setOnDismissListener(ignored -> {
+                spaceDialogs.remove(dialog);
+                if (realtime != null) realtime.poke();
+            });
+            return dialog;
+        }
+    }
+
+    private long accessRevision;
+    private long viewRevision;
+    private boolean startingRealtimeRead;
+    private boolean backgroundLoading;
+    private static final class RequestState {
+        final boolean background;
+        final long access, view;
+        final String screen;
+        RequestState(boolean background, long access, long view, String screen) {
+            this.background = background; this.access = access; this.view = view; this.screen = screen;
+        }
+    }
     private boolean busy;
     private boolean viewingAudit;
     private boolean viewingJoinRequests;
@@ -137,7 +179,130 @@ public class UniSpaceActivity extends AppCompatActivity {
         });
         binding.spaceBack.setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.spaceRefresh.setOnClickListener(view -> reload());
+        binding.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(realtimeLayout);
         reload();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!api.isSignedIn()) return;
+        SharedSocketManager manager = SharedSocketManager.get(this);
+        io.socket.client.Socket socket = manager.connect();
+        if (socket == null) return;
+        long owner = api.userId();
+        realtime = new UniSpaceRealtime(socket, realtimeHandler,
+                () -> api.isSignedIn() && api.userId() == owner && !isFinishing() && !isDestroyed(),
+                this::canApplyRealtime,
+                id -> true, // The current view also contains the account-wide Space rail.
+                this::reloadRealtime, this::realtimeAccessChanged);
+        realtime.start();
+    }
+
+    @Override protected void onStop() {
+        if (realtime != null) { realtime.stop(); realtime = null; }
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        if (realtime != null) { realtime.stop(); realtime = null; }
+        binding.getRoot().getViewTreeObserver().removeOnGlobalLayoutListener(realtimeLayout);
+        dismissSpaceDialogs();
+        realtimeHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) touchInProgress = true;
+        if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) touchInProgress = false;
+        lastTouchEvent = android.os.SystemClock.uptimeMillis();
+        realtimeHandler.removeCallbacks(touchSettled);
+        // Do not replace views between touch down/up or while a scroll gesture is settling.
+        realtimeHandler.postDelayed(touchSettled, 450);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && realtime != null) realtime.poke();
+    }
+
+    private void dismissSpaceDialogs() {
+        for (androidx.appcompat.app.AlertDialog dialog : new java.util.ArrayList<>(spaceDialogs)) dialog.dismiss();
+        spaceDialogs.clear();
+    }
+
+    private boolean canApplyRealtime() {
+        androidx.core.view.WindowInsetsCompat insets = androidx.core.view.ViewCompat.getRootWindowInsets(binding.getRoot());
+        boolean typing = getCurrentFocus() instanceof EditText
+                && ((insets != null && insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()))
+                || android.os.SystemClock.uptimeMillis() - lastSearchEdit < 900);
+        return !busy && !backgroundLoading && afterLocalNetworkPermission == null && spaceDialogs.isEmpty()
+                && binding.getRoot().hasWindowFocus() && !typing
+                && !touchInProgress && android.os.SystemClock.uptimeMillis() - lastTouchEvent >= 400;
+    }
+
+    private String realtimeScreenKey() {
+        return spaceId + ":" + selectedTab + ":" + viewingAudit + ":" + viewingMemberInvitations
+                + ":" + viewingJoinRequests + ":" + joinReviewSpaceId;
+    }
+
+    private void captureRealtimePosition() {
+        realtimeScroll = binding.spaceScroll.getScrollY();
+        realtimeScreen = realtimeScreenKey();
+        View focused = getCurrentFocus();
+        realtimeSearchHint = focused instanceof EditText ? String.valueOf(((EditText) focused).getHint()) : null;
+        realtimeSelection = focused instanceof EditText ? ((EditText) focused).getSelectionStart() : -1;
+    }
+
+    private void reloadRealtime() {
+        startingRealtimeRead = true;
+        try { reload(); } finally { startingRealtimeRead = false; }
+    }
+
+    private void restoreRealtimePosition() {
+        if (realtimeScroll < 0) return;
+        int scroll = realtimeScroll;
+        String screen = realtimeScreen, hint = realtimeSearchHint;
+        int selection = realtimeSelection;
+        realtimeScroll = -1;
+        if (!screen.equals(realtimeScreenKey())) return;
+        binding.spaceScroll.post(() -> {
+            if (isFinishing() || isDestroyed() || !screen.equals(realtimeScreenKey())) return;
+            if (hint != null && spaceDialogs.isEmpty() && binding.getRoot().hasWindowFocus()) restoreSearchFocus(binding.spaceContent, hint, selection);
+            binding.spaceScroll.scrollTo(0, scroll);
+        });
+    }
+
+    private boolean restoreSearchFocus(android.view.ViewGroup parent, String hint, int selection) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child instanceof EditText && hint.equals(String.valueOf(((EditText) child).getHint()))) {
+                EditText input = (EditText) child;
+                input.requestFocus();
+                input.setSelection(Math.min(Math.max(0, selection), input.length()));
+                return true;
+            }
+            if (child instanceof android.view.ViewGroup && restoreSearchFocus((android.view.ViewGroup) child, hint, selection)) return true;
+        }
+        return false;
+    }
+
+    private void realtimeAccessChanged(long id) {
+        if (spaceId != id) return;
+        accessRevision++;
+        dismissSpaceDialogs();
+        realtimeScroll = -1;
+        // Clear protected content immediately, even if an obsolete REST request is still finishing.
+        spaceId = 0; viewingAudit = false; viewingJoinRequests = false; viewingMemberInvitations = false;
+        pendingInvite = null;
+        for (int i = knownSpaces.length() - 1; i >= 0; i--)
+            if (knownSpaces.optJSONObject(i).optLong("id") == id) knownSpaces.remove(i);
+        resetContent("UniSpace");
+        renderRail();
+        profile("Tài khoản Zolo");
+        Toast.makeText(this, "Quyền truy cập UniSpace đã thay đổi.", Toast.LENGTH_SHORT).show();
+        if (realtime != null) realtime.signal();
     }
 
     @Override
@@ -266,7 +431,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 choices[i + 1] = (item.optBoolean("builtIn") ? "" : "Đã lưu · ")
                         + item.optString("name") + "\n" + templateCounts(item);
             }
-            new MaterialAlertDialogBuilder(this).setTitle("Chọn mẫu UniSpace")
+            new SpaceDialogBuilder().setTitle("Chọn mẫu UniSpace")
                     .setItems(choices, (dialog, which) -> {
                         if (which == 0) nameDialog("Tạo UniSpace", "", "", 120, 500, "POST", "", this::loadList);
                         else previewTemplate(items.optJSONObject(which - 1).optString("id"));
@@ -583,6 +748,11 @@ public class UniSpaceActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence text, int start, int beforeCount, int count) {
                 clear.setVisibility(text.length() == 0 ? View.INVISIBLE : View.VISIBLE);
                 onChange.accept(text.toString());
+                if (input.hasFocus()) {
+                    lastSearchEdit = android.os.SystemClock.uptimeMillis();
+                    realtimeHandler.removeCallbacks(searchSettled);
+                    realtimeHandler.postDelayed(searchSettled, 950);
+                }
             }
             @Override public void afterTextChanged(Editable text) {}
         });
@@ -618,7 +788,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 choices[i + 1] = role.optString("name");
                 if (role.optLong("id") == memberRoleId) checked = i + 1;
             }
-            new MaterialAlertDialogBuilder(this).setTitle("Lọc thành viên theo vai trò")
+            new SpaceDialogBuilder().setTitle("Lọc thành viên theo vai trò")
                     .setSingleChoiceItems(choices, checked, (dialog, which) -> {
                         memberRoleId = which == 0 ? 0 : roles.optJSONObject(which - 1).optLong("id");
                         filter.setText("Vai trò: " + (which == 0 ? "Tất cả" : choices[which]));
@@ -670,6 +840,18 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void renderRail() {
+        JSONArray entries = new JSONArray();
+        for (int i = 0; i < knownSpaces.length(); i++) {
+            JSONObject item = knownSpaces.optJSONObject(i);
+            entries.put(new JSONArray().put(item.optLong("id")).put(item.optString("name"))
+                    .put(item.optString("iconUrl")));
+        }
+        String key = spaceId + ":" + entries;
+        // Keep live touch targets and the rail scroll when only group contents changed.
+        if (key.equals(renderedRailKey) && binding.spaceRail.getChildCount() > 0) return;
+        renderedRailKey = key;
+        android.widget.ScrollView rail = (android.widget.ScrollView) binding.spaceRail.getParent();
+        int scroll = rail.getScrollY();
         binding.spaceRail.removeAllViews();
         railButton("⌂", "Danh sách UniSpace", spaceId == 0, this::loadList);
         View divider = new View(this);
@@ -684,6 +866,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                     id == spaceId, space.isNull("iconUrl") ? null : space.optString("iconUrl"), () -> loadSpace(id));
         }
         railButton("+", "Tạo UniSpace", false, this::loadTemplatePicker);
+        rail.post(() -> rail.scrollTo(0, scroll));
     }
 
     private void railButton(String title, String description, boolean active, Runnable action) {
@@ -720,7 +903,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         long targetId = space.optLong("id");
         String[] actions = space.isNull("iconUrl") || space.optString("iconUrl").isEmpty()
                 ? new String[]{"Chọn ảnh từ máy"} : new String[]{"Chọn ảnh từ máy", "Xóa ảnh hiện tại"};
-        new MaterialAlertDialogBuilder(this).setTitle("Ảnh đại diện UniSpace")
+        new SpaceDialogBuilder().setTitle("Ảnh đại diện UniSpace")
                 .setItems(actions, (dialog, index) -> {
                     if (index == 0) {
                         iconEditSpaceId = targetId;
@@ -829,7 +1012,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             LinearLayout rows = new LinearLayout(this);
             rows.setOrientation(LinearLayout.VERTICAL);
             fields.addView(rows);
-            androidx.appcompat.app.AlertDialog picker = new MaterialAlertDialogBuilder(this)
+            androidx.appcompat.app.AlertDialog picker = new SpaceDialogBuilder()
                     .setTitle("Mời từ danh bạ").setView(scrollForm(fields))
                     .setPositiveButton("Gửi lời mời (0)", null).setNegativeButton("Đóng", null).create();
             Runnable update = () -> {
@@ -1032,7 +1215,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         fields.addView(text(item.optString("inviterName") + " mời bạn tham gia.\n\n"
                 + item.optString("spaceDescription") + "\n\nHết hạn " + auditTime(item.optString("expiresAt")),
                 14, R.color.us_text, false));
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new SpaceDialogBuilder()
                 .setTitle(item.optString("spaceName")).setView(scrollForm(fields)).create();
         // Full-width actions remain reachable on narrow screens and with larger text.
         button(fields, "Chấp nhận", () -> { dialog.dismiss(); submitMemberInvitationResponse(item, "ACCEPT"); });
@@ -1071,14 +1254,14 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
             boolean more = !page.isNull("nextBefore");
             if (more) choices.add("Lời mời cũ hơn");
-            MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this).setTitle("Lời mời đã gửi")
+            MaterialAlertDialogBuilder dialog = new SpaceDialogBuilder().setTitle("Lời mời đã gửi")
                     .setNegativeButton("Đóng", null);
             if (choices.isEmpty()) dialog.setMessage("Chưa có lời mời từ danh bạ.");
             else dialog.setItems(choices.toArray(new String[0]), (view, index) -> {
                 if (index == items.length()) { sentMemberInvitations(base, page.optLong("nextBefore")); return; }
                 JSONObject item = items.optJSONObject(index);
                 if (!"PENDING".equals(item.optString("status"))) {
-                    new MaterialAlertDialogBuilder(this).setTitle(memberInvitationStatus(item.optString("status")))
+                    new SpaceDialogBuilder().setTitle(memberInvitationStatus(item.optString("status")))
                             .setMessage("Người nhận: " + item.optString("recipientName")).setPositiveButton("Đóng", null).show();
                     return;
                 }
@@ -1093,7 +1276,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void enterInvite() {
         LinearLayout fields = form();
         EditText input = field(fields, "Link hoặc mã mời", "", 200, InputType.TYPE_CLASS_TEXT);
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new SpaceDialogBuilder()
                 .setTitle("Tham gia UniSpace").setView(scrollForm(fields))
                 .setNegativeButton("Hủy", null).setNeutralButton("Quét QR", (view, which) -> {
                     com.journeyapps.barcodescanner.ScanOptions options = new com.journeyapps.barcodescanner.ScanOptions();
@@ -1231,7 +1414,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 binding.getRoot().post(() -> reviewJoinRequest(item, false));
             });
         }
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder dialog = new SpaceDialogBuilder()
                 .setTitle(mine ? item.optString("spaceName") : "Xem đơn tham gia")
                 .setView(scrollForm(fields)).setNegativeButton("Đóng", null);
         if (mine && item.optString("status").equals("PENDING")) {
@@ -1312,7 +1495,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             JSONObject request = invitation.optJSONObject("joinRequest");
             if (!invitation.optBoolean("alreadyMember") && policy != null && policy.optBoolean("enabled")) {
                 boolean pending = request != null && request.optString("status").equals("PENDING");
-                new MaterialAlertDialogBuilder(this).setTitle("Lời mời: " + invitation.optString("name"))
+                new SpaceDialogBuilder().setTitle("Lời mời: " + invitation.optString("name"))
                         .setMessage(invitation.optString("description") + "\nNhóm yêu cầu xét duyệt trước khi tham gia. "
                                 + (pending ? "Bạn đã có đơn chờ duyệt." : "Bạn cần trả lời " + policy.optJSONArray("questions").length() + " câu hỏi.")
                                 + "\nLời mời hết hạn: " + auditTime(invitation.optString("expiresAt")))
@@ -1324,7 +1507,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                         }).show();
                 return;
             }
-            new MaterialAlertDialogBuilder(this).setTitle("Lời mời: " + invitation.optString("name"))
+            new SpaceDialogBuilder().setTitle("Lời mời: " + invitation.optString("name"))
                     .setMessage(invitation.optString("description", "") + "\nHết hạn: "
                             + auditTime(invitation.optString("expiresAt"))
                             + "\nCòn " + invitation.optInt("remainingUses") + " lượt tham gia.")
@@ -1363,7 +1546,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
             long next = page.optLong("nextBefore");
             if (next > 0) titles.add("Xem lời mời cũ hơn");
-            new MaterialAlertDialogBuilder(this).setTitle("Link và QR mời")
+            new SpaceDialogBuilder().setTitle("Link và QR mời")
                     .setItems(titles.toArray(new String[0]), (dialog, index) -> {
                         if (index == 0) { createInvite(base); return; }
                         if (index > items.length()) { manageInvites(base, next); return; }
@@ -1419,7 +1602,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 + "Sao chép hoặc chia sẻ link trước khi đóng. Bạn có thể thu hồi trong danh sách lời mời.");
         info.setPadding(0, dp(12), 0, dp(12));
         fields.addView(info);
-        new MaterialAlertDialogBuilder(this).setTitle("Link và QR đã tạo").setView(scrollForm(fields))
+        new SpaceDialogBuilder().setTitle("Link và QR đã tạo").setView(scrollForm(fields))
                 .setNegativeButton("Đóng", null)
                 .setPositiveButton("Sao chép link", (dialog, which) -> {
                     ClipboardManager clipboard = getSystemService(ClipboardManager.class);
@@ -1444,12 +1627,12 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
         }
         if (candidates.isEmpty()) {
-            new MaterialAlertDialogBuilder(this).setTitle("Chuyển quyền Owner")
+            new SpaceDialogBuilder().setTitle("Chuyển quyền Owner")
                     .setMessage("Thêm ít nhất một thành viên để chọn người tiếp quản.")
                     .setPositiveButton("Đóng", null).show();
             return;
         }
-        new MaterialAlertDialogBuilder(this).setTitle("Chọn người tiếp quản")
+        new SpaceDialogBuilder().setTitle("Chọn người tiếp quản")
                 .setItems(names.toArray(new String[0]), (dialog, index) -> {
                     JSONObject successor = candidates.get(index);
                     LinearLayout fields = form();
@@ -1594,7 +1777,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 String[] actions = category == null
                         ? new String[]{"Tạo kênh ở đây", "Sắp xếp kênh"}
                         : new String[]{"Tạo kênh ở đây", "Sắp xếp kênh", "Đổi tên danh mục", "Xóa danh mục"};
-                new MaterialAlertDialogBuilder(this).setTitle(name).setItems(actions, (dialog, choice) -> {
+                new SpaceDialogBuilder().setTitle(name).setItems(actions, (dialog, choice) -> {
                     if (choice == 0) createChannelDialog(base, refresh, categories, id);
                     else if (choice == 1) channelOrderDialog(channelsInCategory(allChannels, id), id, base, refresh);
                     else if (choice == 2) categoryNameDialog(category, base, refresh);
@@ -1617,7 +1800,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 100, InputType.TYPE_CLASS_TEXT);
         fields.addView(text("Tạo nhiều danh mục theo nhu cầu của nhóm; tối đa 100 danh mục trong một UniSpace.",
                 13, R.color.us_muted, false));
-        button(fields, "Gợi ý tên danh mục", () -> new MaterialAlertDialogBuilder(this).setTitle("Chọn tên gợi ý")
+        button(fields, "Gợi ý tên danh mục", () -> new SpaceDialogBuilder().setTitle("Chọn tên gợi ý")
                 .setItems(new String[]{"Thông báo", "Học tập", "Dự án", "Tài liệu", "Hỏi đáp", "Giải trí", "Hoạt động", "Khác"},
                         (dialog, selected) -> name.setText(new String[]{"Thông báo", "Học tập", "Dự án", "Tài liệu",
                                 "Hỏi đáp", "Giải trí", "Hoạt động", "Khác"}[selected]))
@@ -1727,7 +1910,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         String name = channel.optString("name");
         long conversationId = channel.optLong("conversationId");
         String idLabel = conversationId > 0 ? "ID hội thoại: " + conversationId : "Kênh chưa có hội thoại";
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder dialog = new SpaceDialogBuilder()
                 .setTitle("# " + name)
                 .setMessage((channel.optBoolean("isPrivate") ? "Kênh riêng tư · " : "")
                         + (channel.optBoolean("canSend", true) ? "Được nhắn" : "Chỉ đọc") + "\n" + idLabel)
@@ -1742,7 +1925,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 String path = base + "/channels/" + channel.optLong("id");
                 String[] actions = conversationId > 0
                         ? new String[]{"Sửa kênh", "Quyền kênh", "Chuyển danh mục", "Lưu trữ kênh"} : new String[]{"Sửa kênh"};
-                new MaterialAlertDialogBuilder(this).setTitle("# " + name)
+                new SpaceDialogBuilder().setTitle("# " + name)
                         .setItems(actions, (options, index) -> {
                             if (index == 0) {
                                 nameDialog("Sửa kênh", name, channel.optString("description", ""),
@@ -1864,7 +2047,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void archivedChannels(@Nullable JSONArray channels, String base, Runnable refresh) {
         if (channels == null || channels.length() == 0) {
-            new MaterialAlertDialogBuilder(this).setTitle("Kênh đã lưu trữ")
+            new SpaceDialogBuilder().setTitle("Kênh đã lưu trữ")
                     .setMessage("Chưa có kênh đã lưu trữ.").setPositiveButton("Đóng", null).show();
             return;
         }
@@ -1872,7 +2055,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         for (int i = 0; i < channels.length(); i++) {
             names[i] = "# " + channels.optJSONObject(i).optString("name");
         }
-        new MaterialAlertDialogBuilder(this).setTitle("Kênh đã lưu trữ")
+        new SpaceDialogBuilder().setTitle("Kênh đã lưu trữ")
                 .setItems(names, (dialog, index) -> {
                     JSONObject channel = channels.optJSONObject(index);
                     LinearLayout fields = form();
@@ -1892,7 +2075,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         java.util.List<String> choices = new java.util.ArrayList<>();
         if (canChange) choices.add("Đổi vai trò");
         if (canRemove) choices.add("Xóa khỏi UniSpace");
-        new MaterialAlertDialogBuilder(this).setTitle(member.optString("displayName"))
+        new SpaceDialogBuilder().setTitle(member.optString("displayName"))
                 .setItems(choices.toArray(new String[0]), (dialog, index) -> {
                     if ("Đổi vai trò".equals(choices.get(index))) chooseRole(roles, path, refresh);
                     else confirm("Xóa thành viên?", "Tài khoản sẽ mất quyền truy cập các kênh.",
@@ -1911,7 +2094,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
         }
         if (ids.isEmpty()) { showError("Không có vai trò thấp hơn có thể gán."); return; }
-        new MaterialAlertDialogBuilder(this).setTitle("Chọn vai trò")
+        new SpaceDialogBuilder().setTitle("Chọn vai trò")
                 .setItems(names.toArray(new String[0]), (dialog, index) -> run(
                         () -> api.spaces("PATCH", path, new JSONObject().put("roleId", ids.get(index))),
                         ignored -> refresh.run())).show();
@@ -1919,7 +2102,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void roleActions(JSONObject role, JSONArray roles, String base, Runnable refresh) {
         if (role.optBoolean("isSystem")) { editSystemRoleColor(role, base, refresh); return; }
-        new MaterialAlertDialogBuilder(this).setTitle(role.optString("name"))
+        new SpaceDialogBuilder().setTitle(role.optString("name"))
                 .setItems(new String[]{"Sửa vai trò", "Xóa vai trò"}, (dialog, index) -> {
                     if (index == 0) {
                         editRole(role, base, refresh);
@@ -1981,7 +2164,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         });
         String[] names = {"Xanh dương", "Tím", "Hồng", "Đỏ", "Cam", "Xanh lá", "Xám", "Mặc định"};
         String[] colors = {"#5865F2", "#7C3AED", "#DB2777", "#DC2626", "#D97706", "#15803D", "#64748B", ""};
-        button(fields, "Bảng màu", () -> new MaterialAlertDialogBuilder(this).setTitle("Chọn màu vai trò")
+        button(fields, "Bảng màu", () -> new SpaceDialogBuilder().setTitle("Chọn màu vai trò")
                 .setItems(names, (dialog, index) -> color.setText(colors[index])).setNegativeButton("Hủy", null).show());
         update.run();
         return color;
@@ -2099,7 +2282,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         error.setTextColor(getColor(R.color.us_danger));
         error.setVisibility(View.GONE);
         fields.addView(error);
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new SpaceDialogBuilder()
                 .setTitle(title).setView(scrollForm(fields)).setNegativeButton("Hủy", null)
                 .setPositiveButton(action, null).show();
         android.widget.Button save = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
@@ -2166,14 +2349,14 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void confirm(String title, String message, Runnable action) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message)
+        new SpaceDialogBuilder().setTitle(title).setMessage(message)
                 .setNegativeButton("Hủy", null)
                 .setPositiveButton("Xác nhận", (dialog, which) -> action.run()).show();
     }
 
     private void submitDialog(String title, LinearLayout fields, FormSubmit submit) {
         if (busy) return;
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new SpaceDialogBuilder()
                 .setTitle(title).setView(scrollForm(fields)).setNegativeButton("Hủy", null)
                 .setPositiveButton("Lưu", null).show();
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
@@ -2391,17 +2574,24 @@ public class UniSpaceActivity extends AppCompatActivity {
             localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
             return;
         }
-        busy = true;
+        boolean background = startingRealtimeRead;
+        if (background && backgroundLoading) return;
+        if (background) backgroundLoading = true;
+        else {
+            busy = true;
+            viewRevision++;
+            binding.spaceRefresh.setEnabled(false);
+            binding.spaceProgress.setVisibility(View.VISIBLE);
+            binding.spaceStatus.setVisibility(View.GONE);
+        }
+        RequestState state = new RequestState(background, accessRevision, viewRevision, realtimeScreenKey());
         boolean wasSignedIn = api.isSignedIn();
-        binding.spaceRefresh.setEnabled(false);
-        binding.spaceProgress.setVisibility(View.VISIBLE);
-        binding.spaceStatus.setVisibility(View.GONE);
         UniSpaceApi.IO.execute(() -> {
             try {
                 Object data = request.send();
-                finishRequest(() -> onSuccess.accept(data));
+                finishRequest(state, () -> onSuccess.accept(data));
             } catch (UniSpaceApi.ApiException error) {
-                finishRequest(() -> {
+                finishRequest(state, () -> {
                     if (wasSignedIn && !api.isSignedIn()) renderLogin();
                     if ("SPACE_NOT_FOUND".equals(error.code) && spaceId != 0) {
                         spaceId = 0;
@@ -2413,24 +2603,38 @@ public class UniSpaceActivity extends AppCompatActivity {
                     showError(error.getMessage(), onFailure);
                 });
             } catch (IOException error) {
-                finishRequest(() -> {
+                finishRequest(state, () -> {
                     if (wasSignedIn && !api.isSignedIn()) renderLogin();
                     showError("Không kết nối được backend. Kiểm tra server cổng 3000 rồi thử lại.", onFailure);
                 });
             } catch (JSONException error) {
-                finishRequest(() -> showError("Dữ liệu phản hồi từ backend chưa hợp lệ.", onFailure));
+                finishRequest(state, () -> showError("Dữ liệu phản hồi từ backend chưa hợp lệ.", onFailure));
             }
         });
     }
 
-    private void finishRequest(Runnable update) {
+    private void finishRequest(RequestState state, Runnable update) {
         runOnUiThread(() -> {
+            if (state.background) backgroundLoading = false;
             if (isFinishing() || isDestroyed()) return;
-            busy = false;
-            binding.spaceRefresh.setEnabled(true);
-            binding.spaceProgress.setVisibility(View.GONE);
-            update.run();
-            drainIconPick();
+            if (state.background) {
+                boolean current = realtime != null && state.access == accessRevision && state.view == viewRevision
+                        && state.screen.equals(realtimeScreenKey()) && canApplyRealtime();
+                if (current) {
+                    captureRealtimePosition();
+                    update.run();
+                    restoreRealtimePosition();
+                } else if (!api.isSignedIn()) renderLogin();
+                else if (realtime != null) realtime.signal();
+            } else {
+                busy = false;
+                binding.spaceRefresh.setEnabled(true);
+                binding.spaceProgress.setVisibility(View.GONE);
+                if (state.access == accessRevision) update.run();
+                else if (!api.isSignedIn()) renderLogin();
+                drainIconPick();
+            }
+            if (realtime != null) realtime.poke();
         });
     }
 
