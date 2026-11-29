@@ -44,6 +44,17 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     response.status(status).json({ success: true, data });
   };
 
+  const templateKey = (request) => z.string().regex(/^(classroom|club|project|saved-[1-9][0-9]{0,15})$/)
+    .parse(request.params.templateKey);
+  router.get('/templates', respond((request) => spaceService.templates.list(actor(request))));
+  router.get('/templates/:templateKey', respond((request) => spaceService.templates.preview(actor(request), templateKey(request))));
+  router.post('/templates/:templateKey/create', validateBody(spaceInput.strict()),
+    respond((request) => spaceService.templates.create(actor(request), templateKey(request), request.body), 201));
+  router.delete('/templates/:templateKey',
+    respond((request) => spaceService.templates.remove(actor(request), templateKey(request))));
+  router.post('/:spaceId/templates', validateBody(spaceInput.strict()),
+    respond((request) => spaceService.templates.save(spaceId(request), actor(request), request.body), 201));
+
   router.get('/member-invitations', respond((request) => spaceService.listIncomingMemberInvitations(
     actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
   )));

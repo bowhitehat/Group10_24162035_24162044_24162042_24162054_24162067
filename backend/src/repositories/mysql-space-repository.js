@@ -44,6 +44,36 @@ export class MySqlSpaceRepository {
     return result;
   }
 
+  lockTemplateOwner(userId) {
+    return this.rows('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+  }
+
+  listTemplates(userId, forUpdate = false) {
+    return this.rows(`SELECT id, name, description, created_at AS createdAt,
+      JSON_LENGTH(configuration, '$.categories') AS categoryCount,
+      JSON_LENGTH(configuration, '$.channels') AS channelCount,
+      JSON_LENGTH(configuration, '$.roles') AS roleCount
+      FROM space_templates WHERE owner_id = ? ORDER BY id DESC LIMIT 50` + (forUpdate ? ' FOR UPDATE' : ''), [userId]);
+  }
+
+  async findTemplate(userId, id, forUpdate = false) {
+    const [row] = await this.rows(`SELECT id, name, description, configuration, created_at AS createdAt
+      FROM space_templates WHERE owner_id = ? AND id = ?` + (forUpdate ? ' FOR UPDATE' : ''), [userId, id]);
+    if (!row) return null;
+    return { ...row, configuration: typeof row.configuration === 'string'
+      ? JSON.parse(row.configuration) : row.configuration };
+  }
+
+  async createTemplate(userId, { name, description, configuration }) {
+    const row = await this.rows(`INSERT INTO space_templates (owner_id, name, description, configuration)
+      VALUES (?, ?, ?, ?)`, [userId, name, description, JSON.stringify(configuration)]);
+    return this.findTemplate(userId, row.insertId);
+  }
+
+  deleteTemplate(userId, id) {
+    return this.rows('DELETE FROM space_templates WHERE owner_id = ? AND id = ?', [userId, id]);
+  }
+
   appendAudit(spaceId, actorId, action, targetId, summary, details) {
     return this.rows(`INSERT INTO space_audit_logs
       (space_id, actor_id, actor_name, actor_username, action, target_id, summary, details, created_at)
@@ -358,14 +388,14 @@ export class MySqlSpaceRepository {
       WHERE ch.space_id = ? AND r.user_id = ?`, [spaceId, userId]);
   }
 
-  async createChannel(spaceId, userId, { name, description }) {
+  async createChannel(spaceId, userId, { name, description, type = 'TEXT' }) {
     const conversation = await this.rows(
       "INSERT INTO conversations (type, title, created_by) VALUES ('GROUP', ?, ?)", [name, userId],
     );
     const conversationId = conversation.insertId;
-    const channel = await this.rows(`INSERT INTO channels (space_id, conversation_id, name, description, created_by)
-      VALUES (?, ?, ?, ?, ?)`, [spaceId, conversationId, name, description, userId]);
-    return { id: channel.insertId, spaceId, conversationId, name, description, type: 'TEXT' };
+    const channel = await this.rows(`INSERT INTO channels (space_id, conversation_id, name, description, created_by, type)
+      VALUES (?, ?, ?, ?, ?, ?)`, [spaceId, conversationId, name, description, userId, type]);
+    return { id: channel.insertId, spaceId, conversationId, name, description, type };
   }
 
   async updateChannel(channel, { name, description }) {
