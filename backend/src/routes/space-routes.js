@@ -55,6 +55,28 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
   router.post('/:spaceId/templates', validateBody(spaceInput.strict()),
     respond((request) => spaceService.templates.save(spaceId(request), actor(request), request.body), 201));
 
+  router.get('/join-requests/mine', respond((request) => spaceService.joinRequests.mine(
+    actor(request), request.query.before == null ? undefined : id.parse(request.query.before))));
+  router.post('/join-requests/:requestId/withdraw', validateBody(z.object({}).strict()),
+    respond((request) => spaceService.joinRequests.withdraw(actor(request), id.parse(request.params.requestId))));
+  router.get('/:spaceId/join-policy', respond((request) => spaceService.joinRequests.settings(spaceId(request), actor(request))));
+  router.patch('/:spaceId/join-policy', validateBody(z.object({
+    enabled: z.boolean(),
+    questions: z.array(z.object({
+      prompt: z.string().trim().min(1).max(200).transform((value) => value.normalize('NFC')),
+      required: z.boolean().default(true),
+    }).strict()).max(5),
+  }).strict()), respond((request) => spaceService.joinRequests.settings(spaceId(request), actor(request), request.body)));
+  router.get('/:spaceId/join-requests', respond((request) => spaceService.joinRequests.list(
+    spaceId(request), actor(request), z.object({
+      before: id.optional(),
+      status: z.enum(['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'SUPERSEDED']).default('PENDING'),
+    }).strict().parse(request.query))));
+  router.post('/:spaceId/join-requests/:requestId/review', validateBody(z.object({
+    action: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(500).default(''),
+  }).strict()), respond((request) => spaceService.joinRequests.review(
+    spaceId(request), actor(request), id.parse(request.params.requestId), request.body)));
+
   router.get('/member-invitations', respond((request) => spaceService.listIncomingMemberInvitations(
     actor(request), request.query.before == null ? undefined : id.parse(request.query.before),
   )));
@@ -88,6 +110,10 @@ export function createSpaceRouter({ spaceService, requireAuth }) {
     standardHeaders: true, legacyHeaders: false,
     message: { success: false, error: { code: 'INVITE_RATE_LIMIT', message: 'Bạn thao tác quá nhanh, vui lòng thử lại sau' } },
   });
+  router.post('/invites/apply', inviteLimiter, validateBody(z.object({
+    token: inviteToken.shape.token, policyVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    answers: z.array(z.object({ questionId: z.uuid(), answer: z.string().trim().max(1000) }).strict()).max(5),
+  }).strict()), respond((request) => spaceService.joinRequests.submit(actor(request), request.body.token, request.body), 201));
   router.post('/invites/preview', inviteLimiter, validateBody(inviteToken),
     respond((request) => spaceService.useInvite(actor(request), request.body.token)));
   router.post('/invites/accept', inviteLimiter, validateBody(inviteToken),

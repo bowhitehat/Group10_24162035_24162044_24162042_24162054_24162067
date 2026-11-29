@@ -564,6 +564,40 @@ CREATE TABLE IF NOT EXISTS `channel_category_assignments` (
     FOREIGN KEY (`category_id`) REFERENCES `channel_categories` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- TV3 admission policies and immutable application answers. Existing Spaces remain invite-only.
+CREATE TABLE IF NOT EXISTS `space_join_policies` (
+  `space_id` BIGINT UNSIGNED NOT NULL,
+  `enabled` BOOLEAN NOT NULL DEFAULT FALSE,
+  `version` INT UNSIGNED NOT NULL DEFAULT 1,
+  `questions` JSON NOT NULL,
+  PRIMARY KEY (`space_id`),
+  FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `space_join_requests` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `space_id` BIGINT UNSIGNED NOT NULL,
+  `applicant_id` BIGINT UNSIGNED NOT NULL,
+  `invite_id` BIGINT UNSIGNED NULL,
+  `policy_version` INT UNSIGNED NOT NULL,
+  `answers` JSON NOT NULL,
+  `status` ENUM('PENDING','APPROVED','REJECTED','WITHDRAWN','EXPIRED','SUPERSEDED') NOT NULL DEFAULT 'PENDING',
+  `pending_applicant_id` BIGINT UNSIGNED GENERATED ALWAYS AS (IF(`status` = 'PENDING', `applicant_id`, NULL)) VIRTUAL,
+  `reviewer_id` BIGINT UNSIGNED NULL,
+  `review_note` VARCHAR(500) NOT NULL DEFAULT '',
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `expires_at` DATETIME(3) NOT NULL,
+  `resolved_at` DATETIME(3) NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_space_join_pending` (`space_id`, `pending_applicant_id`),
+  KEY `idx_space_join_queue` (`space_id`, `status`, `id`),
+  KEY `idx_space_join_applicant` (`applicant_id`, `id`),
+  FOREIGN KEY (`space_id`) REFERENCES `spaces` (`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`applicant_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`invite_id`) REFERENCES `space_invites` (`id`) ON DELETE SET NULL,
+  FOREIGN KEY (`reviewer_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Private, versioned configuration snapshots; never references source Space data.
 CREATE TABLE IF NOT EXISTS `space_templates` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

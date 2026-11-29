@@ -50,6 +50,10 @@ public class UniSpaceActivity extends AppCompatActivity {
             });
     private boolean busy;
     private boolean viewingAudit;
+    private boolean viewingJoinRequests;
+    private long joinReviewSpaceId;
+    private long joinRequestsBefore;
+    private boolean joinRequestsAll;
     private boolean viewingMemberInvitations;
     private long memberInvitationsBefore;
     private int selectedTab;
@@ -101,6 +105,10 @@ public class UniSpaceActivity extends AppCompatActivity {
             iconEditSpaceId = savedInstanceState.getLong("iconEditSpaceId");
             pendingIconUri = savedInstanceState.getString("pendingIconUri");
             viewingAudit = savedInstanceState.getBoolean("viewingAudit");
+            viewingJoinRequests = savedInstanceState.getBoolean("viewingJoinRequests");
+            joinReviewSpaceId = savedInstanceState.getLong("joinReviewSpaceId");
+            joinRequestsBefore = savedInstanceState.getLong("joinRequestsBefore");
+            joinRequestsAll = savedInstanceState.getBoolean("joinRequestsAll");
             viewingMemberInvitations = savedInstanceState.getBoolean("viewingMemberInvitations");
             memberInvitationsBefore = savedInstanceState.getLong("memberInvitationsBefore");
             selectedTab = savedInstanceState.getInt("selectedTab");
@@ -113,7 +121,10 @@ public class UniSpaceActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (viewingMemberInvitations) {
+                if (viewingJoinRequests) {
+                    if (joinReviewSpaceId == 0) loadList();
+                    else loadSpace(joinReviewSpaceId);
+                } else if (viewingMemberInvitations) {
                     loadList();
                 } else if (viewingAudit) {
                     loadSpace(spaceId);
@@ -136,6 +147,10 @@ public class UniSpaceActivity extends AppCompatActivity {
         outState.putLong("iconEditSpaceId", iconEditSpaceId);
         outState.putString("pendingIconUri", pendingIconUri);
         outState.putBoolean("viewingAudit", viewingAudit);
+        outState.putBoolean("viewingJoinRequests", viewingJoinRequests);
+        outState.putLong("joinReviewSpaceId", joinReviewSpaceId);
+        outState.putLong("joinRequestsBefore", joinRequestsBefore);
+        outState.putBoolean("joinRequestsAll", joinRequestsAll);
         outState.putBoolean("viewingMemberInvitations", viewingMemberInvitations);
         outState.putLong("memberInvitationsBefore", memberInvitationsBefore);
         outState.putInt("selectedTab", selectedTab);
@@ -151,6 +166,8 @@ public class UniSpaceActivity extends AppCompatActivity {
             renderLogin();
         } else if (pendingInvite != null) {
             previewInvite(pendingInvite);
+        } else if (viewingJoinRequests) {
+            loadJoinRequests(joinReviewSpaceId, joinRequestsBefore, joinRequestsAll);
         } else if (viewingMemberInvitations) {
             loadMemberInvitationInbox(memberInvitationsBefore);
         } else if (spaceId == 0) {
@@ -167,6 +184,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 .putString("pending_space_invite", pendingInvite).apply();
         viewingAudit = false;
         viewingMemberInvitations = false;
+            viewingJoinRequests = false;
         spaceId = 0;
         resetContent("UniSpace");
         renderRail();
@@ -191,6 +209,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             selectedTab = 0;
             viewingAudit = false;
             viewingMemberInvitations = false;
+            viewingJoinRequests = false;
             knownSpaces = data.optJSONArray("spaces");
             resetContent("UniSpace");
             binding.spaceSubtitle.setText("Không gian của bạn");
@@ -200,6 +219,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                     "Kết nối với nhóm, trao đổi ý tưởng và cùng nhau hoàn thành công việc.");
             button(binding.spaceContent, "+ Tạo UniSpace", this::loadTemplatePicker);
             button(binding.spaceContent, "Tham gia bằng lời mời", this::enterInvite);
+            button(binding.spaceContent, "Đơn xin tham gia của tôi", () -> loadJoinRequests(0, 0, true));
             JSONObject incoming = data.optJSONObject("invitations");
             JSONArray incomingItems = incoming.optJSONArray("items");
             String incomingCount = String.valueOf(incomingItems.length()) + (incoming.isNull("nextBefore") ? "" : "+");
@@ -365,6 +385,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             viewingAudit = false;
             JSONObject data = (JSONObject) result;
             viewingMemberInvitations = false;
+            viewingJoinRequests = false;
             knownSpaces = data.optJSONArray("list");
             renderSpace(data.optJSONObject("space"));
         });
@@ -436,6 +457,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                 button(binding.spaceContent, "+ Mời từ danh bạ", () -> inviteFromFriends(base));
                 button(binding.spaceContent, "Lời mời đã gửi", () -> sentMemberInvitations(base, 0));
                 button(binding.spaceContent, "Link và QR mời", () -> manageInvites(base, null));
+                button(binding.spaceContent, "Yêu cầu tham gia (" + space.optInt("joinRequestsPending") + ")",
+                        () -> loadJoinRequests(spaceId, 0, false));
             }
             // A deleted/replaced role must not leave an invisible, stale filter after refresh.
             if (memberRoleId != 0 && findRole(roles, memberRoleId) == null) memberRoleId = 0;
@@ -492,6 +515,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             }
             if (owner) {
                 label("Quản lý UniSpace", true);
+                button(binding.spaceContent, "Điều kiện tham gia", () -> joinPolicyDialog(base, refresh));
                 button(binding.spaceContent, "Lưu UniSpace thành mẫu", () -> saveTemplate(space, refresh));
                 button(binding.spaceContent, "Ảnh đại diện UniSpace", () -> editSpaceIcon(space));
                 button(binding.spaceContent, "Sửa thông tin UniSpace", () -> nameDialog(
@@ -1092,6 +1116,187 @@ public class UniSpaceActivity extends AppCompatActivity {
         getIntent().removeExtra("invite_token");
     }
 
+    private void joinPolicyDialog(String base, Runnable refresh) {
+        run(() -> api.spaces("GET", base + "/join-policy", null), result -> {
+            JSONObject policy = (JSONObject) result;
+            LinearLayout fields = form();
+            CheckBox enabled = new CheckBox(this);
+            enabled.setText("Bật duyệt khi vào bằng link/QR");
+            enabled.setChecked(policy.optBoolean("enabled"));
+            fields.addView(enabled);
+            fields.addView(text("Tối đa 5 câu hỏi. Bỏ trống câu không dùng. Đơn chờ duyệt chưa được xem kênh. "
+                    + "Lời mời trực tiếp từ quản trị qua danh bạ vẫn dùng như trước.", 12, R.color.us_muted, false));
+            JSONArray old = policy.optJSONArray("questions");
+            EditText[] prompts = new EditText[5];
+            CheckBox[] required = new CheckBox[5];
+            for (int i = 0; i < 5; i++) {
+                JSONObject question = old == null ? null : old.optJSONObject(i);
+                String initial = question == null ? (i == 0 ? "Bạn muốn tham gia UniSpace vì lý do gì?" : "")
+                        : question.optString("prompt");
+                prompts[i] = field(fields, "Câu hỏi " + (i + 1), initial, 200, InputType.TYPE_CLASS_TEXT);
+                required[i] = new CheckBox(this);
+                required[i].setText("Bắt buộc câu " + (i + 1));
+                required[i].setChecked(question == null || question.optBoolean("required"));
+                fields.addView(required[i]);
+            }
+            mutationDialog("Điều kiện tham gia", "Lưu điều kiện", fields, "PATCH", base + "/join-policy", () -> {
+                JSONArray questions = new JSONArray();
+                for (int i = 0; i < prompts.length; i++) {
+                    String prompt = UiUtils.text(prompts[i].getText());
+                    if (!prompt.isEmpty()) questions.put(new JSONObject().put("prompt", prompt).put("required", required[i].isChecked()));
+                }
+                if (enabled.isChecked() && questions.length() == 0) {
+                    prompts[0].setError("Thêm ít nhất một câu hỏi"); prompts[0].requestFocus(); return null;
+                }
+                return new JSONObject().put("enabled", enabled.isChecked()).put("questions", questions);
+            }, refresh);
+        });
+    }
+
+    private String joinStatus(String status) {
+        switch (status) {
+            case "PENDING": return "Chờ duyệt";
+            case "APPROVED": return "Đã chấp nhận";
+            case "REJECTED": return "Đã từ chối";
+            case "WITHDRAWN": return "Đã rút đơn";
+            case "EXPIRED": return "Đơn hoặc lời mời đã hết hiệu lực";
+            case "SUPERSEDED": return "Đã tham gia bằng cách khác";
+            default: return status;
+        }
+    }
+
+    private void loadJoinRequests(long reviewSpaceId, long before, boolean all) {
+        String path = reviewSpaceId == 0 ? "/join-requests/mine" : "/" + reviewSpaceId + "/join-requests";
+        path += reviewSpaceId == 0 ? "?" : "?status=" + (all ? "ALL" : "PENDING") + "&";
+        if (before > 0) path += "before=" + before;
+        String requestPath = path;
+        run(() -> api.spaces("GET", requestPath, null), result -> {
+            JSONObject page = (JSONObject) result;
+            viewingAudit = false;
+            viewingMemberInvitations = false;
+            viewingJoinRequests = true;
+            joinReviewSpaceId = reviewSpaceId;
+            joinRequestsBefore = before;
+            joinRequestsAll = all;
+            spaceId = reviewSpaceId;
+            resetContent(reviewSpaceId == 0 ? "Đơn của tôi" : "Yêu cầu tham gia");
+            binding.spaceSubtitle.setText(reviewSpaceId == 0 ? "Theo dõi kết quả xét duyệt" : "Xét duyệt thành viên mới");
+            renderRail();
+            profile(reviewSpaceId == 0 ? "Tài khoản Zolo" : "Quản lý thành viên");
+            hero("THAM GIA UNISPACE", reviewSpaceId == 0 ? "Đơn xin tham gia" : "Duyệt thành viên",
+                    reviewSpaceId == 0 ? "Bạn chỉ có quyền vào nhóm sau khi đơn được chấp nhận."
+                            : "Xem câu trả lời và quyết định ai được tham gia UniSpace.");
+            if (reviewSpaceId > 0) button(binding.spaceContent, all ? "Chỉ xem đơn chờ duyệt" : "Xem tất cả đơn",
+                    () -> loadJoinRequests(reviewSpaceId, 0, !all));
+            JSONArray items = page.optJSONArray("items");
+            if (items.length() == 0) empty(binding.spaceContent, "Chưa có đơn", "Đơn xin tham gia sẽ xuất hiện tại đây.");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                LinearLayout row = card(binding.spaceContent,
+                        reviewSpaceId == 0 ? item.optString("spaceName") : item.optString("displayName") + " (@" + item.optString("username") + ")",
+                        joinStatus(item.optString("status")) + "\nGửi lúc " + auditTime(item.optString("createdAt")),
+                        () -> showJoinRequest(item, reviewSpaceId == 0));
+                row.setContentDescription("Mở đơn tham gia " + item.optLong("id"));
+            }
+            long next = page.optLong("nextBefore");
+            if (next > 0) button(binding.spaceContent, "Xem đơn cũ hơn", () -> loadJoinRequests(reviewSpaceId, next, all));
+            if (before > 0) button(binding.spaceContent, "Về đơn mới nhất", () -> loadJoinRequests(reviewSpaceId, 0, all));
+        });
+    }
+
+    private void showJoinRequest(JSONObject item, boolean mine) {
+        final androidx.appcompat.app.AlertDialog[] details = new androidx.appcompat.app.AlertDialog[1];
+        LinearLayout fields = form();
+        fields.addView(text(joinStatus(item.optString("status")), 16, R.color.us_accent_text, true));
+        fields.addView(text(item.optString("displayName") + " · @" + item.optString("username"), 13, R.color.us_text, true));
+        JSONArray answers = item.optJSONArray("answers");
+        for (int i = 0; answers != null && i < answers.length(); i++) {
+            JSONObject answer = answers.optJSONObject(i);
+            card(fields, answer.optString("prompt") + (answer.optBoolean("required") ? " *" : ""),
+                    answer.optString("answer").isEmpty() ? "Không trả lời" : answer.optString("answer"), null);
+        }
+        String note = item.optString("reviewNote");
+        if (!note.isEmpty()) card(fields, "Ghi chú xét duyệt", note, null);
+        fields.addView(text("Gửi: " + auditTime(item.optString("createdAt")) + "\nHạn xử lý: "
+                + auditTime(item.optString("expiresAt")), 12, R.color.us_muted, false));
+        if (!item.isNull("resolvedAt")) fields.addView(text("Xử lý: " + auditTime(item.optString("resolvedAt")),
+                12, R.color.us_muted, false));
+        if (!mine && item.optString("status").equals("PENDING")) {
+            button(fields, "Chấp nhận", () -> {
+                details[0].dismiss();
+                binding.getRoot().post(() -> reviewJoinRequest(item, true));
+            });
+            button(fields, "Từ chối", () -> {
+                details[0].dismiss();
+                binding.getRoot().post(() -> reviewJoinRequest(item, false));
+            });
+        }
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(mine ? item.optString("spaceName") : "Xem đơn tham gia")
+                .setView(scrollForm(fields)).setNegativeButton("Đóng", null);
+        if (mine && item.optString("status").equals("PENDING")) {
+            dialog.setPositiveButton("Rút đơn", (view, which) -> binding.getRoot().post(() -> confirm("Rút đơn tham gia?",
+                    "Bạn có thể gửi đơn mới qua lời mời còn hiệu lực.",
+                    () -> mutate("POST", "/join-requests/" + item.optLong("id") + "/withdraw", new JSONObject(),
+                            () -> loadJoinRequests(0, 0, true)))));
+        } else if (mine && item.optBoolean("joined")) {
+            dialog.setPositiveButton("Mở UniSpace", (view, which) -> loadSpace(item.optLong("spaceId")));
+        }
+        details[0] = dialog.show();
+    }
+
+    private void reviewJoinRequest(JSONObject item, boolean approve) {
+        LinearLayout fields = form();
+        fields.addView(text((approve ? "Thêm " : "Từ chối ") + item.optString("displayName")
+                + (approve ? " vào UniSpace với vai trò Member." : ". Người gửi sẽ thấy kết quả và ghi chú."),
+                14, R.color.us_text, false));
+        EditText note = field(fields, "Ghi chú cho người gửi", "", 500,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        mutationDialog(approve ? "Chấp nhận yêu cầu?" : "Từ chối yêu cầu?", approve ? "Chấp nhận" : "Từ chối",
+                fields, "POST", "/" + joinReviewSpaceId + "/join-requests/" + item.optLong("id") + "/review",
+                () -> new JSONObject().put("action", approve ? "APPROVE" : "REJECT").put("note", UiUtils.text(note.getText())),
+                () -> loadJoinRequests(joinReviewSpaceId, 0, joinRequestsAll));
+    }
+
+    private void joinApplicationForm(String token, JSONObject invitation) {
+        JSONObject policy = invitation.optJSONObject("joinPolicy");
+        JSONArray questions = policy.optJSONArray("questions");
+        LinearLayout fields = form();
+        fields.addView(text("Trả lời câu hỏi của " + invitation.optString("name")
+                + ". Bạn chưa được xem kênh cho đến khi đơn được duyệt.", 13, R.color.us_muted, false));
+        EditText[] answers = new EditText[questions.length()];
+        for (int i = 0; i < questions.length(); i++) {
+            JSONObject question = questions.optJSONObject(i);
+            fields.addView(text(question.optString("prompt") + (question.optBoolean("required") ? " *" : ""),
+                    14, R.color.us_text, true));
+            answers[i] = field(fields, "Trả lời câu " + (i + 1), "", 1000,
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        }
+        final androidx.appcompat.app.AlertDialog[] dialog = new androidx.appcompat.app.AlertDialog[1];
+        button(fields, "Tải lại câu hỏi", () -> {
+            if (dialog[0] != null) dialog[0].dismiss();
+            previewInvite(token);
+        });
+        dialog[0] = mutationDialog("Gửi yêu cầu tham gia", "Gửi đơn", fields, "POST", "/invites/apply", () -> {
+            JSONArray payload = new JSONArray();
+            for (int i = 0; i < answers.length; i++) {
+                JSONObject question = questions.optJSONObject(i);
+                String answer = UiUtils.text(answers[i].getText());
+                if (question.optBoolean("required") && answer.isEmpty()) {
+                    answers[i].setError("Câu hỏi bắt buộc"); answers[i].requestFocus(); return null;
+                }
+                payload.put(new JSONObject().put("questionId", question.optString("id")).put("answer", answer));
+            }
+            return new JSONObject().put("token", token).put("policyVersion", policy.optInt("version")).put("answers", payload);
+        }, () -> { clearInvite(); loadJoinRequests(0, 0, true); });
+        if (dialog[0] != null) {
+            dialog[0].getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
+                dialog[0].dismiss(); clearInvite(); loadList();
+            });
+            dialog[0].setOnCancelListener(view -> { clearInvite(); loadList(); });
+        }
+    }
+
     private void previewInvite(String token) {
         pendingInvite = token;
         if (knownSpaces.length() == 0) {
@@ -1103,6 +1308,22 @@ public class UniSpaceActivity extends AppCompatActivity {
         }
         run(() -> api.spaces("POST", "/invites/preview", new JSONObject().put("token", token)), result -> {
             JSONObject invitation = (JSONObject) result;
+            JSONObject policy = invitation.optJSONObject("joinPolicy");
+            JSONObject request = invitation.optJSONObject("joinRequest");
+            if (!invitation.optBoolean("alreadyMember") && policy != null && policy.optBoolean("enabled")) {
+                boolean pending = request != null && request.optString("status").equals("PENDING");
+                new MaterialAlertDialogBuilder(this).setTitle("Lời mời: " + invitation.optString("name"))
+                        .setMessage(invitation.optString("description") + "\nNhóm yêu cầu xét duyệt trước khi tham gia. "
+                                + (pending ? "Bạn đã có đơn chờ duyệt." : "Bạn cần trả lời " + policy.optJSONArray("questions").length() + " câu hỏi.")
+                                + "\nLời mời hết hạn: " + auditTime(invitation.optString("expiresAt")))
+                        .setNegativeButton("Hủy", (dialog, which) -> { clearInvite(); loadList(); })
+                        .setOnCancelListener(dialog -> { clearInvite(); loadList(); })
+                        .setPositiveButton(pending ? "Xem đơn đã gửi" : "Gửi yêu cầu", (dialog, which) -> {
+                            if (pending) { clearInvite(); loadJoinRequests(0, 0, true); }
+                            else joinApplicationForm(token, invitation);
+                        }).show();
+                return;
+            }
             new MaterialAlertDialogBuilder(this).setTitle("Lời mời: " + invitation.optString("name"))
                     .setMessage(invitation.optString("description", "") + "\nHết hạn: "
                             + auditTime(invitation.optString("expiresAt"))
