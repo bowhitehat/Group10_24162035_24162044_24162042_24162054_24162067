@@ -1,3 +1,4 @@
+import { setupSpaceSocket } from './space-socket.js';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { readFileSync, existsSync } from 'node:fs';
@@ -39,9 +40,10 @@ if (existsSync(certPath) && existsSync(keyPath)) {
   }
 }
 
-if (container.chatService || container.callService) {
+if (container.spaceService || container.chatService || container.callService) {
   const io = new SocketIO(httpServer, { cors: { origin: '*' } });
   setupChatSocket(io, container);
+  setupSpaceSocket(io, container);
   if (config.collaboration.realtimeEnabled && container.collaboration) {
     setupCollaborationSocket(io, container);
   }

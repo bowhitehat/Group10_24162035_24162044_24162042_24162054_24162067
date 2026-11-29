@@ -1,3 +1,4 @@
+import { SpaceChanges, publishSpaceChanges } from '../services/space-changes.js';
 import { hydrateJoinRequest } from '../services/space-join-state.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -32,19 +33,22 @@ function mapRole(row) {
 export class MySqlSpaceRepository {
   constructor(db, { includeCollaborationGroups = false } = {}) {
     this.db = db;
+    this.changes = new SpaceChanges();
+    this.publishChange = null;
     this.includeCollaborationGroups = includeCollaborationGroups;
   }
 
   async transaction(action) {
     const connection = await this.db.getConnection();
+    let result, changes;
     try {
       await connection.beginTransaction();
       const tx = new MySqlSpaceRepository(connection, {
         includeCollaborationGroups: this.includeCollaborationGroups,
       });
-      const result = await action(tx);
+      result = await action(tx);
       await connection.commit();
-      return result;
+      changes = tx.changes;
     } catch (error) {
       await connection.rollback();
       if (error.code === 'ER_DUP_ENTRY') {
@@ -54,6 +58,21 @@ export class MySqlSpaceRepository {
     } finally {
       connection.release();
     }
+    // Release the writer connection before the publisher rechecks access (also works with pool size 1).
+    await publishSpaceChanges(this.publishChange, changes);
+    return result;
+  }
+
+  async realtimeMemberIds(spaceId) {
+    const rows = await this.rows('SELECT user_id AS userId FROM space_members WHERE space_id = ? AND left_at IS NULL', [spaceId]);
+    return rows.map((row) => row.userId);
+  }
+
+  async realtimeSessionActive(userId, sessionId) {
+    const rows = await this.rows(`SELECT a.id FROM auth_sessions a JOIN users u ON u.id = a.user_id
+      WHERE a.id = ? AND a.user_id = ? AND a.revoked_at IS NULL AND a.expires_at > ?
+        AND u.account_status = 'ACTIVE' FOR SHARE`, [sessionId, userId, new Date()]);
+    return rows.length > 0;
   }
 
   async rows(sql, values) {
@@ -150,6 +169,7 @@ export class MySqlSpaceRepository {
   }
 
   appendAudit(spaceId, actorId, action, targetId, summary, details) {
+    this.changes.audit(spaceId, actorId, action, targetId, details);
     return this.rows(`INSERT INTO space_audit_logs
       (space_id, actor_id, actor_name, actor_username, action, target_id, summary, details, created_at)
       SELECT ?, id, display_name, username, ?, ?, ?, ?, UTC_TIMESTAMP(3) FROM users WHERE id = ?`,
@@ -373,12 +393,14 @@ export class MySqlSpaceRepository {
   }
 
   setMember(spaceId, userId, roleId) {
+    this.changes.record(spaceId, { access: [userId] });
     return this.rows(`INSERT INTO space_members (space_id, user_id, role_id) VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE role_id = ?, joined_at = IF(left_at IS NULL, joined_at, NOW(3)), left_at = NULL`,
     [spaceId, userId, roleId, roleId]);
   }
 
   removeMember(spaceId, userId) {
+    this.changes.record(spaceId, { access: [userId] });
     return this.rows('UPDATE space_members SET left_at = NOW(3) WHERE space_id = ? AND user_id = ?',
       [spaceId, userId]);
   }

@@ -1,22 +1,40 @@
+import { SpaceChanges, publishSpaceChanges } from '../services/space-changes.js';
 import { hydrateJoinRequest } from '../services/space-join-state.js';
 
 export class MemorySpaceRepository {
   constructor(users) {
     this.users = users;
+    this.changes = new SpaceChanges();
+    this.publishChange = null;
     this.data = { joinPolicies: [], joinRequests: [], nextJoinRequestId: 1, templates: [], nextTemplateId: 1, categories: [], nextCategoryId: 1, spaces: [], roles: [], channels: [], members: [], conversationMembers: [], auditLogs: [], invites: [], memberInvitations: [], nextMemberInvitationId: 1, nextInviteId: 1, nextAuditId: 1, nextRoleId: 1 };
     this.pending = Promise.resolve();
   }
 
   transaction(action) {
-    const pending = this.pending.then(async () => {
+    const committed = this.pending.then(async () => {
       const tx = new MemorySpaceRepository(this.users);
       tx.data = structuredClone(this.data);
       const result = await action(tx);
       this.data = tx.data;
+      return { result, changes: tx.changes };
+    });
+    // Finish the serialization slot before notifying: publishing may itself read in a transaction.
+    this.pending = committed.then(() => {}, () => {});
+    return committed.then(async ({ result, changes }) => {
+      await publishSpaceChanges(this.publishChange, changes);
       return result;
     });
-    this.pending = pending.catch(() => {});
-    return pending;
+  }
+
+  realtimeMemberIds(spaceId) {
+    return this.data.members.filter((member) => member.spaceId === spaceId).map((member) => member.userId);
+  }
+
+  async realtimeSessionActive(userId, sessionId) {
+    const session = await this.users.findSessionById(sessionId);
+    const user = await this.users.findUserById(userId);
+    return Boolean(user?.accountStatus === 'ACTIVE' && session?.userId === userId && !session.revokedAt
+      && Date.parse(session.expiresAt) > Date.now());
   }
 
   getJoinPolicy(spaceId) {
@@ -111,6 +129,7 @@ export class MemorySpaceRepository {
   }
 
   async appendAudit(spaceId, actorId, action, targetId, summary, details) {
+    this.changes.audit(spaceId, actorId, action, targetId, details);
     const actor = await this.users.findUserById(actorId);
     this.data.auditLogs.push({
       id: this.data.nextAuditId++, spaceId, actorId, actorName: actor.displayName,
@@ -238,6 +257,7 @@ export class MemorySpaceRepository {
   createSpace(ownerId, { name, description }) {
     const space = { id: this.data.spaces.length + 1, ownerId, name, description, visibility: 'INVITE_ONLY', iconUrl: null };
     this.data.spaces.push(space);
+    this.changes.record(space.id);
     return space;
   }
 
@@ -299,11 +319,13 @@ export class MemorySpaceRepository {
   }
 
   setMember(spaceId, userId, roleId) {
+    this.changes.record(spaceId, { access: [userId] });
     this.removeMember(spaceId, userId);
     this.data.members.push({ spaceId, userId, roleId });
   }
 
   removeMember(spaceId, userId) {
+    this.changes.record(spaceId, { access: [userId] });
     this.data.members = this.data.members.filter((member) => member.spaceId !== spaceId || member.userId !== userId);
   }
 

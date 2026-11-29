@@ -1,3 +1,4 @@
+import { setupSpaceSocket } from '../src/space-socket.js';
 // Disposable backend for CollaborationSharedIntegrationTest. Never deploy this test server.
 import { randomUUID } from 'node:crypto';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
@@ -117,6 +118,7 @@ app.use(createApp(container));
 const server = createServer(app);
 const io = new Server(server);
 setupChatSocket(io,container);
+setupSpaceSocket(io, container);
 setupCollaborationSocket(io,container);
 const port = Number(process.env.ZOLO_TEST_ANDROID_PORT || 3000);
 server.listen(port, '127.0.0.1', () => console.info('TV4 Android fixture ready on port ' + port));
