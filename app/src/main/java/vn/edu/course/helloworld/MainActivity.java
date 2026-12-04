@@ -30,7 +30,7 @@ public class MainActivity extends AppCompatActivity {
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
                 else if (!granted) Toast.makeText(this,
-                        "Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.",
+                        getString(R.string.tv1_local_network_required),
                         Toast.LENGTH_LONG).show();
             });
 
@@ -116,11 +116,11 @@ public class MainActivity extends AppCompatActivity {
         binding.passwordInputLayout.setError(null);
 
         if (!AccountValidator.isValid(account)) {
-            binding.accountInputLayout.setError("Nhập email hoặc số điện thoại hợp lệ");
+            binding.accountInputLayout.setError(getString(R.string.tv1_login_account_invalid));
             valid = false;
         }
         if (password.length() < 6) {
-            binding.passwordInputLayout.setError("Mật khẩu cần ít nhất 6 ký tự");
+            binding.passwordInputLayout.setError(getString(R.string.tv1_password_min));
             valid = false;
         }
         if (!valid) return;
@@ -130,7 +130,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void performLogin(String account, String password) {
         binding.loginButton.setEnabled(false);
-        binding.loginButton.setText("Đang đăng nhập…");
+        binding.loginButton.setText(getString(R.string.tv1_signing_in));
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.LoginData result = api.login(account, password);
@@ -187,7 +187,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void restoreLoginButton() {
         binding.loginButton.setEnabled(true);
-        binding.loginButton.setText("Đăng nhập");
+        binding.loginButton.setText(getString(R.string.login_sign_in));
     }
 
     private boolean isUsable() {

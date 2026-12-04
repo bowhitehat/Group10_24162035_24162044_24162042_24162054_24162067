@@ -42,12 +42,13 @@ public class OtpActivity extends AppCompatActivity {
         @Override
         public void run() {
             if (secondsRemaining > 0) {
-                binding.resendButton.setText("Gửi lại mã sau " + secondsRemaining + "s");
+                binding.resendButton.setText(getString(R.string.tv1_otp_resend_in,
+                        secondsRemaining));
                 binding.resendButton.setTextColor(getColor(R.color.zolo_text_secondary));
                 secondsRemaining--;
                 handler.postDelayed(this, 1000);
             } else {
-                binding.resendButton.setText("Gửi lại mã OTP");
+                binding.resendButton.setText(getString(R.string.tv1_otp_resend));
                 binding.resendButton.setTextColor(getColor(R.color.zolo_primary));
             }
         }
@@ -66,11 +67,11 @@ public class OtpActivity extends AppCompatActivity {
 
         String flow = getIntent().getStringExtra(EXTRA_FLOW);
         if (FLOW_RESET.equals(flow)) {
-            binding.otpTitle.setText("Xác minh và đặt mật khẩu");
+            binding.otpTitle.setText(getString(R.string.tv1_otp_reset_title));
             binding.resetPasswordFields.setVisibility(View.VISIBLE);
-            binding.verifyButton.setText("Đặt mật khẩu mới");
+            binding.verifyButton.setText(getString(R.string.tv1_otp_set_password));
         } else if (FLOW_REGISTER.equals(flow)) {
-            binding.otpTitle.setText("Xác minh đăng ký");
+            binding.otpTitle.setText(getString(R.string.tv1_otp_register_title));
         }
 
         digits = new EditText[]{binding.otp1, binding.otp2, binding.otp3,
@@ -78,7 +79,7 @@ public class OtpActivity extends AppCompatActivity {
         setupDigitInputs();
 
         String target = getIntent().getStringExtra(EXTRA_TARGET);
-        binding.otpSubtitle.setText("Mã gồm 6 chữ số đã được gửi tới\n" + maskTarget(target));
+        binding.otpSubtitle.setText(getString(R.string.tv1_otp_sent_to, maskTarget(target)));
 
         binding.backButton.setOnClickListener(view -> finish());
         binding.verifyButton.setOnClickListener(view -> verifyCode());
@@ -132,7 +133,7 @@ public class OtpActivity extends AppCompatActivity {
     private void verifyCode() {
         String code = enteredCode();
         if (!code.matches("\\d{6}")) {
-            showOtpError("Mã OTP phải gồm đủ 6 chữ số.");
+            showOtpError(getString(R.string.tv1_otp_six_required));
             return;
         }
 
@@ -151,7 +152,7 @@ public class OtpActivity extends AppCompatActivity {
             verifyBackendPasswordReset(account, code);
             return;
         }
-        showOtpError("Phiên xác minh không hợp lệ. Vui lòng thực hiện lại.");
+        showOtpError(getString(R.string.tv1_otp_session_invalid));
     }
 
     private void verifyBackendRegistration(String account, String code) {
@@ -159,10 +160,10 @@ public class OtpActivity extends AppCompatActivity {
         String name = getIntent().getStringExtra(EXTRA_NAME);
         String password = getIntent().getStringExtra(EXTRA_PASSWORD);
         if (username == null || name == null || password == null) {
-            showOtpError("Thiếu thông tin đăng ký. Vui lòng quay lại và thử lại.");
+            showOtpError(getString(R.string.tv1_otp_registration_missing));
             return;
         }
-        setVerifyBusy("Đang tạo tài khoản…");
+        setVerifyBusy(getString(R.string.tv1_otp_creating_account));
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi api = ZoloApi.get(this);
@@ -188,24 +189,24 @@ public class OtpActivity extends AppCompatActivity {
         binding.newPasswordLayout.setError(null);
         binding.confirmNewPasswordLayout.setError(null);
         if (password.length() < 6) {
-            binding.newPasswordLayout.setError("Mật khẩu cần ít nhất 6 ký tự");
+            binding.newPasswordLayout.setError(getString(R.string.tv1_password_min));
             return;
         }
         if (!password.equals(confirmation)) {
-            binding.confirmNewPasswordLayout.setError("Mật khẩu nhập lại chưa khớp");
+            binding.confirmNewPasswordLayout.setError(getString(R.string.tv1_password_mismatch));
             return;
         }
-        setVerifyBusy("Đang đổi mật khẩu…");
+        setVerifyBusy(getString(R.string.tv1_otp_changing_password));
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.get(this).resetPassword(account, code, password);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     new MaterialAlertDialogBuilder(this)
-                            .setTitle("Đổi mật khẩu thành công")
-                            .setMessage("Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.")
+                            .setTitle(getString(R.string.tv1_otp_password_success))
+                            .setMessage(getString(R.string.tv1_otp_password_success_note))
                             .setCancelable(false)
-                            .setPositiveButton("Về đăng nhập", (dialog, which) -> openLogin())
+                            .setPositiveButton(getString(R.string.tv1_otp_back_to_login), (dialog, which) -> openLogin())
                             .show();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -217,7 +218,7 @@ public class OtpActivity extends AppCompatActivity {
     }
 
     private void verifyBackendLogin(String challenge, String code) {
-        setVerifyBusy("Đang xác minh với backend…");
+        setVerifyBusy(getString(R.string.tv1_otp_verifying));
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.SessionData session = ZoloApi.get(this).verifyLogin(challenge, code);
@@ -269,7 +270,7 @@ public class OtpActivity extends AppCompatActivity {
                     handler.removeCallbacks(countdown);
                     handler.post(countdown);
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, "Đã gửi lại mã OTP", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_otp_resent), Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
@@ -298,7 +299,7 @@ public class OtpActivity extends AppCompatActivity {
                     handler.removeCallbacks(countdown);
                     handler.post(countdown);
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, "Đã gửi lại mã OTP", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_otp_resent), Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
@@ -319,7 +320,7 @@ public class OtpActivity extends AppCompatActivity {
         binding.verifyButton.setEnabled(true);
         binding.verifyButton.setText(FLOW_RESET.equals(
                 getIntent().getStringExtra(EXTRA_FLOW))
-                ? "Đặt mật khẩu mới" : "Xác minh & tiếp tục");
+                ? getString(R.string.tv1_otp_set_password) : getString(R.string.tv1_otp_verify_continue));
     }
 
     private void setVerifyBusy(String label) {
@@ -338,7 +339,7 @@ public class OtpActivity extends AppCompatActivity {
             binding.useDemoCodeButton.setVisibility(View.GONE);
             return;
         }
-        binding.useDemoCodeButton.setText("Dùng mã demo " + demoOtp);
+        binding.useDemoCodeButton.setText(getString(R.string.tv1_otp_demo_code, demoOtp));
         binding.useDemoCodeButton.setVisibility(View.VISIBLE);
     }
 
@@ -347,7 +348,7 @@ public class OtpActivity extends AppCompatActivity {
     }
 
     private String maskTarget(@Nullable String target) {
-        if (target == null || target.isEmpty()) return "tài khoản của bạn";
+        if (target == null || target.isEmpty()) return getString(R.string.tv1_otp_your_account);
         if (target.contains("***")) return target;
         int at = target.indexOf('@');
         if (at > 1) return target.substring(0, Math.min(2, at)) + "***" + target.substring(at);

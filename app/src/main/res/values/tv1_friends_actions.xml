@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_scanner_closed">Đã đóng trình quét</string>
+    <string name="tv1_invalid_qr">Mã QR này không phải hồ sơ Zolo hợp lệ.</string>
+    <string name="tv1_zolo_user">Người dùng Zolo</string>
+    <string name="tv1_scan_prompt">Đặt mã QR Zolo vào giữa khung hình</string>
+    <string name="tv1_qr_pending">QR đang được tạo, vui lòng thử lại</string>
+    <string name="tv1_share_qr">Chia sẻ QR Zolo</string>
+    <string name="tv1_renew_question">Tạo QR mới?</string>
+    <string name="tv1_renew_warning">QR và liên kết cũ sẽ bị thu hồi ngay, không thể dùng để tìm hồ sơ nữa.</string>
+    <string name="tv1_renew_confirm">Thu hồi và tạo mới</string>
+    <string name="tv1_renew_done">Đã thu hồi mã cũ</string>
+    <string name="tv1_phone_min_digits">Nhập ít nhất 9 chữ số</string>
+    <string name="tv1_username_rules">Username gồm 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới</string>
+    <string name="tv1_contact_read_failed">Không đọc được liên hệ đã chọn</string>
+    <string name="tv1_invite_contact_note">Bạn có muốn gửi lời mời cài đặt ứng dụng qua SMS hoặc ứng dụng khác không?</string>
+    <string name="tv1_later">Để sau</string>
+    <string name="tv1_invite_join">Mời tham gia</string>
+    <string name="tv1_sms_invite">Mời bạn tham gia Zolo để nhắn tin với mình: https://zolo.app/download</string>
+    <string name="tv1_share_invite">Mời bạn tham gia Zolo: https://zolo.app/download</string>
+    <string name="tv1_qr_not_found">Không tìm thấy tài khoản từ mã QR.</string>
+    <string name="tv1_username_not_found">Không tìm thấy username này.</string>
+    <string name="tv1_phone_not_found">Không tìm thấy tài khoản dùng số điện thoại này</string>
+    <string name="tv1_message_optional">Lời nhắn (không bắt buộc)</string>
+    <string name="tv1_send_request">Gửi lời mời</string>
+    <string name="tv1_sent">Đã gửi</string>
+    <string name="tv1_qr_of">QR của %1$s</string>
+    <string name="tv1_handle">@%1$s</string>
+    <string name="tv1_qr_description">Mã QR kết bạn của %1$s</string>
+    <string name="tv1_share_profile_text">Kết bạn với tôi trên Zolo: %1$s</string>
+    <string name="tv1_contact_not_on_zolo">%1$s chưa dùng Zolo</string>
+    <string name="tv1_invite_title">Mời %1$s</string>
+    <string name="tv1_add_with">Kết bạn với %1$s</string>
+    <string name="tv1_request_note">@%1$s • Bạn có thể gửi kèm một lời nhắn.</string>
+    <string name="tv1_request_sent_to">Đã gửi lời mời tới %1$s</string>
+</resources>

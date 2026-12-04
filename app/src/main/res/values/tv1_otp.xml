@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_otp_decor">✦</string>
+    <string name="tv1_otp_enter_code">Nhập mã xác minh</string>
+    <string name="tv1_otp_example_subtitle">Mã gồm 6 chữ số đã được gửi tới\nminh***@gmail.com</string>
+    <string name="tv1_otp_example_error">Mã OTP chưa đúng. Vui lòng thử lại.</string>
+    <string name="tv1_otp_new_password">Mật khẩu mới</string>
+    <string name="tv1_otp_confirm_new_password">Nhập lại mật khẩu mới</string>
+    <string name="tv1_otp_verify_continue">Xác minh &amp; tiếp tục</string>
+    <string name="tv1_otp_demo_placeholder">Dùng mã demo 482615</string>
+    <string name="tv1_otp_resend_placeholder">Gửi lại mã sau 30s</string>
+    <string name="tv1_otp_help">Không nhận được mã? Kiểm tra thư rác hoặc đảm bảo số điện thoại có thể nhận SMS.</string>
+    <string name="tv1_otp_resend_in">Gửi lại mã sau %1$ds</string>
+    <string name="tv1_otp_resend">Gửi lại mã OTP</string>
+    <string name="tv1_otp_reset_title">Xác minh và đặt mật khẩu</string>
+    <string name="tv1_otp_set_password">Đặt mật khẩu mới</string>
+    <string name="tv1_otp_register_title">Xác minh đăng ký</string>
+    <string name="tv1_otp_sent_to">Mã gồm 6 chữ số đã được gửi tới\n%1$s</string>
+    <string name="tv1_otp_six_required">Mã OTP phải gồm đủ 6 chữ số.</string>
+    <string name="tv1_otp_session_invalid">Phiên xác minh không hợp lệ. Vui lòng thực hiện lại.</string>
+    <string name="tv1_otp_registration_missing">Thiếu thông tin đăng ký. Vui lòng quay lại và thử lại.</string>
+    <string name="tv1_otp_creating_account">Đang tạo tài khoản…</string>
+    <string name="tv1_otp_changing_password">Đang đổi mật khẩu…</string>
+    <string name="tv1_otp_password_success">Đổi mật khẩu thành công</string>
+    <string name="tv1_otp_password_success_note">Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.</string>
+    <string name="tv1_otp_back_to_login">Về đăng nhập</string>
+    <string name="tv1_otp_verifying">Đang xác minh với backend…</string>
+    <string name="tv1_otp_resent">Đã gửi lại mã OTP</string>
+    <string name="tv1_otp_demo_code">Dùng mã demo %1$s</string>
+    <string name="tv1_otp_your_account">tài khoản của bạn</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_profile_name_short">Tên hiển thị quá ngắn</string>
+    <string name="tv1_birthday_invalid">Ngày sinh chưa hợp lệ</string>
+    <string name="tv1_profile_updated">Đã cập nhật hồ sơ trên database</string>
+    <string name="tv1_avatar_updated">Đã cập nhật ảnh đại diện</string>
+    <string name="tv1_cover_updated">Đã cập nhật ảnh bìa</string>
+    <string name="tv1_image_compress_failed">Không thể nén ảnh đã chọn</string>
+    <string name="tv1_image_resize_failed">Không thể giảm kích thước ảnh đã chọn</string>
+    <string name="tv1_image_open_failed">Không mở được ảnh đã chọn</string>
+    <string name="tv1_image_invalid">Tệp đã chọn không phải ảnh hợp lệ</string>
+    <string name="tv1_image_read_failed">Không đọc được ảnh đã chọn</string>
+    <string name="tv1_saving">Đang lưu…</string>
+    <string name="tv1_verified_phone">☎  %1$s   ✓ Đã xác minh</string>
+    <string name="tv1_verified_email">✉  %1$s   ✓ Đã xác minh</string>
+</resources>

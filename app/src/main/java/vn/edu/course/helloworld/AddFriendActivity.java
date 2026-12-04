@@ -44,7 +44,7 @@ public class AddFriendActivity extends AppCompatActivity {
     private final ActivityResultLauncher<ScanOptions> qrScanner =
             registerForActivityResult(new ScanContract(), result -> {
                 if (result.getContents() == null) {
-                    Toast.makeText(this, "Đã đóng trình quét", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_scanner_closed), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String invite = SpaceInviteLink.tokenFrom(result.getContents());
@@ -59,7 +59,7 @@ public class AddFriendActivity extends AppCompatActivity {
                     return;
                 }
                 if (username == null) {
-                    Toast.makeText(this, "Mã QR này không phải hồ sơ Zolo hợp lệ.",
+                    Toast.makeText(this, getString(R.string.tv1_invalid_qr),
                             Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -106,14 +106,14 @@ public class AddFriendActivity extends AppCompatActivity {
 
     private void renderOwnQr() {
         SharedPreferences profile = getSharedPreferences("zolo_profile", MODE_PRIVATE);
-        String name = profile.getString("name", "Người dùng Zolo");
+        String name = profile.getString("name", getString(R.string.tv1_zolo_user));
         String username = profile.getString("username", "zolo.user");
-        binding.profileQrName.setText("QR của " + name);
-        binding.profileQrHandle.setText("@" + username);
+        binding.profileQrName.setText(getString(R.string.tv1_qr_of, name));
+        binding.profileQrHandle.setText(getString(R.string.tv1_handle, username));
         binding.shareQrButton.setEnabled(false);
         binding.rotateQrButton.setEnabled(false);
         binding.qrCodeView.setContent("zolo://loading");
-        binding.qrCodeView.setContentDescription("Mã QR kết bạn của " + name);
+        binding.qrCodeView.setContentDescription(getString(R.string.tv1_qr_description, name));
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi.ProfileLinkDto link = api.profileLink();
@@ -129,7 +129,7 @@ public class AddFriendActivity extends AppCompatActivity {
     private void launchScanner() {
         ScanOptions options = new ScanOptions();
         options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
-        options.setPrompt("Đặt mã QR Zolo vào giữa khung hình");
+        options.setPrompt(getString(R.string.tv1_scan_prompt));
         options.setBeepEnabled(false);
         options.setOrientationLocked(false);
         qrScanner.launch(options);
@@ -137,22 +137,22 @@ public class AddFriendActivity extends AppCompatActivity {
 
     private void shareProfile() {
         if (currentProfileLink == null) {
-            Toast.makeText(this, "QR đang được tạo, vui lòng thử lại", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.tv1_qr_pending), Toast.LENGTH_SHORT).show();
             return;
         }
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT,
-                "Kết bạn với tôi trên Zolo: " + currentProfileLink.url);
-        startActivity(Intent.createChooser(share, "Chia sẻ QR Zolo"));
+                getString(R.string.tv1_share_profile_text, currentProfileLink.url));
+        startActivity(Intent.createChooser(share, getString(R.string.tv1_share_qr)));
     }
 
     private void rotateProfileLink() {
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Tạo QR mới?")
-                .setMessage("QR và liên kết cũ sẽ bị thu hồi ngay, không thể dùng để tìm hồ sơ nữa.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Thu hồi và tạo mới", (dialog, which) -> {
+                .setTitle(getString(R.string.tv1_renew_question))
+                .setMessage(getString(R.string.tv1_renew_warning))
+                .setNegativeButton(getString(R.string.tv1_cancel), null)
+                .setPositiveButton(getString(R.string.tv1_renew_confirm), (dialog, which) -> {
                     setBusy(true);
                     ZoloApi.IO.execute(() -> {
                         try {
@@ -161,7 +161,7 @@ public class AddFriendActivity extends AppCompatActivity {
                                 if (!isUsable()) return;
                                 setBusy(false);
                                 bindProfileLink(link);
-                                Toast.makeText(this, "Đã thu hồi mã cũ", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, getString(R.string.tv1_renew_done), Toast.LENGTH_SHORT).show();
                             });
                         } catch (IOException error) {
                             showApiError(error instanceof ZoloApi.ApiException
@@ -212,7 +212,7 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.phoneResultCard.setVisibility(View.GONE);
         selectedUser = null;
         if (digits.length() < 9) {
-            binding.phoneSearchLayout.setError("Nhập ít nhất 9 chữ số");
+            binding.phoneSearchLayout.setError(getString(R.string.tv1_phone_min_digits));
             return;
         }
         String query;
@@ -227,7 +227,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 .replaceFirst("^@", "").toLowerCase(java.util.Locale.ROOT);
         binding.usernameSearchLayout.setError(null);
         if (!username.matches("[a-z0-9._]{3,40}")) {
-            binding.usernameSearchLayout.setError("Username gồm 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới");
+            binding.usernameSearchLayout.setError(getString(R.string.tv1_username_rules));
             return;
         }
         searchUser(username, "USERNAME", true);
@@ -251,7 +251,7 @@ public class AddFriendActivity extends AppCompatActivity {
             String phone = cursor.getString(1);
             findContactOrInvite(name, phone);
         } catch (Exception error) {
-            Toast.makeText(this, "Không đọc được liên hệ đã chọn", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, getString(R.string.tv1_contact_read_failed), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -284,20 +284,21 @@ public class AddFriendActivity extends AppCompatActivity {
 
     private void showInviteContactDialog(String name, String phone) {
         new MaterialAlertDialogBuilder(this)
-                .setTitle(name + " chưa dùng Zolo")
-                .setMessage("Bạn có muốn gửi lời mời cài đặt ứng dụng qua SMS hoặc ứng dụng khác không?")
-                .setNegativeButton("Để sau", null)
-                .setPositiveButton("Mời tham gia", (dialog, which) -> {
+                .setTitle(getString(R.string.tv1_contact_not_on_zolo, name))
+                .setMessage(getString(R.string.tv1_invite_contact_note))
+                .setNegativeButton(getString(R.string.tv1_later), null)
+                .setPositiveButton(getString(R.string.tv1_invite_join), (dialog, which) -> {
                     Intent sms = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + phone));
-                    sms.putExtra("sms_body", "Mời bạn tham gia Zolo để nhắn tin với mình: https://zolo.app/download");
+                    sms.putExtra("sms_body", getString(R.string.tv1_sms_invite));
                     try {
                         startActivity(sms);
                     } catch (Exception ignored) {
                         Intent share = new Intent(Intent.ACTION_SEND);
                         share.setType("text/plain");
                         share.putExtra(Intent.EXTRA_TEXT,
-                                "Mời bạn tham gia Zolo: https://zolo.app/download");
-                        startActivity(Intent.createChooser(share, "Mời " + name));
+                                getString(R.string.tv1_share_invite));
+                        startActivity(Intent.createChooser(share,
+                                getString(R.string.tv1_invite_title, name)));
                     }
                 }).show();
     }
@@ -315,12 +316,12 @@ public class AddFriendActivity extends AppCompatActivity {
                     if (match == null) {
                         if (confirmImmediately) {
                             Toast.makeText(this, "QR".equals(source)
-                                            ? "Không tìm thấy tài khoản từ mã QR."
-                                            : "Không tìm thấy username này.",
+                                            ? getString(R.string.tv1_qr_not_found)
+                                            : getString(R.string.tv1_username_not_found),
                                     Toast.LENGTH_LONG).show();
                         } else {
                             binding.phoneSearchLayout.setError(
-                                    "Không tìm thấy tài khoản dùng số điện thoại này");
+                                    getString(R.string.tv1_phone_not_found));
                         }
                         return;
                     }
@@ -353,8 +354,8 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.phoneResultAvatar.setText(ProfileFormatter.initials(name));
         binding.phoneResultAvatarImage.setImageUrl(user.avatarUrl);
         binding.phoneResultName.setText(name);
-        binding.phoneResultHandle.setText("@" + user.username);
-        binding.sendFriendRequestButton.setText("Kết bạn");
+        binding.phoneResultHandle.setText(getString(R.string.tv1_handle, user.username));
+        binding.sendFriendRequestButton.setText(getString(R.string.tv1_add_friend));
         binding.sendFriendRequestButton.setEnabled(true);
         binding.phoneResultCard.setOnClickListener(view -> {
             Intent intent = new Intent(this, UserProfileActivity.class);
@@ -368,17 +369,17 @@ public class AddFriendActivity extends AppCompatActivity {
         ZoloApi.UserDto user = selectedUser;
         if (user == null || busy) return;
         EditText messageInput = new EditText(this);
-        messageInput.setHint("Lời nhắn (không bắt buộc)");
+        messageInput.setHint(getString(R.string.tv1_message_optional));
         messageInput.setMaxLines(3);
         messageInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         messageInput.setPadding(padding, padding / 2, padding, padding / 2);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Kết bạn với " + displayName(user))
-                .setMessage("@" + user.username + " • Bạn có thể gửi kèm một lời nhắn.")
+                .setTitle(getString(R.string.tv1_add_with, displayName(user)))
+                .setMessage(getString(R.string.tv1_request_note, user.username))
                 .setView(messageInput)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Gửi lời mời", (dialog, which) ->
+                .setNegativeButton(getString(R.string.tv1_cancel), null)
+                .setPositiveButton(getString(R.string.tv1_send_request), (dialog, which) ->
                         sendSelectedRequest(UiUtils.text(messageInput.getText())))
                 .show();
     }
@@ -394,10 +395,10 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    binding.sendFriendRequestButton.setText("Đã gửi");
+                    binding.sendFriendRequestButton.setText(getString(R.string.tv1_sent));
                     binding.sendFriendRequestButton.setEnabled(false);
                     Toast.makeText(this,
-                            "Đã gửi lời mời tới " + displayName(target),
+                            getString(R.string.tv1_request_sent_to, displayName(target)),
                             Toast.LENGTH_SHORT).show();
                 });
             } catch (ZoloApi.ApiException error) {

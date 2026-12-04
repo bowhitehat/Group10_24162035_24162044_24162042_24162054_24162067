@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_bubble_requires_android_11">Bong bóng chat cần Android 11 trở lên</string>
+    <string name="chat_bubble_allow_notifications">Cho phép thông báo rồi mở lại bong bóng chat</string>
+    <string name="chat_bubble_enable_notifications">Hãy bật thông báo Zolo để dùng bong bóng chat</string>
+    <string name="chat_bubble_channel_name">Bong bóng trò chuyện</string>
+    <string name="chat_bubble_channel_description">Cuộc trò chuyện Zolo mở trong bong bóng Android</string>
+    <string name="chat_bubble_default_name">Trò chuyện</string>
+    <string name="chat_bubble_shortcut_failed">Không tạo được lối tắt cho bong bóng chat</string>
+    <string name="chat_bubble_enable_bubbles">Nếu chưa thấy bong bóng, bật quyền bong bóng cho Zolo</string>
+</resources>

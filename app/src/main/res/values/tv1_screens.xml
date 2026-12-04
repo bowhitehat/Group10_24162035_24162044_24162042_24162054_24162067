@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_privacy_title">Quyền riêng tư</string>
+    <string name="tv1_privacy_banner">Lá chắn riêng tư đang bật</string>
+    <string name="tv1_privacy_banner_body">Bạn đang kiểm soát cách mọi người tìm thấy và tương tác với mình.</string>
+    <string name="tv1_privacy_discovery">Khám phá &amp; kết nối</string>
+    <string name="tv1_privacy_find_phone">Tìm tôi bằng số điện thoại</string>
+    <string name="tv1_privacy_find_phone_detail">Người có số của bạn có thể gửi lời mời</string>
+    <string name="tv1_privacy_find_email">Tìm tôi bằng email</string>
+    <string name="tv1_privacy_find_email_detail">Cho phép tìm kiếm bằng email đã xác minh</string>
+    <string name="tv1_privacy_find_username">Tìm tôi bằng username</string>
+    <string name="tv1_privacy_find_username_detail">Cho phép tìm bằng @username và tên hiển thị</string>
+    <string name="tv1_privacy_find_qr">Kết bạn bằng mã QR</string>
+    <string name="tv1_privacy_find_qr_detail">Cho phép người khác tìm thấy hồ sơ từ QR</string>
+    <string name="tv1_privacy_profile_audience">Ai có thể xem hồ sơ</string>
+    <string name="tv1_privacy_birthday">Ngày sinh</string>
+    <string name="tv1_privacy_bio">Tiểu sử</string>
+    <string name="tv1_privacy_status">Trạng thái cá nhân</string>
+    <string name="tv1_privacy_mutual_friends">Danh sách bạn chung</string>
+    <string name="tv1_privacy_activity">Hoạt động</string>
+    <string name="tv1_privacy_online">Hiển thị trạng thái online</string>
+    <string name="tv1_privacy_read_receipts">Thông báo đã xem tin nhắn</string>
+    <string name="tv1_privacy_manage">Quản lý</string>
+    <string name="tv1_privacy_blocked">Tài khoản đã chặn</string>
+    <string name="tv1_tv1_loading">Đang tải…</string>
+    <string name="tv1_privacy_auto_saved">Thay đổi được lưu tự động</string>
+    <string name="tv1_security_title">Tài khoản &amp; bảo mật</string>
+    <string name="tv1_security_personal_info">Thông tin cá nhân</string>
+    <string name="tv1_security_protected">Tài khoản được bảo vệ</string>
+    <string name="tv1_security_protected_detail">Mật khẩu, OTP và phiên đăng nhập được quản lý trên server</string>
+    <string name="tv1_security_login_info">Thông tin đăng nhập</string>
+    <string name="tv1_security_phone_loading">☎  Đang tải…</string>
+    <string name="tv1_security_email_loading">✉  Đang tải…</string>
+    <string name="tv1_security_my_qr">Mã QR của tôi</string>
+    <string name="tv1_security_advanced">Bảo mật nâng cao</string>
+    <string name="tv1_security_change_password">Đổi mật khẩu</string>
+    <string name="tv1_security_change_phone">Đổi số điện thoại</string>
+    <string name="tv1_security_two_factor">Xác thực hai lớp (OTP)</string>
+    <string name="tv1_security_two_factor_detail">Yêu cầu OTP khi đăng nhập thiết bị mới</string>
+    <string name="tv1_security_devices">Thiết bị đã đăng nhập</string>
+    <string name="tv1_security_logout_others">Đăng xuất các thiết bị khác</string>
+    <string name="tv1_privacy_saved_server">✓ Đã lưu trên máy chủ</string>
+    <string name="tv1_audience_birthday_question">Ai có thể xem ngày sinh?</string>
+    <string name="tv1_audience_bio_question">Ai có thể xem tiểu sử?</string>
+    <string name="tv1_audience_status_question">Ai có thể xem trạng thái?</string>
+    <string name="tv1_audience_mutual_question">Ai có thể xem bạn chung?</string>
+    <string name="tv1_audience_everyone">Mọi người</string>
+    <string name="tv1_audience_friends">Chỉ bạn bè</string>
+    <string name="tv1_audience_nobody">Không ai</string>
+    <string name="tv1_cancel">Hủy</string>
+    <string name="tv1_cache_tap_clear">%1$s • Nhấn để dọn dẹp</string>
+    <string name="tv1_load_failed">Không tải được</string>
+    <plurals name="tv1_blocked_count">
+        <item quantity="one">%d tài khoản</item>
+        <item quantity="other">%d tài khoản</item>
+    </plurals>
+</resources>

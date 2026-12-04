@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_bubble_requires_android_11">Chat bubbles require Android 11 or later</string>
+    <string name="chat_bubble_allow_notifications">Allow notifications, then open the chat bubble again</string>
+    <string name="chat_bubble_enable_notifications">Enable Zolo notifications to use chat bubbles</string>
+    <string name="chat_bubble_channel_name">Chat bubbles</string>
+    <string name="chat_bubble_channel_description">Open Zolo conversations in Android bubbles</string>
+    <string name="chat_bubble_default_name">Conversation</string>
+    <string name="chat_bubble_shortcut_failed">Could not create the chat bubble shortcut</string>
+    <string name="chat_bubble_enable_bubbles">If the bubble is hidden, enable bubbles for Zolo</string>
+</resources>

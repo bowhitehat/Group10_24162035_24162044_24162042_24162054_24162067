@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -14,10 +13,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -31,6 +28,10 @@ import androidx.core.os.LocaleListCompat;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+
+import vn.edu.course.helloworld.databinding.ActivitySettingsBinding;
+import vn.edu.course.helloworld.databinding.ItemSettingsRowBinding;
+import vn.edu.course.helloworld.databinding.ItemSettingsToggleBinding;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,39 +79,12 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void buildScreen() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getColor(R.color.zolo_background));
-        setContentView(root);
-        UiUtils.applyEdgeToEdge(this, root);
-
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(10), dp(4), dp(20), dp(4));
-        GradientDrawable header = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{getColor(R.color.zolo_header_start), getColor(R.color.zolo_header_end)});
-        toolbar.setBackground(header);
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(70)));
-        ImageButton back = new ImageButton(this);
-        back.setImageResource(R.drawable.ic_arrow_back);
-        back.setColorFilter(getColor(android.R.color.white));
-        back.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        back.setContentDescription(SettingsText.get(this, "Quay lại"));
-        back.setOnClickListener(v -> finish());
-        toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = label(title(), 22, true, android.R.color.white);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1);
-        titleParams.leftMargin = dp(8);
-        toolbar.addView(title, titleParams);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(20), dp(18), dp(32));
-        scroll.addView(content);
+        ActivitySettingsBinding binding = ActivitySettingsBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        UiUtils.applyEdgeToEdge(this, binding.settingsRoot);
+        binding.settingsBack.setOnClickListener(v -> finish());
+        binding.settingsTitle.setText(SettingsText.get(this, title()));
+        content = binding.settingsContent;
 
         switch (page) {
             case "storage": showStorage(); break;
@@ -253,7 +227,7 @@ public class SettingsActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 usage.setText(size(appBytes));
-                cacheSize.setText(size(cacheBytes) + " • Nhấn để dọn dẹp");
+                cacheSize.setText(getString(R.string.tv1_cache_tap_clear, size(cacheBytes)));
             });
         });
     }
@@ -584,10 +558,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void addDemoAccount(LinearLayout list, List<SecureSessionStore.Account> accounts,
                                 String name, String username, String email) {
         for (SecureSessionStore.Account account : accounts) {
-            if (username.equals(account.username)) {
-                if (!account.active) addSavedAccount(list, account);
-                return;
-            }
+            if (username.equals(account.username) && account.active) return;
         }
         row(list, name, "Tài khoản mẫu · chạm để đăng nhập",
                 R.drawable.ic_profile, () -> quickLogin(email));
@@ -625,9 +596,8 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void quickLogin(String email) {
         if (accountActionInProgress) return;
-        int passwordId = getResources().getIdentifier("zolo_demo_password", "string",
-                getPackageName());
-        if (passwordId == 0) {
+        String demoPassword = getString(R.string.zolo_demo_password);
+        if (demoPassword.isEmpty()) {
             openAddAccount(email);
             return;
         }
@@ -635,7 +605,7 @@ public class SettingsActivity extends AppCompatActivity {
         ZoloApi.IO.execute(() -> {
             try {
                 ZoloApi api = ZoloApi.get(this);
-                ZoloApi.LoginData result = api.login(email, getString(passwordId));
+                ZoloApi.LoginData result = api.login(email, demoPassword);
                 ZoloApi.SessionData signedIn = result;
                 if (result.requiresOtp && result.devOtp != null
                         && result.devOtp.matches("[0-9]{6}")) {
@@ -737,52 +707,32 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView row(LinearLayout group, String title, String subtitle,
                          int iconResource, Runnable action) {
         divider(group);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(13), dp(14), dp(13));
-        row.setMinimumHeight(dp(74));
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(iconResource);
-        icon.setColorFilter(getColor(R.color.zolo_primary));
-        icon.setPadding(dp(11), dp(11), dp(11), dp(11));
-        icon.setBackgroundResource(R.drawable.bg_circle_soft);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        LinearLayout labels = new LinearLayout(this);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams labelsParams = new LinearLayout.LayoutParams(0, -2, 1);
-        labelsParams.leftMargin = dp(14);
-        labelsParams.rightMargin = dp(6);
-        row.addView(labels, labelsParams);
-        labels.addView(label(title, 15, true, R.color.zolo_text));
-        TextView secondary = label(subtitle, 12, false, R.color.zolo_text_secondary);
-        secondary.setPadding(0, dp(3), 0, 0);
-        labels.addView(secondary);
+        ItemSettingsRowBinding binding = ItemSettingsRowBinding.inflate(
+                getLayoutInflater(), group, false);
+        binding.settingIcon.setImageResource(iconResource);
+        binding.settingTitle.setText(SettingsText.get(this, title));
+        binding.settingSubtitle.setText(SettingsText.get(this, subtitle));
         if (action != null) {
-            row.addView(chevron());
-            row.setBackgroundResource(android.R.drawable.list_selector_background);
-            row.setClickable(true);
-            row.setFocusable(true);
-            row.setOnClickListener(v -> action.run());
+            binding.getRoot().setBackgroundResource(android.R.drawable.list_selector_background);
+            binding.getRoot().setClickable(true);
+            binding.getRoot().setFocusable(true);
+            binding.getRoot().setOnClickListener(v -> action.run());
+        } else {
+            binding.settingChevron.setVisibility(View.GONE);
         }
-        group.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        return secondary;
+        group.addView(binding.getRoot());
+        return binding.settingSubtitle;
     }
 
     private void toggle(LinearLayout group, String title, String subtitle,
                         String key, boolean defaultValue) {
         divider(group);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18), dp(14), dp(12), dp(14));
-        row.setMinimumHeight(dp(72));
-        LinearLayout labels = new LinearLayout(this);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        labels.addView(label(title, 15, true, R.color.zolo_text));
-        TextView detail = label(subtitle, 12, false, R.color.zolo_text_secondary);
-        detail.setPadding(0, dp(3), 0, 0);
-        labels.addView(detail);
-        MaterialSwitch control = new MaterialSwitch(this);
+        ItemSettingsToggleBinding binding = ItemSettingsToggleBinding.inflate(
+                getLayoutInflater(), group, false);
+        binding.toggleTitle.setText(SettingsText.get(this, title));
+        binding.toggleSubtitle.setText(SettingsText.get(this, subtitle));
+        MaterialSwitch control = binding.toggleControl;
+        control.setContentDescription(SettingsText.get(this, title));
         control.setChecked(SettingsPreferences.get(this, key, defaultValue));
         control.setOnCheckedChangeListener((button, checked) -> {
             SettingsPreferences.put(this, key, checked);
@@ -790,9 +740,8 @@ public class SettingsActivity extends AppCompatActivity {
                 ChatBubbleManager.dismissAll(this);
             }
         });
-        row.addView(control);
-        row.setOnClickListener(v -> control.setChecked(!control.isChecked()));
-        group.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        binding.getRoot().setOnClickListener(v -> control.setChecked(!control.isChecked()));
+        group.addView(binding.getRoot());
     }
 
     private void divider(LinearLayout group) {

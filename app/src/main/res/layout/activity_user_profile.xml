@@ -9,17 +9,17 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
         <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="Hồ sơ Zolo" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="@string/tv1_user_profile_title" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="30dp">
             <FrameLayout android:layout_width="match_parent" android:layout_height="190dp">
-                <TextView android:layout_width="match_parent" android:layout_height="150dp" android:background="@drawable/bg_brand_gradient" android:gravity="center" android:text="ZOLO" android:textColor="#66FFFFFF" android:textSize="24sp" android:textStyle="bold" />
-                <vn.edu.course.helloworld.NetworkImageView android:id="@+id/profileCoverImage" android:layout_width="match_parent" android:layout_height="150dp" android:contentDescription="Ảnh bìa" android:scaleType="centerCrop" />
+                <TextView android:layout_width="match_parent" android:layout_height="150dp" android:background="@drawable/bg_brand_gradient" android:gravity="center" android:text="@string/tv1_brand" android:textColor="#66FFFFFF" android:textSize="24sp" android:textStyle="bold" />
+                <vn.edu.course.helloworld.NetworkImageView android:id="@+id/profileCoverImage" android:layout_width="match_parent" android:layout_height="150dp" android:contentDescription="@string/tv1_cover_photo" android:scaleType="centerCrop" />
                 <FrameLayout android:layout_width="94dp" android:layout_height="94dp" android:layout_gravity="bottom|center_horizontal">
                     <TextView android:id="@+id/profileAvatarFallback" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_avatar_pink" android:gravity="center" android:textColor="@color/zolo_primary_dark" android:textSize="27sp" android:textStyle="bold" />
-                    <vn.edu.course.helloworld.NetworkImageView android:id="@+id/profileAvatarImage" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_soft" android:clipToOutline="true" android:contentDescription="Ảnh đại diện" android:scaleType="centerCrop" />
+                    <vn.edu.course.helloworld.NetworkImageView android:id="@+id/profileAvatarImage" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_soft" android:clipToOutline="true" android:contentDescription="@string/tv1_profile_photo" android:scaleType="centerCrop" />
                 </FrameLayout>
             </FrameLayout>
 
@@ -28,19 +28,19 @@
             <TextView android:id="@+id/profileCustomStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/bg_pill_soft" android:paddingHorizontal="14dp" android:paddingVertical="9dp" android:textColor="@color/zolo_primary" android:textSize="14sp" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:background="@drawable/bg_card" android:orientation="vertical" android:padding="18dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Giới thiệu" android:textColor="@color/zolo_text" android:textSize="16sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_about" android:textColor="@color/zolo_text" android:textSize="16sp" android:textStyle="bold" />
                 <TextView android:id="@+id/profileBio" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/zolo_text_secondary" android:textSize="14sp" />
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="14dp" android:background="@color/zolo_outline" />
                 <TextView android:id="@+id/profileBirthday" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/zolo_text_secondary" android:textSize="14sp" />
                 <TextView android:id="@+id/profileRelationship" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:textColor="@color/zolo_success" android:textSize="14sp" android:textStyle="bold" />
-                <TextView android:id="@+id/profileMutualFriends" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:text="Đang tải bạn chung…" android:textColor="@color/zolo_primary" android:textSize="14sp" android:textStyle="bold" />
+                <TextView android:id="@+id/profileMutualFriends" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:text="@string/tv1_mutual_loading" android:textColor="@color/zolo_primary" android:textSize="14sp" android:textStyle="bold" />
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton android:id="@+id/messageButton" style="@style/Widget.Zolo.Button.Primary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="Nhắn tin" app:icon="@drawable/ic_chat" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/messageButton" style="@style/Widget.Zolo.Button.Primary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="@string/tv1_message" app:icon="@drawable/ic_chat" />
 
             <LinearLayout android:id="@+id/safetyActions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
-                <com.google.android.material.button.MaterialButton android:id="@+id/reportButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="5dp" android:layout_weight="1" android:text="Báo cáo" app:icon="@null" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/blockButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_weight="1" android:text="Chặn" android:textColor="@color/zolo_coral" app:icon="@null" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/reportButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="5dp" android:layout_weight="1" android:text="@string/tv1_report" app:icon="@null" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/blockButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_weight="1" android:text="@string/tv1_block" android:textColor="@color/zolo_coral" app:icon="@null" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

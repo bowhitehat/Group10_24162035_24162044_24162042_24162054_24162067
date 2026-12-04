@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_local_network_required">Zolo needs local network access to connect to the backend on your computer.</string>
+    <string name="tv1_name_required">Enter your full name</string>
+    <string name="tv1_username_invalid">Use 3–40 letters, numbers, dots or underscores</string>
+    <string name="tv1_account_invalid">Enter a valid email or phone number</string>
+    <string name="tv1_password_min">Password must have at least 6 characters</string>
+    <string name="tv1_password_mismatch">Passwords do not match</string>
+    <string name="tv1_terms_required">Please agree to continue</string>
+    <string name="tv1_sending_otp">Sending OTP…</string>
+    <string name="tv1_login_account_invalid">Enter a valid email or phone number</string>
+    <string name="tv1_signing_in">Signing in…</string>
+</resources>

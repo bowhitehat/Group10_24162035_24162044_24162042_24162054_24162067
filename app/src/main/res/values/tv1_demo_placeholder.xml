@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zolo_demo_password" translatable="false"></string>
+    <string name="tv1_checkmark" translatable="false">✓</string>
+    <string name="tv1_edit_symbol" translatable="false">✎</string>
+    <string name="tv1_initials_mn" translatable="false">MN</string>
+    <string name="tv1_initials_bt" translatable="false">BT</string>
+    <string name="tv1_brand" translatable="false">ZOLO</string>
+    <string name="tv1_username_label" translatable="false">Username</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_otp_decor">✦</string>
+    <string name="tv1_otp_enter_code">Enter verification code</string>
+    <string name="tv1_otp_example_subtitle">A 6 digit code was sent to\nmi***@gmail.com</string>
+    <string name="tv1_otp_example_error">Incorrect OTP. Please try again.</string>
+    <string name="tv1_otp_new_password">New password</string>
+    <string name="tv1_otp_confirm_new_password">Confirm new password</string>
+    <string name="tv1_otp_verify_continue">Verify and continue</string>
+    <string name="tv1_otp_demo_placeholder">Use demo code</string>
+    <string name="tv1_otp_resend_placeholder">Resend code in 30s</string>
+    <string name="tv1_otp_help">No code? Check spam or make sure your phone can receive SMS.</string>
+    <string name="tv1_otp_resend_in">Resend code in %1$ds</string>
+    <string name="tv1_otp_resend">Resend OTP</string>
+    <string name="tv1_otp_reset_title">Verify and set password</string>
+    <string name="tv1_otp_set_password">Set new password</string>
+    <string name="tv1_otp_register_title">Verify registration</string>
+    <string name="tv1_otp_sent_to">A 6 digit code was sent to\n%1$s</string>
+    <string name="tv1_otp_six_required">Enter all 6 OTP digits.</string>
+    <string name="tv1_otp_session_invalid">Invalid verification session. Please try again.</string>
+    <string name="tv1_otp_registration_missing">Registration details are missing. Go back and try again.</string>
+    <string name="tv1_otp_creating_account">Creating account…</string>
+    <string name="tv1_otp_changing_password">Changing password…</string>
+    <string name="tv1_otp_password_success">Password changed</string>
+    <string name="tv1_otp_password_success_note">You can now sign in with the new password.</string>
+    <string name="tv1_otp_back_to_login">Back to sign in</string>
+    <string name="tv1_otp_verifying">Verifying…</string>
+    <string name="tv1_otp_resent">OTP sent again</string>
+    <string name="tv1_otp_demo_code">Use demo code %1$s</string>
+    <string name="tv1_otp_your_account">your account</string>
+</resources>

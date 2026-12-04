@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_scanner_closed">Scanner closed</string>
+    <string name="tv1_invalid_qr">This QR code is not a valid Zolo profile.</string>
+    <string name="tv1_zolo_user">Zolo user</string>
+    <string name="tv1_scan_prompt">Center the Zolo QR code in the frame</string>
+    <string name="tv1_qr_pending">QR code is being created. Try again shortly.</string>
+    <string name="tv1_share_qr">Share Zolo QR</string>
+    <string name="tv1_renew_question">Create a new QR code?</string>
+    <string name="tv1_renew_warning">The old QR and link will be revoked immediately.</string>
+    <string name="tv1_renew_confirm">Revoke and create new</string>
+    <string name="tv1_renew_done">Old code revoked</string>
+    <string name="tv1_phone_min_digits">Enter at least 9 digits</string>
+    <string name="tv1_username_rules">Username needs 3–40 letters, numbers, dots or underscores</string>
+    <string name="tv1_contact_read_failed">Could not read the selected contact</string>
+    <string name="tv1_invite_contact_note">Send an invitation to install Zolo by SMS or another app?</string>
+    <string name="tv1_later">Later</string>
+    <string name="tv1_invite_join">Invite</string>
+    <string name="tv1_sms_invite">Join me on Zolo to chat: https://zolo.app/download</string>
+    <string name="tv1_share_invite">Join me on Zolo: https://zolo.app/download</string>
+    <string name="tv1_qr_not_found">No account found for this QR code.</string>
+    <string name="tv1_username_not_found">Username not found.</string>
+    <string name="tv1_phone_not_found">No account found for this phone number</string>
+    <string name="tv1_message_optional">Message (optional)</string>
+    <string name="tv1_send_request">Send request</string>
+    <string name="tv1_sent">Sent</string>
+    <string name="tv1_qr_of">%1$s QR code</string>
+    <string name="tv1_handle">@%1$s</string>
+    <string name="tv1_qr_description">Friend QR code for %1$s</string>
+    <string name="tv1_share_profile_text">Add me on Zolo: %1$s</string>
+    <string name="tv1_contact_not_on_zolo">%1$s is not on Zolo</string>
+    <string name="tv1_invite_title">Invite %1$s</string>
+    <string name="tv1_add_with">Add %1$s</string>
+    <string name="tv1_request_note">@%1$s • You can include a message.</string>
+    <string name="tv1_request_sent_to">Friend request sent to %1$s</string>
+</resources>
