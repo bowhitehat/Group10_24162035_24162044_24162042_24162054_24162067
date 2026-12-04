@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="us_back">Back</string>
+    <string name="us_refresh">Refresh</string>
+    <string name="us_spaces">UniSpace list</string>
+</resources>
