@@ -58,23 +58,38 @@ public class UserProfileActivity extends AppCompatActivity {
 
     private void openDirectChat() {
         binding.messageButton.setEnabled(false);
-        ZoloApi.IO.execute(() -> {
-            try {
-                ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(userId);
-                String convName = loadedProfile != null ? displayName(loadedProfile) : conv.displayName();
+        ChatCacheRepository cache = new ChatCacheRepository(this, api.getAccessToken());
+        ChatCacheRepository.IO.execute(() -> {
+            ChatApi.ConversationDto stored = cache.directConversation(userId);
+            if (stored != null) {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.messageButton.setEnabled(true);
-                    startActivity(ChatActivity.newIntent(this, conv.id, convName, 0, userId));
+                    String name = loadedProfile != null ? displayName(loadedProfile) : stored.displayName();
+                    startActivity(ChatActivity.newIntent(this, stored.id, name, stored.spaceId, userId));
                 });
-            } catch (IOException | JSONException e) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    binding.messageButton.setEnabled(true);
-                    Toast.makeText(this, getString(R.string.tv1_profile_chat_failed,
-                            e.getMessage()), Toast.LENGTH_SHORT).show();
-                });
+                return;
             }
+            ZoloApi.IO.execute(() -> {
+                try {
+                    ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(userId);
+                    cache.saveConversation(conv);
+                    String convName = loadedProfile != null ? displayName(loadedProfile) : conv.displayName();
+                    runOnUiThread(() -> {
+                        if (!isUsable()) return;
+                        binding.messageButton.setEnabled(true);
+                        startActivity(ChatActivity.newIntent(this, conv.id, convName,
+                                conv.spaceId, userId));
+                    });
+                } catch (IOException | JSONException e) {
+                    runOnUiThread(() -> {
+                        if (!isUsable()) return;
+                        binding.messageButton.setEnabled(true);
+                        Toast.makeText(this, getString(R.string.tv1_profile_chat_failed,
+                                e.getMessage()), Toast.LENGTH_SHORT).show();
+                    });
+                }
+            });
         });
     }
 
@@ -93,10 +108,32 @@ public class UserProfileActivity extends AppCompatActivity {
                     binding.messageButton.setEnabled(profile.isFriend);
                 });
             } catch (IOException error) {
-                runOnUiThread(() -> {
-                    if (!isUsable()) return;
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
-                    finish();
+                ChatCacheRepository cache = new ChatCacheRepository(this, api.getAccessToken());
+                ChatCacheRepository.IO.execute(() -> {
+                    ChatApi.ConversationDto stored = cache.directConversation(userId);
+                    runOnUiThread(() -> {
+                        if (!isUsable()) return;
+                        if (stored == null) {
+                            Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                            finish();
+                            return;
+                        }
+                        ZoloApi.UserDto cachedProfile = new ZoloApi.UserDto();
+                        cachedProfile.id = userId;
+                        cachedProfile.displayName = stored.displayName();
+                        if (!stored.otherMembers.isEmpty()) {
+                            ChatApi.MemberDto member = stored.otherMembers.get(0);
+                            cachedProfile.username = member.username;
+                            cachedProfile.avatarUrl = member.avatarUrl;
+                        }
+                        if (cachedProfile.username == null) cachedProfile.username = "";
+                        loadedProfile = cachedProfile;
+                        bindProfile(cachedProfile);
+                        binding.profileRelationship.setVisibility(View.GONE);
+                        binding.safetyActions.setVisibility(View.GONE);
+                        binding.profileMutualFriends.setVisibility(View.GONE);
+                        binding.messageButton.setEnabled(true);
+                    });
                 });
             }
         });

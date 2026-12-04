@@ -18,6 +18,10 @@ public interface ChatCacheDao {
     @Query("SELECT id FROM conversations WHERE accountId = :accountId AND isListed = 1")
     List<Long> listedConversationIds(long accountId);
 
+    @Query("SELECT * FROM conversations WHERE accountId = :accountId AND isListed = 1 "
+            + "AND type = 'DIRECT' AND otherMemberId = :targetUserId LIMIT 1")
+    CachedConversation directConversation(long accountId, long targetUserId);
+
     @Query("DELETE FROM conversations WHERE accountId = :accountId AND id = :id")
     void deleteConversation(long accountId, long id);
 
@@ -33,6 +37,10 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM messages WHERE accountId = :accountId "
             + "AND conversationId = :conversationId ORDER BY id DESC LIMIT :limit")
     List<CachedMessage> recentMessages(long accountId, long conversationId, int limit);
+
+    @Query("SELECT * FROM messages WHERE accountId = :accountId "
+            + "AND conversationId = :conversationId ORDER BY id ASC")
+    LiveData<List<CachedMessage>> observeMessages(long accountId, long conversationId);
 
     @Query("DELETE FROM messages WHERE accountId = :accountId AND conversationId = :conversationId")
     void clearMessages(long accountId, long conversationId);
