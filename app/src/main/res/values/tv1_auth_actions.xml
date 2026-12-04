@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_local_network_required">Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.</string>
+    <string name="tv1_name_required">Vui lòng nhập họ tên</string>
+    <string name="tv1_username_invalid">Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới</string>
+    <string name="tv1_account_invalid">Email hoặc số điện thoại chưa hợp lệ</string>
+    <string name="tv1_password_min">Mật khẩu cần ít nhất 6 ký tự</string>
+    <string name="tv1_password_mismatch">Mật khẩu nhập lại chưa khớp</string>
+    <string name="tv1_terms_required">Bạn cần đồng ý để tiếp tục</string>
+    <string name="tv1_sending_otp">Đang gửi OTP…</string>
+    <string name="tv1_login_account_invalid">Nhập email hoặc số điện thoại hợp lệ</string>
+    <string name="tv1_signing_in">Đang đăng nhập…</string>
+</resources>

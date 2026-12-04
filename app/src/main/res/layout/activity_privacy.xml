@@ -9,102 +9,102 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
         <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="Quyền riêng tư" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="@string/tv1_privacy_title" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="28dp">
 
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" app:cardBackgroundColor="@color/zolo_primary" app:cardCornerRadius="24dp" app:cardElevation="0dp">
+            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" app:cardBackgroundColor="@color/zolo_privacy_banner" app:cardCornerRadius="24dp" app:cardElevation="0dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Lá chắn riêng tư đang bật" android:textColor="@color/white" android:textSize="19sp" android:textStyle="bold" />
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Bạn đang kiểm soát cách mọi người tìm thấy và tương tác với mình." android:textColor="#E9E8FF" android:textSize="13sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_banner" android:textColor="@color/white" android:textSize="19sp" android:textStyle="bold" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="@string/tv1_privacy_banner_body" android:textColor="@color/zolo_privacy_banner_detail" android:textSize="13sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Khám phá &amp; kết nối" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_privacy_discovery" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical" android:paddingVertical="4dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="68dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="68dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tìm tôi bằng số điện thoại" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Người có số của bạn có thể gửi lời mời" android:textColor="@color/zolo_text_secondary" android:textSize="11sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_phone" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_phone_detail" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByPhoneSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByPhoneSwitch" android:contentDescription="@string/tv1_privacy_find_phone" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="68dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="68dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tìm tôi bằng email" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cho phép tìm kiếm bằng email đã xác minh" android:textColor="@color/zolo_text_secondary" android:textSize="11sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_email" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_email_detail" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByEmailSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="false" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByEmailSwitch" android:contentDescription="@string/tv1_privacy_find_email" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="false" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="68dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="68dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tìm tôi bằng username" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cho phép tìm bằng @username và tên hiển thị" android:textColor="@color/zolo_text_secondary" android:textSize="11sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_username" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_username_detail" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByUsernameSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByUsernameSwitch" android:contentDescription="@string/tv1_privacy_find_username" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="68dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="68dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Kết bạn bằng mã QR" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cho phép người khác tìm thấy hồ sơ từ QR" android:textColor="@color/zolo_text_secondary" android:textSize="11sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_qr" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_privacy_find_qr_detail" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByQrSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/findByQrSwitch" android:contentDescription="@string/tv1_privacy_find_qr" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Ai có thể xem hồ sơ" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_privacy_profile_audience" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical">
-                <LinearLayout android:id="@+id/birthdayAudienceRow" android:layout_width="match_parent" android:layout_height="62dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ngày sinh" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                <LinearLayout android:id="@+id/birthdayAudienceRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="62dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_birthday" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
                     <TextView android:id="@+id/birthdayAudienceText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/zolo_primary" android:textSize="13sp" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:id="@+id/bioAudienceRow" android:layout_width="match_parent" android:layout_height="62dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tiểu sử" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                <LinearLayout android:id="@+id/bioAudienceRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="62dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_bio" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
                     <TextView android:id="@+id/bioAudienceText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/zolo_primary" android:textSize="13sp" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:id="@+id/statusAudienceRow" android:layout_width="match_parent" android:layout_height="62dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Trạng thái cá nhân" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                <LinearLayout android:id="@+id/statusAudienceRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="62dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_status" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
                     <TextView android:id="@+id/statusAudienceText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/zolo_primary" android:textSize="13sp" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:id="@+id/mutualAudienceRow" android:layout_width="match_parent" android:layout_height="62dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Danh sách bạn chung" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                <LinearLayout android:id="@+id/mutualAudienceRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="62dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_mutual_friends" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
                     <TextView android:id="@+id/mutualAudienceText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/zolo_primary" android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Hoạt động" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_privacy_activity" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical" android:paddingVertical="4dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Hiển thị trạng thái online" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/onlineStatusSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_online" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/onlineStatusSwitch" android:contentDescription="@string/tv1_privacy_online" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Thông báo đã xem tin nhắn" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/readReceiptsSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_read_receipts" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/readReceiptsSwitch" android:contentDescription="@string/tv1_privacy_read_receipts" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Quản lý" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_privacy_manage" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
-            <LinearLayout android:id="@+id/blockedUsersRow" android:layout_width="match_parent" android:layout_height="66dp" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tài khoản đã chặn" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:id="@+id/blockedUsersCountText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Đang tải…" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
-                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_marginStart="6dp" android:src="@drawable/ic_chevron_right" />
+            <LinearLayout android:id="@+id/blockedUsersRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="66dp" android:paddingVertical="10dp" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_privacy_blocked" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:id="@+id/blockedUsersCountText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_tv1_loading" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+                <ImageView android:importantForAccessibility="no" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginStart="6dp" android:src="@drawable/ic_chevron_right" />
             </LinearLayout>
 
-            <TextView android:id="@+id/privacySavedLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:text="Thay đổi được lưu tự động" android:textColor="@color/zolo_success" android:textSize="12sp" />
+            <TextView android:id="@+id/privacySavedLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center" android:text="@string/tv1_privacy_auto_saved" android:textColor="@color/zolo_success" android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

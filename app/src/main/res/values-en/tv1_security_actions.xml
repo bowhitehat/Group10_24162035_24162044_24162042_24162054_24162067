@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_security_phone_unlinked">☎  No phone number linked</string>
+    <string name="tv1_security_email_unlinked">✉  No email linked</string>
+    <string name="tv1_security_no_devices">No signed in devices</string>
+    <string name="tv1_security_device_default">Zolo device</string>
+    <string name="tv1_security_this_device_active">This device • active</string>
+    <string name="tv1_security_last_active">Last active: %1$s</string>
+    <string name="tv1_security_revoke_this">Sign out this device</string>
+    <string name="tv1_security_otp_enabled">OTP authentication enabled</string>
+    <string name="tv1_security_otp_disabled">OTP authentication disabled</string>
+    <string name="tv1_security_current_password">Current password</string>
+    <string name="tv1_security_new_password">New password (at least 6 characters)</string>
+    <string name="tv1_security_confirm_password">Confirm new password</string>
+    <string name="tv1_security_other_devices_revoke_note">Other devices will be signed out after the password changes.</string>
+    <string name="tv1_security_invalid_password">Check the entered passwords</string>
+    <string name="tv1_security_password_changed">Password changed and other devices signed out</string>
+    <string name="tv1_security_new_phone">New phone number</string>
+    <string name="tv1_security_phone_change_note">Zolo will send an OTP to the new number. Your password is required.</string>
+    <string name="tv1_security_send_otp">Send OTP</string>
+    <string name="tv1_security_phone_password_required">Enter a phone number and current password</string>
+    <string name="tv1_security_otp_hint">6 digit OTP</string>
+    <string name="tv1_security_verify_phone">Verify phone number</string>
+    <string name="tv1_security_otp_sent">Enter the OTP sent to the new number</string>
+    <string name="tv1_security_dev_otp">Demo OTP from local backend: %1$s</string>
+    <string name="tv1_security_confirm">Confirm</string>
+    <string name="tv1_security_otp_six_digits">OTP must contain 6 digits</string>
+    <string name="tv1_security_phone_changed">Phone number changed and verified</string>
+    <string name="tv1_security_revoke_device_question">Sign out %1$s?</string>
+    <string name="tv1_security_device_generic">device</string>
+    <string name="tv1_security_revoke_note">The session and refresh token on this device will be revoked.</string>
+    <string name="tv1_security_sign_out">Sign out</string>
+    <string name="tv1_security_device_revoked">Device signed out</string>
+    <string name="tv1_security_revoke_others_question">Sign out all other devices?</string>
+    <string name="tv1_security_current_kept">This device will remain signed in.</string>
+    <string name="tv1_security_others_revoked">Other devices signed out</string>
+    <string name="tv1_security_unknown">Unknown</string>
+</resources>

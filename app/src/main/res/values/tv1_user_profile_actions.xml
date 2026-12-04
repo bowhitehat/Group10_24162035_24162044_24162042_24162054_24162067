@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_profile_chat_failed">Không thể mở hội thoại: %1$s</string>
+    <string name="tv1_profile_handle_presence">@%1$s • %2$s</string>
+    <string name="tv1_profile_custom_status">%1$s %2$s</string>
+    <string name="tv1_profile_no_bio">Người dùng chưa thêm tiểu sử.</string>
+    <string name="tv1_profile_birthday_label">Ngày sinh: %1$s</string>
+    <string name="tv1_profile_yours">Hồ sơ của bạn</string>
+    <string name="tv1_profile_friends">✓ Đã là bạn bè</string>
+    <string name="tv1_profile_not_friends">Chưa kết bạn</string>
+    <string name="tv1_profile_mutual_hidden">Danh sách bạn chung đã được ẩn</string>
+    <string name="tv1_profile_no_mutual">Chưa có bạn chung</string>
+    <string name="tv1_profile_block_reason">Lý do (không bắt buộc)</string>
+    <string name="tv1_profile_block_question">Chặn %1$s?</string>
+    <string name="tv1_profile_block_warning">Quan hệ bạn bè và lời mời đang chờ giữa hai người sẽ bị xóa.</string>
+    <string name="tv1_profile_blocked">Đã chặn tài khoản</string>
+    <string name="tv1_profile_report_spam">Spam</string>
+    <string name="tv1_profile_report_impersonation">Giả mạo</string>
+    <string name="tv1_profile_report_harassment">Quấy rối</string>
+    <string name="tv1_profile_report_other">Khác</string>
+    <string name="tv1_profile_report_question">Báo cáo %1$s</string>
+    <string name="tv1_profile_report_details_hint">Mô tả thêm (không bắt buộc)</string>
+    <string name="tv1_profile_report_info">Thông tin báo cáo</string>
+    <string name="tv1_profile_back">Quay lại</string>
+    <string name="tv1_profile_send_report">Gửi báo cáo</string>
+    <string name="tv1_profile_report_sent">Đã gửi báo cáo đến hệ thống</string>
+    <string name="tv1_profile_not_shared">Chưa chia sẻ</string>
+    <string name="tv1_profile_invisible">Ẩn trạng thái</string>
+    <string name="tv1_profile_dnd">Không làm phiền</string>
+    <string name="tv1_profile_idle">Đang rảnh</string>
+    <string name="tv1_profile_online">Đang hoạt động</string>
+    <string name="tv1_profile_offline">Ngoại tuyến</string>
+    <string name="tv1_blocked_unblock_question">Bỏ chặn %1$s?</string>
+    <string name="tv1_blocked_unblock_note">Người này có thể tìm và gửi lời mời kết bạn cho bạn trở lại.</string>
+    <string name="tv1_blocked_unblock">Bỏ chặn</string>
+    <string name="tv1_blocked_unblocked">Đã bỏ chặn</string>
+    <plurals name="tv1_profile_mutual_count">
+        <item quantity="one">%1$d bạn chung: %2$s</item>
+        <item quantity="other">%1$d bạn chung: %2$s</item>
+    </plurals>
+</resources>

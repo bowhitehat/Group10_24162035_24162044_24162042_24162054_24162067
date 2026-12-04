@@ -25,4 +25,6 @@
     <color name="zolo_avatar_orange">#FCE8D5</color>
     <color name="zolo_wallpaper_scrim">#55F6F7FB</color>
     <color name="zolo_danger_surface">#FFF0F0</color>
+    <color name="zolo_privacy_banner">#5145CD</color>
+    <color name="zolo_privacy_banner_detail">#E9E8FF</color>
 </resources>

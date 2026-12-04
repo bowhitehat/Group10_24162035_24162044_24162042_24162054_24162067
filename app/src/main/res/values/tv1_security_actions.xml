@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_security_phone_unlinked">☎  Chưa liên kết số điện thoại</string>
+    <string name="tv1_security_email_unlinked">✉  Chưa liên kết email</string>
+    <string name="tv1_security_no_devices">Không có thiết bị đăng nhập</string>
+    <string name="tv1_security_device_default">Thiết bị Zolo</string>
+    <string name="tv1_security_this_device_active">Thiết bị này • đang hoạt động</string>
+    <string name="tv1_security_last_active">Hoạt động gần nhất: %1$s</string>
+    <string name="tv1_security_revoke_this">Đăng xuất thiết bị này</string>
+    <string name="tv1_security_otp_enabled">Đã bật xác thực OTP</string>
+    <string name="tv1_security_otp_disabled">Đã tắt xác thực OTP</string>
+    <string name="tv1_security_current_password">Mật khẩu hiện tại</string>
+    <string name="tv1_security_new_password">Mật khẩu mới (ít nhất 6 ký tự)</string>
+    <string name="tv1_security_confirm_password">Nhập lại mật khẩu mới</string>
+    <string name="tv1_security_other_devices_revoke_note">Các thiết bị khác sẽ bị đăng xuất sau khi đổi thành công.</string>
+    <string name="tv1_security_invalid_password">Kiểm tra lại mật khẩu đã nhập</string>
+    <string name="tv1_security_password_changed">Đã đổi mật khẩu và đăng xuất thiết bị khác</string>
+    <string name="tv1_security_new_phone">Số điện thoại mới</string>
+    <string name="tv1_security_phone_change_note">Zolo sẽ gửi OTP đến số mới. Mật khẩu được yêu cầu để xác minh lại.</string>
+    <string name="tv1_security_send_otp">Gửi OTP</string>
+    <string name="tv1_security_phone_password_required">Nhập số điện thoại và mật khẩu hiện tại</string>
+    <string name="tv1_security_otp_hint">Mã OTP 6 số</string>
+    <string name="tv1_security_verify_phone">Xác minh số điện thoại</string>
+    <string name="tv1_security_otp_sent">Nhập OTP đã gửi tới số mới</string>
+    <string name="tv1_security_dev_otp">OTP demo trên backend local: %1$s</string>
+    <string name="tv1_security_confirm">Xác nhận</string>
+    <string name="tv1_security_otp_six_digits">OTP phải gồm 6 chữ số</string>
+    <string name="tv1_security_phone_changed">Đã đổi và xác minh số điện thoại</string>
+    <string name="tv1_security_revoke_device_question">Đăng xuất %1$s?</string>
+    <string name="tv1_security_device_generic">thiết bị</string>
+    <string name="tv1_security_revoke_note">Phiên đăng nhập và refresh token trên thiết bị này sẽ bị thu hồi.</string>
+    <string name="tv1_security_sign_out">Đăng xuất</string>
+    <string name="tv1_security_device_revoked">Đã đăng xuất thiết bị</string>
+    <string name="tv1_security_revoke_others_question">Đăng xuất mọi thiết bị khác?</string>
+    <string name="tv1_security_current_kept">Thiết bị hiện tại vẫn được giữ đăng nhập.</string>
+    <string name="tv1_security_others_revoked">Đã đăng xuất các thiết bị khác</string>
+    <string name="tv1_security_unknown">Không rõ</string>
+</resources>

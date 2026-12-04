@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_profile_chat_failed">Could not open conversation: %1$s</string>
+    <string name="tv1_profile_handle_presence">@%1$s • %2$s</string>
+    <string name="tv1_profile_custom_status">%1$s %2$s</string>
+    <string name="tv1_profile_no_bio">This user has not added a bio.</string>
+    <string name="tv1_profile_birthday_label">Birthday: %1$s</string>
+    <string name="tv1_profile_yours">Your profile</string>
+    <string name="tv1_profile_friends">✓ Friends</string>
+    <string name="tv1_profile_not_friends">Not friends</string>
+    <string name="tv1_profile_mutual_hidden">Mutual friends are hidden</string>
+    <string name="tv1_profile_no_mutual">No mutual friends</string>
+    <string name="tv1_profile_block_reason">Reason (optional)</string>
+    <string name="tv1_profile_block_question">Block %1$s?</string>
+    <string name="tv1_profile_block_warning">Your friendship and pending friend requests will be removed.</string>
+    <string name="tv1_profile_blocked">Account blocked</string>
+    <string name="tv1_profile_report_spam">Spam</string>
+    <string name="tv1_profile_report_impersonation">Impersonation</string>
+    <string name="tv1_profile_report_harassment">Harassment</string>
+    <string name="tv1_profile_report_other">Other</string>
+    <string name="tv1_profile_report_question">Report %1$s</string>
+    <string name="tv1_profile_report_details_hint">More details (optional)</string>
+    <string name="tv1_profile_report_info">Report details</string>
+    <string name="tv1_profile_back">Back</string>
+    <string name="tv1_profile_send_report">Send report</string>
+    <string name="tv1_profile_report_sent">Report sent</string>
+    <string name="tv1_profile_not_shared">Not shared</string>
+    <string name="tv1_profile_invisible">Invisible</string>
+    <string name="tv1_profile_dnd">Do not disturb</string>
+    <string name="tv1_profile_idle">Idle</string>
+    <string name="tv1_profile_online">Online</string>
+    <string name="tv1_profile_offline">Offline</string>
+    <string name="tv1_blocked_unblock_question">Unblock %1$s?</string>
+    <string name="tv1_blocked_unblock_note">This person can find you and send friend requests again.</string>
+    <string name="tv1_blocked_unblock">Unblock</string>
+    <string name="tv1_blocked_unblocked">Account unblocked</string>
+    <plurals name="tv1_profile_mutual_count">
+        <item quantity="one">%1$d mutual friend: %2$s</item>
+        <item quantity="other">%1$d mutual friends: %2$s</item>
+    </plurals>
+</resources>

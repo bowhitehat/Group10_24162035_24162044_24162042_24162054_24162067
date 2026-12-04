@@ -138,7 +138,7 @@ public class EditProfileActivity extends AppCompatActivity {
         binding.editAvatar.setText(ProfileFormatter.initials(me.displayName));
         binding.editAvatarImage.setImageUrl(me.avatarUrl);
         binding.editCoverImage.setImageUrl(me.coverUrl);
-        binding.editCoverPreview.setText("Chạm để chọn ảnh bìa");
+        binding.editCoverPreview.setText(getString(R.string.tv1_choose_cover));
         if (me.dateOfBirth != null) {
             try {
                 binding.editBirthdayInput.setText(
@@ -148,9 +148,11 @@ public class EditProfileActivity extends AppCompatActivity {
             }
         }
         binding.verifiedPhoneText.setText(me.phone == null
-                ? "☎  Chưa liên kết số điện thoại" : "☎  " + me.phone + "   ✓ Đã xác minh");
+                ? getString(R.string.tv1_security_phone_unlinked)
+                : getString(R.string.tv1_verified_phone, me.phone));
         binding.verifiedEmailText.setText(me.email == null
-                ? "✉  Chưa liên kết email" : "✉  " + me.email + "   ✓ Đã xác minh");
+                ? getString(R.string.tv1_security_email_unlinked)
+                : getString(R.string.tv1_verified_email, me.email));
     }
 
     private void saveProfile() {
@@ -161,16 +163,16 @@ public class EditProfileActivity extends AppCompatActivity {
         String avatarUrl = nullable(UiUtils.text(binding.editAvatarUrlInput.getText()));
         String coverUrl = nullable(UiUtils.text(binding.editCoverUrlInput.getText()));
         if (name.length() < 2) {
-            binding.editNameInput.setError("Tên hiển thị quá ngắn");
+            binding.editNameInput.setError(getString(R.string.tv1_profile_name_short));
             return;
         }
         if (!username.matches("[a-zA-Z0-9._]{3,40}")) {
-            binding.editUsernameInput.setError("Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới");
+            binding.editUsernameInput.setError(getString(R.string.tv1_username_invalid));
             return;
         }
         String date = dateForApi(UiUtils.text(binding.editBirthdayInput.getText()));
         if (date == null && !UiUtils.text(binding.editBirthdayInput.getText()).isEmpty()) {
-            binding.editBirthdayInput.setError("Ngày sinh chưa hợp lệ");
+            binding.editBirthdayInput.setError(getString(R.string.tv1_birthday_invalid));
             return;
         }
 
@@ -188,7 +190,7 @@ public class EditProfileActivity extends AppCompatActivity {
                         .apply();
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, "Đã cập nhật hồ sơ trên database",
+                    Toast.makeText(this, getString(R.string.tv1_profile_updated),
                             Toast.LENGTH_SHORT).show();
                     finish();
                 });
@@ -237,7 +239,7 @@ public class EditProfileActivity extends AppCompatActivity {
                         binding.editCoverImage.setImageUrl(saved.coverUrl);
                     }
                     Toast.makeText(this, "AVATAR".equals(kind)
-                            ? "Đã cập nhật ảnh đại diện" : "Đã cập nhật ảnh bìa",
+                            ? getString(R.string.tv1_avatar_updated) : getString(R.string.tv1_cover_updated),
                             Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception error) {
@@ -265,7 +267,7 @@ public class EditProfileActivity extends AppCompatActivity {
             while (true) {
                 output.reset();
                 if (!image.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
-                    throw new IOException("Không thể nén ảnh đã chọn");
+                    throw new IOException(getString(R.string.tv1_image_compress_failed));
                 }
                 if (output.size() <= 320_000) break;
                 if (quality > 52) {
@@ -275,7 +277,7 @@ public class EditProfileActivity extends AppCompatActivity {
                 int nextWidth = Math.max(1, Math.round(image.getWidth() * 0.82f));
                 int nextHeight = Math.max(1, Math.round(image.getHeight() * 0.82f));
                 if (nextWidth == image.getWidth() && nextHeight == image.getHeight()) {
-                    throw new IOException("Không thể giảm kích thước ảnh đã chọn");
+                    throw new IOException(getString(R.string.tv1_image_resize_failed));
                 }
                 Bitmap smaller = Bitmap.createScaledBitmap(
                         image, nextWidth, nextHeight, true);
@@ -294,11 +296,11 @@ public class EditProfileActivity extends AppCompatActivity {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException("Không mở được ảnh đã chọn");
+            if (stream == null) throw new IOException(getString(R.string.tv1_image_open_failed));
             BitmapFactory.decodeStream(stream, null, bounds);
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw new IOException("Tệp đã chọn không phải ảnh hợp lệ");
+            throw new IOException(getString(R.string.tv1_image_invalid));
         }
 
         int sampleSize = 1;
@@ -309,9 +311,9 @@ public class EditProfileActivity extends AppCompatActivity {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = sampleSize;
         try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException("Không mở được ảnh đã chọn");
+            if (stream == null) throw new IOException(getString(R.string.tv1_image_open_failed));
             Bitmap bitmap = BitmapFactory.decodeStream(stream, null, options);
-            if (bitmap == null) throw new IOException("Không đọc được ảnh đã chọn");
+            if (bitmap == null) throw new IOException(getString(R.string.tv1_image_read_failed));
             return bitmap;
         }
     }
@@ -332,7 +334,7 @@ public class EditProfileActivity extends AppCompatActivity {
     private void setBusy(boolean value) {
         busy = value;
         binding.saveProfileButton.setEnabled(!value);
-        binding.saveProfileButton.setText(value ? "Đang lưu…" : "Lưu");
+        binding.saveProfileButton.setText(value ? getString(R.string.tv1_saving) : getString(R.string.tv1_save));
     }
 
     private void showError(Exception error) {

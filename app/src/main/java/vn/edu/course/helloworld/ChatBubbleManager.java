@@ -8,6 +8,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
@@ -32,29 +33,34 @@ final class ChatBubbleManager {
 
     static void show(Activity activity, long conversationId, String name, long spaceId,
                      long targetUserId, long accountId, boolean direct) {
-        if (Build.VERSION.SDK_INT < 29 || conversationId <= 0) return;
+        if (conversationId <= 0) return;
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(activity, R.string.chat_bubble_requires_android_11,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7402);
-            Toast.makeText(activity, "Cho phép thông báo rồi mở lại bong bóng chat", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, R.string.chat_bubble_allow_notifications, Toast.LENGTH_LONG).show();
             return;
         }
 
         NotificationManager manager = activity.getSystemService(NotificationManager.class);
         if (manager == null) return;
         if (!manager.areNotificationsEnabled()) {
-            Toast.makeText(activity, "Hãy bật thông báo Zolo để dùng bong bóng chat", Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, R.string.chat_bubble_enable_notifications, Toast.LENGTH_LONG).show();
             openSystemSettings(activity);
             return;
         }
 
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                "Bong bóng trò chuyện", NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("Cuộc trò chuyện Zolo mở trong bong bóng Android");
-        if (Build.VERSION.SDK_INT == 29) channel.setAllowBubbles(true);
+                activity.getString(R.string.chat_bubble_channel_name), NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(activity.getString(R.string.chat_bubble_channel_description));
         manager.createNotificationChannel(channel);
 
-        String displayName = name == null || name.trim().isEmpty() ? "Trò chuyện" : name.trim();
+        String displayName = name == null || name.trim().isEmpty()
+                ? activity.getString(R.string.chat_bubble_default_name) : name.trim();
         Icon avatar = avatarIcon(activity, displayName);
         String shortcutId = "chat_" + accountId + "_" + conversationId;
         int notificationId = shortcutId.hashCode();
@@ -67,8 +73,7 @@ final class ChatBubbleManager {
 
         Person partner = new Person.Builder().setName(displayName)
                 .setKey(shortcutId).setImportant(true).build();
-        if (Build.VERSION.SDK_INT >= 30) {
-            ShortcutInfo shortcut = new ShortcutInfo.Builder(activity, shortcutId)
+        ShortcutInfo shortcut = new ShortcutInfo.Builder(activity, shortcutId)
                     .setShortLabel(displayName)
                     .setIcon(avatar)
                     .setIntent(bubbleIntent)
@@ -76,38 +81,25 @@ final class ChatBubbleManager {
                     .setCategories(Collections.singleton("vn.edu.course.helloworld.CHAT"))
                     .setLongLived(true)
                     .build();
-            ShortcutManager shortcuts = activity.getSystemService(ShortcutManager.class);
-            if (shortcuts == null) {
-                Toast.makeText(activity, "Không tạo được lối tắt cho bong bóng chat", Toast.LENGTH_LONG).show();
-                return;
-            }
-            try {
-                shortcuts.pushDynamicShortcut(shortcut);
-            } catch (RuntimeException error) {
-                Toast.makeText(activity, "Không tạo được lối tắt cho bong bóng chat", Toast.LENGTH_LONG).show();
-                return;
-            }
+        ShortcutManager shortcuts = activity.getSystemService(ShortcutManager.class);
+        if (shortcuts == null) {
+            Toast.makeText(activity, R.string.chat_bubble_shortcut_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            shortcuts.pushDynamicShortcut(shortcut);
+        } catch (RuntimeException error) {
+            Toast.makeText(activity, R.string.chat_bubble_shortcut_failed, Toast.LENGTH_LONG).show();
+            return;
         }
 
         PendingIntent content = PendingIntent.getActivity(activity, notificationId,
                 chatIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.BubbleMetadata bubble;
-        if (Build.VERSION.SDK_INT >= 30) {
-            bubble = new Notification.BubbleMetadata.Builder(shortcutId)
-                    .setDesiredHeight(650)
-                    .setAutoExpandBubble(true)
-                    .setSuppressNotification(true)
-                    .build();
-        } else {
-            PendingIntent floating = PendingIntent.getActivity(activity, notificationId,
-                    bubbleIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
-            bubble = new Notification.BubbleMetadata.Builder(floating,
-                    avatar)
-                    .setDesiredHeight(650)
-                    .setAutoExpandBubble(true)
-                    .setSuppressNotification(true)
-                    .build();
-        }
+        Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(shortcutId)
+                .setDesiredHeight(650)
+                .setAutoExpandBubble(true)
+                .setSuppressNotification(true)
+                .build();
 
         Person self = new Person.Builder().setName(activity.getString(R.string.app_name)).build();
         Notification.MessagingStyle style = new Notification.MessagingStyle(self)
@@ -125,12 +117,12 @@ final class ChatBubbleManager {
                 .addPerson(partner)
                 .setBubbleMetadata(bubble)
                 .setOnlyAlertOnce(true);
-        if (Build.VERSION.SDK_INT >= 30) notification.setShortcutId(shortcutId);
+        notification.setShortcutId(shortcutId);
         manager.notify(notificationId, notification.build());
 
         if (Build.VERSION.SDK_INT >= 31
                 && manager.getBubblePreference() != NotificationManager.BUBBLE_PREFERENCE_ALL) {
-            Toast.makeText(activity, "Nếu chưa thấy bong bóng, bật quyền bong bóng cho Zolo",
+            Toast.makeText(activity, R.string.chat_bubble_enable_bubbles,
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -166,11 +158,12 @@ final class ChatBubbleManager {
                 : Settings.ACTION_APP_NOTIFICATION_SETTINGS);
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (intent.resolveActivity(context.getPackageManager()) == null) {
-            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        try {
+            context.startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            context.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName())
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }
-        context.startActivity(intent);
     }
 }

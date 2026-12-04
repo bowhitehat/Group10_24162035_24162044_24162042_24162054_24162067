@@ -71,7 +71,8 @@ public class UserProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.messageButton.setEnabled(true);
-                    Toast.makeText(this, "Không thể mở hội thoại: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_profile_chat_failed,
+                            e.getMessage()), Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -103,7 +104,8 @@ public class UserProfileActivity extends AppCompatActivity {
 
     private void bindProfile(ZoloApi.UserDto profile) {
         binding.profileDisplayName.setText(profile.displayName);
-        binding.profileUsername.setText("@" + profile.username + " • " + presenceLabel(profile));
+        binding.profileUsername.setText(getString(R.string.tv1_profile_handle_presence,
+                profile.username, presenceLabel(profile)));
         binding.profileAvatarFallback.setText(ProfileFormatter.initials(profile.displayName));
         binding.profileAvatarImage.setImageUrl(profile.avatarUrl);
         binding.profileCoverImage.setImageUrl(profile.coverUrl);
@@ -111,14 +113,17 @@ public class UserProfileActivity extends AppCompatActivity {
             binding.profileCustomStatus.setVisibility(View.GONE);
         } else {
             binding.profileCustomStatus.setVisibility(View.VISIBLE);
-            binding.profileCustomStatus.setText((profile.customStatusEmoji == null
-                    ? "" : profile.customStatusEmoji + " ") + profile.customStatusText);
+            binding.profileCustomStatus.setText(profile.customStatusEmoji == null
+                    || profile.customStatusEmoji.isEmpty() ? profile.customStatusText
+                    : getString(R.string.tv1_profile_custom_status,
+                            profile.customStatusEmoji, profile.customStatusText));
         }
         binding.profileBio.setText(profile.bio == null || profile.bio.isEmpty()
-                ? "Người dùng chưa thêm tiểu sử." : profile.bio);
-        binding.profileBirthday.setText("Ngày sinh: " + birthday(profile.dateOfBirth));
-        binding.profileRelationship.setText(profile.isSelf ? "Hồ sơ của bạn"
-                : (profile.isFriend ? "✓ Đã là bạn bè" : "Chưa kết bạn"));
+                ? getString(R.string.tv1_profile_no_bio) : profile.bio);
+        binding.profileBirthday.setText(getString(R.string.tv1_profile_birthday_label,
+                birthday(profile.dateOfBirth)));
+        binding.profileRelationship.setText(profile.isSelf ? getString(R.string.tv1_profile_yours)
+                : (profile.isFriend ? getString(R.string.tv1_profile_friends) : getString(R.string.tv1_profile_not_friends)));
         binding.safetyActions.setVisibility(profile.isSelf ? View.GONE : View.VISIBLE);
         binding.profileMutualFriends.setVisibility(profile.isSelf ? View.GONE : View.VISIBLE);
     }
@@ -126,11 +131,11 @@ public class UserProfileActivity extends AppCompatActivity {
     private void bindMutualFriends(@Nullable ZoloApi.MutualFriendsDto mutual) {
         if (mutual == null) return;
         if (!mutual.visible) {
-            binding.profileMutualFriends.setText("Danh sách bạn chung đã được ẩn");
+            binding.profileMutualFriends.setText(getString(R.string.tv1_profile_mutual_hidden));
             return;
         }
         if (mutual.count == 0 || mutual.friends == null || mutual.friends.isEmpty()) {
-            binding.profileMutualFriends.setText("Chưa có bạn chung");
+            binding.profileMutualFriends.setText(getString(R.string.tv1_profile_no_mutual));
             return;
         }
         StringBuilder names = new StringBuilder();
@@ -141,22 +146,24 @@ public class UserProfileActivity extends AppCompatActivity {
             names.append(friend.displayName == null ? friend.username : friend.displayName);
         }
         if (mutual.count > limit) names.append("…");
-        binding.profileMutualFriends.setText(mutual.count + " bạn chung: " + names);
+        binding.profileMutualFriends.setText(getResources().getQuantityString(
+                R.plurals.tv1_profile_mutual_count, mutual.count, mutual.count, names));
     }
 
     private void showBlockDialog() {
         if (loadedProfile == null) return;
         EditText reason = new EditText(this);
-        reason.setHint("Lý do (không bắt buộc)");
+        reason.setHint(getString(R.string.tv1_profile_block_reason));
         reason.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         reason.setPadding(padding, padding / 2, padding, padding / 2);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Chặn " + displayName(loadedProfile) + "?")
-                .setMessage("Quan hệ bạn bè và lời mời đang chờ giữa hai người sẽ bị xóa.")
+                .setTitle(getString(R.string.tv1_profile_block_question,
+                        displayName(loadedProfile)))
+                .setMessage(getString(R.string.tv1_profile_block_warning))
                 .setView(reason)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Chặn", (dialog, which) -> blockUser(
+                .setNegativeButton(getString(R.string.tv1_cancel), null)
+                .setPositiveButton(getString(R.string.tv1_block), (dialog, which) -> blockUser(
                         UiUtils.text(reason.getText())))
                 .show();
     }
@@ -168,7 +175,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 api.blockUser(userId, reason.isEmpty() ? null : reason);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, "Đã chặn tài khoản", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_profile_blocked), Toast.LENGTH_SHORT).show();
                     setResult(RESULT_OK);
                     finish();
                 });
@@ -180,28 +187,29 @@ public class UserProfileActivity extends AppCompatActivity {
 
     private void showReportCategories() {
         if (loadedProfile == null) return;
-        String[] labels = {"Spam", "Giả mạo", "Quấy rối", "Khác"};
+        String[] labels = {getString(R.string.tv1_profile_report_spam), getString(R.string.tv1_profile_report_impersonation), getString(R.string.tv1_profile_report_harassment), getString(R.string.tv1_profile_report_other)};
         String[] values = {"SPAM", "IMPERSONATION", "HARASSMENT", "OTHER"};
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Báo cáo " + displayName(loadedProfile))
+                .setTitle(getString(R.string.tv1_profile_report_question,
+                        displayName(loadedProfile)))
                 .setItems(labels, (dialog, which) -> showReportDetails(values[which]))
-                .setNegativeButton("Hủy", null)
+                .setNegativeButton(getString(R.string.tv1_cancel), null)
                 .show();
     }
 
     private void showReportDetails(String category) {
         EditText details = new EditText(this);
-        details.setHint("Mô tả thêm (không bắt buộc)");
+        details.setHint(getString(R.string.tv1_profile_report_details_hint));
         details.setMinLines(3);
         details.setMaxLines(6);
         details.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         details.setPadding(padding, padding / 2, padding, padding / 2);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Thông tin báo cáo")
+                .setTitle(getString(R.string.tv1_profile_report_info))
                 .setView(details)
-                .setNegativeButton("Quay lại", (dialog, which) -> showReportCategories())
-                .setPositiveButton("Gửi báo cáo", (dialog, which) -> reportUser(
+                .setNegativeButton(getString(R.string.tv1_profile_back), (dialog, which) -> showReportCategories())
+                .setPositiveButton(getString(R.string.tv1_profile_send_report), (dialog, which) -> reportUser(
                         category, UiUtils.text(details.getText())))
                 .show();
     }
@@ -214,7 +222,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setSafetyEnabled(true);
-                    Toast.makeText(this, "Đã gửi báo cáo đến hệ thống", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, getString(R.string.tv1_profile_report_sent), Toast.LENGTH_LONG).show();
                 });
             } catch (IOException error) {
                 showActionError(error);
@@ -242,7 +250,7 @@ public class UserProfileActivity extends AppCompatActivity {
     }
 
     private String birthday(String value) {
-        if (value == null || value.length() < 10) return "Chưa chia sẻ";
+        if (value == null || value.length() < 10) return getString(R.string.tv1_profile_not_shared);
         try {
             return LocalDate.parse(value.substring(0, 10))
                     .format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT));
@@ -252,10 +260,10 @@ public class UserProfileActivity extends AppCompatActivity {
     }
 
     private String presenceLabel(ZoloApi.UserDto profile) {
-        if ("INVISIBLE".equals(profile.presenceStatus)) return "Ẩn trạng thái";
-        if ("DO_NOT_DISTURB".equals(profile.presenceStatus)) return "Không làm phiền";
-        if ("IDLE".equals(profile.presenceStatus)) return "Đang rảnh";
-        return ZoloApi.isOnline(profile) ? "Đang hoạt động" : "Ngoại tuyến";
+        if ("INVISIBLE".equals(profile.presenceStatus)) return getString(R.string.tv1_profile_invisible);
+        if ("DO_NOT_DISTURB".equals(profile.presenceStatus)) return getString(R.string.tv1_profile_dnd);
+        if ("IDLE".equals(profile.presenceStatus)) return getString(R.string.tv1_profile_idle);
+        return ZoloApi.isOnline(profile) ? getString(R.string.tv1_profile_online) : getString(R.string.tv1_profile_offline);
     }
 
     private boolean isUsable() {

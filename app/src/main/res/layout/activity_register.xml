@@ -29,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Tạo tài khoản Zolo"
+            android:text="@string/tv1_register_title"
             android:textColor="@color/zolo_text"
             android:textSize="30sp"
             android:textStyle="bold" />
@@ -38,7 +38,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="7dp"
-            android:text="Chỉ mất một phút để bắt đầu kết nối."
+            android:text="@string/tv1_register_intro"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="15sp" />
 
@@ -47,7 +47,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="30dp"
-            android:hint="Họ và tên">
+            android:hint="@string/tv1_full_name">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/nameInput"
@@ -63,7 +63,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:hint="Tên người dùng duy nhất"
+            android:hint="@string/tv1_unique_username"
             app:helperText="Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới"
             app:prefixText="@">
 
@@ -82,7 +82,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             app:helperText="OTP sẽ được gửi đến địa chỉ này"
-            android:hint="Số điện thoại hoặc email">
+            android:hint="@string/tv1_phone_or_email">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/registerAccountInput"
@@ -98,7 +98,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:hint="Mật khẩu (tối thiểu 6 ký tự)"
+            android:hint="@string/tv1_register_password"
             app:endIconMode="password_toggle">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -115,7 +115,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:hint="Nhập lại mật khẩu"
+            android:hint="@string/tv1_repeat_password"
             app:endIconMode="password_toggle">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -133,7 +133,7 @@
             android:layout_marginTop="14dp"
             android:buttonTint="@color/zolo_primary"
             android:checked="true"
-            android:text="Tôi đồng ý với Điều khoản và Chính sách quyền riêng tư của Zolo"
+            android:text="@string/tv1_agree_terms"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="13sp" />
 
@@ -143,14 +143,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:text="Tạo tài khoản &amp; nhận OTP" />
+            android:text="@string/tv1_register_submit" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:gravity="center"
-            android:text="Thông tin của bạn được bảo vệ và không bán cho bên thứ ba."
+            android:text="@string/tv1_register_privacy_note"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>

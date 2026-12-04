@@ -19,6 +19,7 @@ public class PrivacyActivity extends AppCompatActivity {
     private ZoloApi api;
     private boolean bindingValues;
     private boolean busy;
+    private ZoloApi.PrivacyDto lastServerPrivacy;
     private String birthdayAudience = "FRIENDS";
     private String bioAudience = "EVERYONE";
     private String statusAudience = "EVERYONE";
@@ -41,15 +42,15 @@ public class PrivacyActivity extends AppCompatActivity {
             });
         }
         binding.birthdayAudienceRow.setOnClickListener(view -> chooseAudience(
-                "Ai có thể xem ngày sinh?", birthdayAudience,
+                getString(R.string.tv1_audience_birthday_question), birthdayAudience,
                 value -> birthdayAudience = value));
         binding.bioAudienceRow.setOnClickListener(view -> chooseAudience(
-                "Ai có thể xem tiểu sử?", bioAudience, value -> bioAudience = value));
+                getString(R.string.tv1_audience_bio_question), bioAudience, value -> bioAudience = value));
         binding.statusAudienceRow.setOnClickListener(view -> chooseAudience(
-                "Ai có thể xem trạng thái?", statusAudience,
+                getString(R.string.tv1_audience_status_question), statusAudience,
                 value -> statusAudience = value));
         binding.mutualAudienceRow.setOnClickListener(view -> chooseAudience(
-                "Ai có thể xem bạn chung?", mutualAudience,
+                getString(R.string.tv1_audience_mutual_question), mutualAudience,
                 value -> mutualAudience = value));
         binding.blockedUsersRow.setOnClickListener(view ->
                 startActivity(new Intent(this, BlockedUsersActivity.class)));
@@ -69,19 +70,8 @@ public class PrivacyActivity extends AppCompatActivity {
                 ZoloApi.PrivacyDto value = api.privacy();
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    bindingValues = true;
-                    binding.findByPhoneSwitch.setChecked(value.discoverableByPhone);
-                    binding.findByEmailSwitch.setChecked(value.discoverableByEmail);
-                    binding.findByUsernameSwitch.setChecked(value.discoverableByUsername);
-                    binding.findByQrSwitch.setChecked(value.discoverableByQr);
-                    binding.onlineStatusSwitch.setChecked(value.showOnlineStatus);
-                    binding.readReceiptsSwitch.setChecked(value.showReadReceipts);
-                    birthdayAudience = fallback(value.birthDateAudience, "FRIENDS");
-                    bioAudience = fallback(value.bioAudience, "EVERYONE");
-                    statusAudience = fallback(value.statusAudience, "EVERYONE");
-                    mutualAudience = fallback(value.mutualFriendsAudience, "EVERYONE");
-                    renderAudienceLabels();
-                    bindingValues = false;
+                    lastServerPrivacy = value;
+                    renderPrivacy(value);
                     busy = false;
                     setSwitchesEnabled(true);
                 });
@@ -104,12 +94,14 @@ public class PrivacyActivity extends AppCompatActivity {
                 birthdayAudience, bioAudience, statusAudience, mutualAudience);
         ZoloApi.IO.execute(() -> {
             try {
-                api.updatePrivacy(update);
+                ZoloApi.PrivacyDto saved = api.updatePrivacy(update);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
+                    lastServerPrivacy = saved;
+                    renderPrivacy(saved);
                     busy = false;
                     setSwitchesEnabled(true);
-                    binding.privacySavedLabel.setText("✓ Đã lưu trên database");
+                    binding.privacySavedLabel.setText(R.string.tv1_privacy_saved_server);
                 });
             } catch (IOException error) {
                 showError(error);
@@ -123,11 +115,28 @@ public class PrivacyActivity extends AppCompatActivity {
                 binding.onlineStatusSwitch, binding.readReceiptsSwitch};
     }
 
+    private void renderPrivacy(ZoloApi.PrivacyDto value) {
+        bindingValues = true;
+        binding.findByPhoneSwitch.setChecked(value.discoverableByPhone);
+        binding.findByEmailSwitch.setChecked(value.discoverableByEmail);
+        binding.findByUsernameSwitch.setChecked(value.discoverableByUsername);
+        binding.findByQrSwitch.setChecked(value.discoverableByQr);
+        binding.onlineStatusSwitch.setChecked(value.showOnlineStatus);
+        binding.readReceiptsSwitch.setChecked(value.showReadReceipts);
+        birthdayAudience = fallback(value.birthDateAudience, "FRIENDS");
+        bioAudience = fallback(value.bioAudience, "EVERYONE");
+        statusAudience = fallback(value.statusAudience, "EVERYONE");
+        mutualAudience = fallback(value.mutualFriendsAudience, "EVERYONE");
+        renderAudienceLabels();
+        bindingValues = false;
+    }
+
     private void chooseAudience(String title, String current,
                                 java.util.function.Consumer<String> setter) {
         if (busy) return;
         String[] values = {"EVERYONE", "FRIENDS", "NOBODY"};
-        String[] labels = {"Mọi người", "Chỉ bạn bè", "Không ai"};
+        String[] labels = {getString(R.string.tv1_audience_everyone),
+                getString(R.string.tv1_audience_friends), getString(R.string.tv1_audience_nobody)};
         int selected = java.util.Arrays.asList(values).indexOf(current);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
@@ -137,7 +146,7 @@ public class PrivacyActivity extends AppCompatActivity {
                     dialog.dismiss();
                     savePrivacy();
                 })
-                .setNegativeButton("Hủy", null)
+                .setNegativeButton(R.string.tv1_cancel, null)
                 .show();
     }
 
@@ -149,9 +158,9 @@ public class PrivacyActivity extends AppCompatActivity {
     }
 
     private String audienceLabel(String audience) {
-        if ("NOBODY".equals(audience)) return "Không ai";
-        if ("FRIENDS".equals(audience)) return "Chỉ bạn bè";
-        return "Mọi người";
+        if ("NOBODY".equals(audience)) return getString(R.string.tv1_audience_nobody);
+        if ("FRIENDS".equals(audience)) return getString(R.string.tv1_audience_friends);
+        return getString(R.string.tv1_audience_everyone);
     }
 
     private String fallback(String value, String fallback) {
@@ -164,11 +173,12 @@ public class PrivacyActivity extends AppCompatActivity {
                 int count = api.blockedUsers().size();
                 runOnUiThread(() -> {
                     if (isUsable()) binding.blockedUsersCountText.setText(
-                            count + (count == 1 ? " tài khoản" : " tài khoản"));
+                            getResources().getQuantityString(R.plurals.tv1_blocked_count,
+                                    count, count));
                 });
             } catch (IOException ignored) {
                 runOnUiThread(() -> {
-                    if (isUsable()) binding.blockedUsersCountText.setText("Không tải được");
+                    if (isUsable()) binding.blockedUsersCountText.setText(R.string.tv1_load_failed);
                 });
             }
         });
@@ -182,7 +192,8 @@ public class PrivacyActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!isUsable()) return;
             busy = false;
-            setSwitchesEnabled(true);
+            if (lastServerPrivacy != null) renderPrivacy(lastServerPrivacy);
+            setSwitchesEnabled(lastServerPrivacy != null);
             Toast.makeText(this, error.getMessage() == null
                             ? getString(R.string.backend_unavailable) : error.getMessage(),
                     Toast.LENGTH_LONG).show();

@@ -26,7 +26,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
                 else if (!granted) Toast.makeText(this,
-                        "Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.",
+                        getString(R.string.tv1_local_network_required),
                         Toast.LENGTH_LONG).show();
             });
 
@@ -46,7 +46,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
         String account = UiUtils.text(binding.recoveryAccountInput.getText());
         binding.recoveryAccountLayout.setError(null);
         if (!AccountValidator.isValid(account)) {
-            binding.recoveryAccountLayout.setError("Email hoặc số điện thoại chưa hợp lệ");
+            binding.recoveryAccountLayout.setError(getString(R.string.tv1_account_invalid));
             return;
         }
 
@@ -85,7 +85,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
 
     private void setBusy(boolean busy) {
         binding.sendOtpButton.setEnabled(!busy);
-        binding.sendOtpButton.setText(busy ? "Đang gửi OTP…" : "Gửi mã xác minh");
+        binding.sendOtpButton.setText(busy ? getString(R.string.tv1_sending_otp) : getString(R.string.tv1_send_verification));
     }
 
     private void runWithLocalNetworkPermission(Runnable action) {

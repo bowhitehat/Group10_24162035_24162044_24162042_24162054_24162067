@@ -55,10 +55,10 @@ public class BlockedUsersActivity extends AppCompatActivity {
         if (item.user == null) return;
         String name = item.user.displayName == null ? item.user.username : item.user.displayName;
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Bỏ chặn " + name + "?")
-                .setMessage("Người này có thể tìm và gửi lời mời kết bạn cho bạn trở lại.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Bỏ chặn", (dialog, which) -> unblock(item.user.id))
+                .setTitle(getString(R.string.tv1_blocked_unblock_question, name))
+                .setMessage(getString(R.string.tv1_blocked_unblock_note))
+                .setNegativeButton(getString(R.string.tv1_cancel), null)
+                .setPositiveButton(getString(R.string.tv1_blocked_unblock), (dialog, which) -> unblock(item.user.id))
                 .show();
     }
 
@@ -68,7 +68,7 @@ public class BlockedUsersActivity extends AppCompatActivity {
                 api.unblockUser(userId);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, "Đã bỏ chặn", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.tv1_blocked_unblocked), Toast.LENGTH_SHORT).show();
                     loadBlockedUsers();
                 });
             } catch (IOException error) {

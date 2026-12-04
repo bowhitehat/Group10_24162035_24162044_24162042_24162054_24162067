@@ -111,5 +111,19 @@ zoloApiUrl=http://192.168.1.10:3000/api/v1
 Sau đó **Sync Project** và Run lại app. Android Studio sẽ tự dùng URL này ở mọi lần Run; mỗi thành viên
 đặt IP máy mình trong `local.properties`. Tham số dòng lệnh `-PzoloApiUrl=...` vẫn được ưu tiên nếu cần
 ghi đè tạm thời. HTTP chỉ dùng cho bản debug.
+File manifest của bản release không cho phép HTTP. Khi đóng gói release, cấu hình URL HTTPS
+và keystore riêng trong `local.properties` (không commit file này hoặc keystore):
+
+```properties
+zoloReleaseApiUrl=https://api.example.com/api/v1
+zoloSigningStoreFile=C:/path/to/release.keystore
+zoloSigningStorePassword=your-store-password
+zoloSigningKeyAlias=your-key-alias
+zoloSigningKeyPassword=your-key-password
+```
+
+Thay URL và đường dẫn ví dụ bằng giá trị thật trước khi chạy `./gradlew :app:assembleRelease`.
+Build release sẽ dừng nếu thiếu HTTPS hoặc keystore, để tránh tạo APK chưa ký hoặc dùng URL
+backend HTTP của máy phát triển. Bản debug vẫn nhận `zoloApiUrl` để thử trên emulator hay điện thoại cùng Wi-Fi.
 TV1 và các module Cộng tác/UniSpace dùng chung backend và token đăng nhập.
 Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).

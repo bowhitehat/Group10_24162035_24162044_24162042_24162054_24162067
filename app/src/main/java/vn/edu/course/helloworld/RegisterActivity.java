@@ -27,7 +27,7 @@ public class RegisterActivity extends AppCompatActivity {
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
                 else if (!granted) Toast.makeText(this,
-                        "Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.",
+                        getString(R.string.tv1_local_network_required),
                         Toast.LENGTH_LONG).show();
             });
 
@@ -57,29 +57,29 @@ public class RegisterActivity extends AppCompatActivity {
         binding.confirmPasswordLayout.setError(null);
 
         if (name.length() < 2) {
-            binding.nameInput.setError("Vui lòng nhập họ tên");
+            binding.nameInput.setError(getString(R.string.tv1_name_required));
             binding.nameInput.requestFocus();
             return;
         }
         if (!username.matches("[a-zA-Z0-9._]{3,40}")) {
             binding.usernameLayout.setError(
-                    "Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới");
+                    getString(R.string.tv1_username_invalid));
             return;
         }
         if (!AccountValidator.isValid(account)) {
-            binding.registerAccountLayout.setError("Email hoặc số điện thoại chưa hợp lệ");
+            binding.registerAccountLayout.setError(getString(R.string.tv1_account_invalid));
             return;
         }
         if (password.length() < 6) {
-            binding.registerPasswordLayout.setError("Mật khẩu cần ít nhất 6 ký tự");
+            binding.registerPasswordLayout.setError(getString(R.string.tv1_password_min));
             return;
         }
         if (!password.equals(confirmation)) {
-            binding.confirmPasswordLayout.setError("Mật khẩu nhập lại chưa khớp");
+            binding.confirmPasswordLayout.setError(getString(R.string.tv1_password_mismatch));
             return;
         }
         if (!binding.termsCheck.isChecked()) {
-            binding.termsCheck.setError("Bạn cần đồng ý để tiếp tục");
+            binding.termsCheck.setError(getString(R.string.tv1_terms_required));
             return;
         }
 
@@ -122,7 +122,7 @@ public class RegisterActivity extends AppCompatActivity {
     private void setBusy(boolean busy) {
         binding.createAccountButton.setEnabled(!busy);
         binding.createAccountButton.setText(busy
-                ? "Đang gửi OTP…" : "Tạo tài khoản & nhận OTP");
+                ? getString(R.string.tv1_sending_otp) : getString(R.string.tv1_register_submit));
     }
 
     private void runWithLocalNetworkPermission(Runnable action) {

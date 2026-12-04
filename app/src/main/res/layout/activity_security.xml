@@ -9,7 +9,7 @@
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
         <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="Tài khoản &amp; bảo mật" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="@string/tv1_security_title" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
@@ -28,68 +28,68 @@
                 app:strokeColor="@color/zolo_outline"
                 app:strokeWidth="1dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:padding="18dp">
-                    <ImageView android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/bg_circle_soft" android:padding="11dp" android:src="@drawable/ic_profile" app:tint="@color/zolo_primary" />
+                    <ImageView android:importantForAccessibility="no" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/bg_circle_soft" android:padding="11dp" android:src="@drawable/ic_profile" app:tint="@color/zolo_primary" />
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thông tin cá nhân" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
-                        <TextView android:id="@+id/personalInfoName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Đang tải…" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_security_personal_info" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
+                        <TextView android:id="@+id/personalInfoName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@string/tv1_tv1_loading" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
                     </LinearLayout>
-                    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
+                    <ImageView android:importantForAccessibility="no" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" app:cardBackgroundColor="@color/zolo_surface" app:cardCornerRadius="24dp" app:cardElevation="0dp" app:strokeColor="@color/zolo_outline" app:strokeWidth="1dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:padding="18dp">
-                    <TextView android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_circle_soft" android:gravity="center" android:text="✓" android:textColor="@color/zolo_success" android:textSize="25sp" android:textStyle="bold" />
+                    <TextView android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_circle_soft" android:gravity="center" android:text="@string/tv1_checkmark" android:importantForAccessibility="no" android:textColor="@color/zolo_success" android:textSize="25sp" android:textStyle="bold" />
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tài khoản được bảo vệ" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Mật khẩu, OTP và phiên đăng nhập được quản lý trên server" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_security_protected" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@string/tv1_security_protected_detail" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Thông tin đăng nhập" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_security_login_info" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical" android:paddingVertical="4dp">
-                <TextView android:id="@+id/phoneText" android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="☎  Đang tải…" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                <TextView android:id="@+id/phoneText" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="@string/tv1_security_phone_loading" android:textColor="@color/zolo_text" android:textSize="14sp" />
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <TextView android:id="@+id/emailText" android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="✉  Đang tải…" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                <TextView android:id="@+id/emailText" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:paddingHorizontal="16dp" android:text="@string/tv1_security_email_loading" android:textColor="@color/zolo_text" android:textSize="14sp" />
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:id="@+id/myQrRow" android:layout_width="match_parent" android:layout_height="64dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:paddingHorizontal="16dp">
-                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_qr" app:tint="@color/zolo_primary" />
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="Mã QR của tôi" android:textColor="@color/zolo_text" android:textSize="14sp" />
-                    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
+                <LinearLayout android:id="@+id/myQrRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:paddingHorizontal="16dp">
+                    <ImageView android:importantForAccessibility="no" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_qr" app:tint="@color/zolo_primary" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="@string/tv1_security_my_qr" android:textColor="@color/zolo_text" android:textSize="14sp" />
+                    <ImageView android:importantForAccessibility="no" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Bảo mật nâng cao" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_security_advanced" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical" android:paddingVertical="4dp">
-                <LinearLayout android:id="@+id/changePasswordRow" android:layout_width="match_parent" android:layout_height="66dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Đổi mật khẩu" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chevron_right" />
+                <LinearLayout android:id="@+id/changePasswordRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="66dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_security_change_password" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                    <ImageView android:importantForAccessibility="no" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:id="@+id/changePhoneRow" android:layout_width="match_parent" android:layout_height="66dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Đổi số điện thoại" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chevron_right" />
+                <LinearLayout android:id="@+id/changePhoneRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="66dp" android:paddingVertical="10dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/tv1_security_change_phone" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                    <ImageView android:importantForAccessibility="no" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="16dp" android:background="@color/zolo_outline" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="72dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="72dp" android:paddingVertical="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Xác thực hai lớp (OTP)" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Yêu cầu OTP khi đăng nhập thiết bị mới" android:textColor="@color/zolo_text_secondary" android:textSize="11sp" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_security_two_factor" android:textColor="@color/zolo_text" android:textSize="15sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_security_two_factor_detail" android:textColor="@color/zolo_text_secondary" android:textSize="13sp" />
                     </LinearLayout>
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/twoFactorSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/twoFactorSwitch" android:contentDescription="@string/tv1_security_two_factor" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="Thiết bị đã đăng nhập" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:layout_marginBottom="9dp" android:text="@string/tv1_security_devices" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
 
             <LinearLayout android:id="@+id/devicesContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:orientation="vertical" android:padding="16dp">
                 <ProgressBar android:id="@+id/devicesLoading" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_horizontal" />
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton android:id="@+id/logoutOtherDevicesButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Đăng xuất các thiết bị khác" android:textColor="@color/zolo_coral" android:textStyle="bold" app:backgroundTint="@color/zolo_danger_surface" app:cornerRadius="17dp" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/logoutOtherDevicesButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="@string/tv1_security_logout_others" android:textColor="@color/zolo_coral" android:textStyle="bold" app:backgroundTint="@color/zolo_danger_surface" app:cornerRadius="17dp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_profile_name_short">Display name is too short</string>
+    <string name="tv1_birthday_invalid">Invalid birthday</string>
+    <string name="tv1_profile_updated">Profile updated</string>
+    <string name="tv1_avatar_updated">Profile photo updated</string>
+    <string name="tv1_cover_updated">Cover photo updated</string>
+    <string name="tv1_image_compress_failed">Could not compress the selected image</string>
+    <string name="tv1_image_resize_failed">Could not resize the selected image</string>
+    <string name="tv1_image_open_failed">Could not open the selected image</string>
+    <string name="tv1_image_invalid">The selected file is not a valid image</string>
+    <string name="tv1_image_read_failed">Could not read the selected image</string>
+    <string name="tv1_saving">Saving…</string>
+    <string name="tv1_verified_phone">☎  %1$s   ✓ Verified</string>
+    <string name="tv1_verified_email">✉  %1$s   ✓ Verified</string>
+</resources>

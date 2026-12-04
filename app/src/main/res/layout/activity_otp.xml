@@ -37,7 +37,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:text="✦"
+                android:text="@string/tv1_otp_decor"
                 android:textColor="@color/zolo_primary"
                 android:textSize="34sp" />
         </FrameLayout>
@@ -47,7 +47,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:text="Nhập mã xác minh"
+            android:text="@string/tv1_otp_enter_code"
             android:textColor="@color/zolo_text"
             android:textSize="28sp"
             android:textStyle="bold" />
@@ -58,7 +58,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:text="Mã gồm 6 chữ số đã được gửi tới\nminh***@gmail.com"
+            android:text="@string/tv1_otp_example_subtitle"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="15sp" />
 
@@ -83,7 +83,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Mã OTP chưa đúng. Vui lòng thử lại."
+            android:text="@string/tv1_otp_example_error"
             android:textColor="@color/zolo_coral"
             android:textSize="13sp"
             android:visibility="gone" />
@@ -101,7 +101,7 @@
                 style="@style/Widget.Zolo.TextInput"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="Mật khẩu mới"
+                android:hint="@string/tv1_otp_new_password"
                 app:endIconMode="password_toggle">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -118,7 +118,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="Nhập lại mật khẩu mới"
+                android:hint="@string/tv1_otp_confirm_new_password"
                 app:endIconMode="password_toggle">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -136,7 +136,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"
-            android:text="Xác minh &amp; tiếp tục" />
+            android:text="@string/tv1_otp_verify_continue" />
 
         <TextView
             android:id="@+id/useDemoCodeButton"
@@ -144,7 +144,7 @@
             android:layout_height="48dp"
             android:layout_marginTop="8dp"
             android:gravity="center"
-            android:text="Dùng mã demo 482615"
+            android:text="@string/tv1_otp_demo_placeholder"
             android:textColor="@color/zolo_primary"
             android:textStyle="bold" />
 
@@ -154,7 +154,7 @@
             android:layout_height="48dp"
             android:layout_marginTop="20dp"
             android:gravity="center"
-            android:text="Gửi lại mã sau 30s"
+            android:text="@string/tv1_otp_resend_placeholder"
             android:textColor="@color/zolo_text_secondary" />
 
         <TextView
@@ -162,7 +162,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:gravity="center"
-            android:text="Không nhận được mã? Kiểm tra thư rác hoặc đảm bảo số điện thoại có thể nhận SMS."
+            android:text="@string/tv1_otp_help"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>

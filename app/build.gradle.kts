@@ -1,17 +1,24 @@
-﻿plugins {
+import java.io.File
+import java.util.Properties
+plugins {
     alias(libs.plugins.android.application)
 }
 
-val localApiUrl = rootProject.file("local.properties")
-    .takeIf { it.exists() }
-    ?.readLines()
-    ?.firstOrNull { it.trim().startsWith("zoloApiUrl=") }
-    ?.substringAfter('=')
-    ?.trim()
+val localSettings = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
 
-val zoloApiUrl = providers.gradleProperty("zoloApiUrl").orNull
-    ?: localApiUrl
-    ?: "http://10.0.2.2:3000/api/v1"
+fun setting(name: String): String? = (providers.gradleProperty(name).orNull
+    ?: localSettings.getProperty(name))?.trim()?.takeIf { it.isNotEmpty() }
+
+val zoloApiUrl = setting("zoloApiUrl") ?: "http://10.0.2.2:3000/api/v1"
+val releaseApiUrl = setting("zoloReleaseApiUrl")
+val releaseStoreFile = setting("zoloSigningStoreFile")
+val releaseStorePassword = setting("zoloSigningStorePassword")
+val releaseKeyAlias = setting("zoloSigningKeyAlias")
+val releaseKeyPassword = setting("zoloSigningKeyPassword")
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword,
+    releaseKeyAlias, releaseKeyPassword).all { it != null }
 
 if (file("google-services.json").exists()) {
     pluginManager.apply("com.google.gms.google-services")
@@ -42,8 +49,21 @@ android {
         }
     }
 
+    signingConfigs {
+        create("zoloRelease") {
+            if (hasReleaseSigning) {
+                storeFile = rootProject.file(requireNotNull(releaseStoreFile))
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            resValue("string", "zolo_api_url",
+                releaseApiUrl ?: "https://invalid.example/api/v1")
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("zoloRelease")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -54,6 +74,29 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+val validateZoloReleaseConfig = tasks.register("validateZoloReleaseConfig") {
+    inputs.property("apiUrl", releaseApiUrl ?: "")
+    inputs.property("storePath", releaseStoreFile?.let { rootProject.file(it).absolutePath } ?: "")
+    inputs.property("hasSigning", hasReleaseSigning)
+    doLast {
+        val apiUrl = inputs.properties["apiUrl"] as String
+        val storePath = inputs.properties["storePath"] as String
+        val signingReady = inputs.properties["hasSigning"] as Boolean
+        if (!apiUrl.startsWith("https://", ignoreCase = true)) {
+            throw org.gradle.api.GradleException(
+                "Release requires zoloReleaseApiUrl with an HTTPS URL in local.properties or -P.")
+        }
+        if (!signingReady || !File(storePath).isFile) {
+            throw org.gradle.api.GradleException(
+                "Release requires zoloSigningStoreFile, zoloSigningStorePassword, "
+                    + "zoloSigningKeyAlias and zoloSigningKeyPassword in local.properties or -P.")
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(validateZoloReleaseConfig)
 }
 
 dependencies {

@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="Thêm bạn"
+            android:text="@string/tv1_add_friend_title"
             android:textColor="@color/zolo_text"
             android:textSize="23sp"
             android:textStyle="bold" />
@@ -50,7 +50,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="Mã QR"
+            android:text="@string/tv1_qr_code"
             app:icon="@drawable/ic_qr" />
 
         <com.google.android.material.button.MaterialButton
@@ -59,7 +59,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="Số điện thoại"
+            android:text="@string/tv1_phone_number"
             app:icon="@drawable/ic_add_person" />
 
         <com.google.android.material.button.MaterialButton
@@ -68,7 +68,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="Username"
+            android:text="@string/tv1_username_label"
             app:icon="@drawable/ic_add_person" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -112,7 +112,7 @@
                             android:id="@+id/profileQrName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="QR của Minh"
+                            android:text="@string/tv1_my_qr_placeholder"
                             android:textColor="@color/zolo_text"
                             android:textSize="20sp"
                             android:textStyle="bold" />
@@ -132,7 +132,7 @@
                             android:layout_height="224dp"
                             android:layout_marginTop="20dp"
                             android:background="@color/zolo_surface"
-                            android:contentDescription="Mã QR kết bạn của Minh" />
+                            android:contentDescription="@string/tv1_my_qr_description" />
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -141,7 +141,7 @@
                             android:background="@drawable/bg_pill_soft"
                             android:paddingHorizontal="13dp"
                             android:paddingVertical="8dp"
-                            android:text="ZOLO ID  •  894 201"
+                            android:text="@string/tv1_zolo_id_placeholder"
                             android:textColor="@color/zolo_primary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -153,7 +153,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
                     android:gravity="center"
-                    android:text="Đưa mã này cho bạn bè quét để gửi lời mời kết bạn ngay lập tức."
+                    android:text="@string/tv1_qr_share_note"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="13sp" />
 
@@ -163,7 +163,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:text="Mở trình quét QR"
+                    android:text="@string/tv1_open_qr_scanner"
                     app:icon="@drawable/ic_qr"
                     app:iconTint="@color/white" />
 
@@ -173,7 +173,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Chia sẻ liên kết hồ sơ" />
+                    android:text="@string/tv1_share_profile_link" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/rotateQrButton"
@@ -181,7 +181,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Thu hồi mã cũ và tạo QR mới"
+                    android:text="@string/tv1_renew_qr"
                     android:textColor="@color/zolo_coral" />
             </LinearLayout>
         </ScrollView>
@@ -204,7 +204,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Tìm bằng số điện thoại"
+                    android:text="@string/tv1_search_phone_title"
                     android:textColor="@color/zolo_text"
                     android:textSize="24sp"
                     android:textStyle="bold" />
@@ -213,7 +213,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="7dp"
-                    android:text="Nhập chính xác số điện thoại đã đăng ký Zolo."
+                    android:text="@string/tv1_search_phone_note"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="14sp" />
 
@@ -223,7 +223,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
-                    android:hint="Số điện thoại"
+                    android:hint="@string/tv1_phone_number"
                     app:prefixText="+84  ">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -240,7 +240,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:text="Tìm tài khoản" />
+                    android:text="@string/tv1_search_account" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/pickContactButton"
@@ -248,7 +248,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Chọn một người từ danh bạ"
+                    android:text="@string/tv1_choose_contact"
                     app:icon="@drawable/ic_contacts" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -280,7 +280,7 @@
                                 android:layout_height="match_parent"
                                 android:background="@drawable/bg_avatar_blue"
                                 android:gravity="center"
-                                android:text="BT"
+                                android:text="@string/tv1_initials_bt"
                                 android:textColor="@color/zolo_primary"
                                 android:textSize="18sp"
                                 android:textStyle="bold" />
@@ -291,7 +291,7 @@
                                 android:layout_height="match_parent"
                                 android:background="@drawable/bg_avatar_blue"
                                 android:clipToOutline="true"
-                                android:contentDescription="Ảnh đại diện kết quả tìm kiếm"
+                                android:contentDescription="@string/tv1_search_result_avatar"
                                 android:scaleType="centerCrop" />
                         </FrameLayout>
 
@@ -301,7 +301,7 @@
                             android:layout_marginStart="14dp"
                             android:layout_weight="1"
                             android:orientation="vertical">
-                            <TextView android:id="@+id/phoneResultName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bảo Trân" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
+                            <TextView android:id="@+id/phoneResultName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_search_result_placeholder" android:textColor="@color/zolo_text" android:textSize="17sp" android:textStyle="bold" />
                             <TextView android:id="@+id/phoneResultHandle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="@bao.tran" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
                         </LinearLayout>
 
@@ -309,7 +309,7 @@
                             android:id="@+id/sendFriendRequestButton"
                             android:layout_width="wrap_content"
                             android:layout_height="44dp"
-                            android:text="Kết bạn"
+                            android:text="@string/tv1_add_friend"
                             android:textStyle="bold"
                             app:backgroundTint="@color/zolo_primary"
                             app:cornerRadius="15dp" />
@@ -322,7 +322,7 @@
                     android:layout_marginTop="26dp"
                     android:background="@drawable/bg_card"
                     android:padding="17dp"
-                    android:text="💡  Bạn cũng có thể đồng bộ danh bạ để xem những người đã sử dụng Zolo."
+                    android:text="@string/tv1_contacts_tip"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -346,7 +346,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Tìm bằng username"
+                    android:text="@string/tv1_search_username_title"
                     android:textColor="@color/zolo_text"
                     android:textSize="24sp"
                     android:textStyle="bold" />
@@ -355,7 +355,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="7dp"
-                    android:text="Nhập @username duy nhất của người bạn muốn kết nối."
+                    android:text="@string/tv1_search_username_note"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="14sp" />
 
@@ -365,7 +365,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
-                    android:hint="Username"
+                    android:hint="@string/tv1_username_label"
                     app:prefixText="@  ">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -383,7 +383,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:text="Tìm và kết bạn" />
+                    android:text="@string/tv1_search_and_add" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -391,7 +391,7 @@
                     android:layout_marginTop="24dp"
                     android:background="@drawable/bg_card"
                     android:padding="17dp"
-                    android:text="Username có thể được tắt trong Quyền riêng tư. Khi đó tài khoản sẽ không xuất hiện trong tìm kiếm."
+                    android:text="@string/tv1_username_privacy_note"
                     android:textColor="@color/zolo_text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_privacy_title">Privacy</string>
+    <string name="tv1_privacy_banner">Privacy shield is on</string>
+    <string name="tv1_privacy_banner_body">You control how people find and interact with you.</string>
+    <string name="tv1_privacy_discovery">Discover and connect</string>
+    <string name="tv1_privacy_find_phone">Find me by phone number</string>
+    <string name="tv1_privacy_find_phone_detail">People with your number can send a friend request</string>
+    <string name="tv1_privacy_find_email">Find me by email</string>
+    <string name="tv1_privacy_find_email_detail">Allow discovery by verified email</string>
+    <string name="tv1_privacy_find_username">Find me by username</string>
+    <string name="tv1_privacy_find_username_detail">Allow discovery by username and display name</string>
+    <string name="tv1_privacy_find_qr">Add friends with QR code</string>
+    <string name="tv1_privacy_find_qr_detail">Allow others to find your profile by QR</string>
+    <string name="tv1_privacy_profile_audience">Who can view your profile</string>
+    <string name="tv1_privacy_birthday">Birthday</string>
+    <string name="tv1_privacy_bio">Bio</string>
+    <string name="tv1_privacy_status">Personal status</string>
+    <string name="tv1_privacy_mutual_friends">Mutual friends</string>
+    <string name="tv1_privacy_activity">Activity</string>
+    <string name="tv1_privacy_online">Show online status</string>
+    <string name="tv1_privacy_read_receipts">Send read receipts</string>
+    <string name="tv1_privacy_manage">Manage</string>
+    <string name="tv1_privacy_blocked">Blocked accounts</string>
+    <string name="tv1_tv1_loading">Loading…</string>
+    <string name="tv1_privacy_auto_saved">Changes are saved automatically</string>
+    <string name="tv1_security_title">Account and security</string>
+    <string name="tv1_security_personal_info">Personal information</string>
+    <string name="tv1_security_protected">Account protected</string>
+    <string name="tv1_security_protected_detail">Password, OTP and sessions are managed on the server</string>
+    <string name="tv1_security_login_info">Sign in information</string>
+    <string name="tv1_security_phone_loading">☎  Loading…</string>
+    <string name="tv1_security_email_loading">✉  Loading…</string>
+    <string name="tv1_security_my_qr">My QR code</string>
+    <string name="tv1_security_advanced">Advanced security</string>
+    <string name="tv1_security_change_password">Change password</string>
+    <string name="tv1_security_change_phone">Change phone number</string>
+    <string name="tv1_security_two_factor">Two factor authentication (OTP)</string>
+    <string name="tv1_security_two_factor_detail">Require OTP when signing in on a new device</string>
+    <string name="tv1_security_devices">Signed in devices</string>
+    <string name="tv1_security_logout_others">Sign out other devices</string>
+    <string name="tv1_privacy_saved_server">✓ Saved on server</string>
+    <string name="tv1_audience_birthday_question">Who can see your birthday?</string>
+    <string name="tv1_audience_bio_question">Who can see your bio?</string>
+    <string name="tv1_audience_status_question">Who can see your status?</string>
+    <string name="tv1_audience_mutual_question">Who can see mutual friends?</string>
+    <string name="tv1_audience_everyone">Everyone</string>
+    <string name="tv1_audience_friends">Friends only</string>
+    <string name="tv1_audience_nobody">Nobody</string>
+    <string name="tv1_cancel">Cancel</string>
+    <string name="tv1_cache_tap_clear">%1$s • Tap to clear</string>
+    <string name="tv1_load_failed">Could not load</string>
+    <plurals name="tv1_blocked_count">
+        <item quantity="one">%d account</item>
+        <item quantity="other">%d accounts</item>
+    </plurals>
+</resources>

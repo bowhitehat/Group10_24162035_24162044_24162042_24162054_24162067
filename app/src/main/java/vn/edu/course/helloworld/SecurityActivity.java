@@ -66,10 +66,10 @@ public class SecurityActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.phoneText.setText(me.phone == null
-                            ? "☎  Chưa liên kết số điện thoại"
+                            ? getString(R.string.tv1_security_phone_unlinked)
                             : "☎  " + me.phone + "     ✓");
                     binding.emailText.setText(me.email == null
-                            ? "✉  Chưa liên kết email" : "✉  " + me.email + "     ✓");
+                            ? getString(R.string.tv1_security_email_unlinked) : "✉  " + me.email + "     ✓");
                     binding.personalInfoName.setText(me.displayName);
                     bindingValues = true;
                     binding.twoFactorSwitch.setChecked(privacy.twoFactorEnabled);
@@ -86,7 +86,7 @@ public class SecurityActivity extends AppCompatActivity {
     private void renderDevices(List<ZoloApi.DeviceDto> devices) {
         binding.devicesContainer.removeAllViews();
         if (devices.isEmpty()) {
-            TextView empty = text("Không có thiết bị đăng nhập", 14, false);
+            TextView empty = text(getString(R.string.tv1_security_no_devices), 14, false);
             empty.setTextColor(getColor(R.color.zolo_text_secondary));
             binding.devicesContainer.addView(empty);
             return;
@@ -99,9 +99,12 @@ public class SecurityActivity extends AppCompatActivity {
             row.setPadding(0, dp(8), 0, dp(8));
             String icon = "ANDROID".equals(device.platform) || "IOS".equals(device.platform)
                     ? "📱  " : "💻  ";
-            row.addView(text(icon + safe(device.deviceName, "Thiết bị Zolo"), 15, true));
-            TextView detail = text(device.isCurrent ? "Thiết bị này • đang hoạt động"
-                    : "Hoạt động gần nhất: " + formatTime(device.lastActiveAt), 12, false);
+            row.addView(text(icon + safe(device.deviceName,
+                    getString(R.string.tv1_security_device_default)), 15, true));
+            TextView detail = text(device.isCurrent
+                    ? getString(R.string.tv1_security_this_device_active)
+                    : getString(R.string.tv1_security_last_active,
+                            formatTime(device.lastActiveAt)), 12, false);
             detail.setTextColor(getColor(device.isCurrent
                     ? R.color.zolo_success : R.color.zolo_text_secondary));
             detail.setPadding(dp(29), dp(3), 0, 0);
@@ -109,7 +112,7 @@ public class SecurityActivity extends AppCompatActivity {
             if (!device.isCurrent) {
                 hasOther = true;
                 MaterialButton revoke = new MaterialButton(this);
-                revoke.setText("Đăng xuất thiết bị này");
+                revoke.setText(R.string.tv1_security_revoke_this);
                 revoke.setTextColor(getColor(R.color.zolo_coral));
                 revoke.setOnClickListener(view -> confirmRevokeDevice(device));
                 row.addView(revoke, new LinearLayout.LayoutParams(
@@ -134,8 +137,8 @@ public class SecurityActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.twoFactorSwitch.setEnabled(true);
-                    Toast.makeText(this, enabled ? "Đã bật xác thực OTP"
-                            : "Đã tắt xác thực OTP", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, enabled ? R.string.tv1_security_otp_enabled
+                            : R.string.tv1_security_otp_disabled, Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
@@ -152,23 +155,23 @@ public class SecurityActivity extends AppCompatActivity {
 
     private void showChangePasswordDialog() {
         LinearLayout fields = dialogFields();
-        EditText current = passwordField("Mật khẩu hiện tại");
-        EditText next = passwordField("Mật khẩu mới (ít nhất 6 ký tự)");
-        EditText confirm = passwordField("Nhập lại mật khẩu mới");
+        EditText current = passwordField(getString(R.string.tv1_security_current_password));
+        EditText next = passwordField(getString(R.string.tv1_security_new_password));
+        EditText confirm = passwordField(getString(R.string.tv1_security_confirm_password));
         fields.addView(current);
         fields.addView(next);
         fields.addView(confirm);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Đổi mật khẩu")
-                .setMessage("Các thiết bị khác sẽ bị đăng xuất sau khi đổi thành công.")
+                .setTitle(R.string.tv1_security_change_password)
+                .setMessage(R.string.tv1_security_other_devices_revoke_note)
                 .setView(fields)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Đổi mật khẩu", (dialog, which) -> {
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_change_password, (dialog, which) -> {
                     String oldValue = UiUtils.text(current.getText());
                     String newValue = UiUtils.text(next.getText());
                     if (oldValue.isEmpty() || newValue.length() < 6
                             || !newValue.equals(UiUtils.text(confirm.getText()))) {
-                        Toast.makeText(this, "Kiểm tra lại mật khẩu đã nhập", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, R.string.tv1_security_invalid_password, Toast.LENGTH_LONG).show();
                         return;
                     }
                     changePassword(oldValue, newValue);
@@ -182,7 +185,7 @@ public class SecurityActivity extends AppCompatActivity {
                 api.changePassword(current, next);
                 runOnUiThread(() -> {
                     if (isUsable()) Toast.makeText(this,
-                            "Đã đổi mật khẩu và đăng xuất thiết bị khác", Toast.LENGTH_LONG).show();
+                            R.string.tv1_security_password_changed, Toast.LENGTH_LONG).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -194,24 +197,25 @@ public class SecurityActivity extends AppCompatActivity {
     private void showChangePhoneDialog() {
         LinearLayout fields = dialogFields();
         EditText phone = new EditText(this);
-        phone.setHint("Số điện thoại mới");
+        phone.setHint(R.string.tv1_security_new_phone);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
-        EditText password = passwordField("Mật khẩu hiện tại");
+        EditText password = passwordField(getString(R.string.tv1_security_current_password));
         fields.addView(phone);
         fields.addView(password);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Đổi số điện thoại")
-                .setMessage("Zolo sẽ gửi OTP đến số mới. Mật khẩu được yêu cầu để xác minh lại.")
+                .setTitle(R.string.tv1_security_change_phone)
+                .setMessage(R.string.tv1_security_phone_change_note)
                 .setView(fields)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Gửi OTP", (dialog, which) -> requestPhoneOtp(
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_send_otp, (dialog, which) -> requestPhoneOtp(
                         UiUtils.text(phone.getText()), UiUtils.text(password.getText())))
                 .show();
     }
 
     private void requestPhoneOtp(String phone, String password) {
         if (phone.length() < 9 || password.isEmpty()) {
-            Toast.makeText(this, "Nhập số điện thoại và mật khẩu hiện tại", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.tv1_security_phone_password_required,
+                    Toast.LENGTH_LONG).show();
             return;
         }
         ZoloApi.IO.execute(() -> {
@@ -228,22 +232,22 @@ public class SecurityActivity extends AppCompatActivity {
 
     private void showPhoneOtpDialog(String phone, String password, @Nullable String devOtp) {
         EditText code = new EditText(this);
-        code.setHint("Mã OTP 6 số");
+        code.setHint(R.string.tv1_security_otp_hint);
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Xác minh số điện thoại")
-                .setMessage(devOtp == null ? "Nhập OTP đã gửi tới số mới"
-                        : "OTP demo trên backend local: " + devOtp)
+                .setTitle(R.string.tv1_security_verify_phone)
+                .setMessage(devOtp == null ? getString(R.string.tv1_security_otp_sent)
+                        : getString(R.string.tv1_security_dev_otp, devOtp))
                 .setView(code)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Xác nhận", (dialog, which) -> confirmPhoneChange(
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_confirm, (dialog, which) -> confirmPhoneChange(
                         phone, password, UiUtils.text(code.getText())))
                 .show();
     }
 
     private void confirmPhoneChange(String phone, String password, String code) {
         if (!code.matches("\\d{6}")) {
-            Toast.makeText(this, "OTP phải gồm 6 chữ số", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.tv1_security_otp_six_digits, Toast.LENGTH_LONG).show();
             return;
         }
         ZoloApi.IO.execute(() -> {
@@ -251,7 +255,7 @@ public class SecurityActivity extends AppCompatActivity {
                 api.confirmPhoneChange(phone, password, code);
                 runOnUiThread(() -> {
                     if (isUsable()) Toast.makeText(this,
-                            "Đã đổi và xác minh số điện thoại", Toast.LENGTH_LONG).show();
+                            R.string.tv1_security_phone_changed, Toast.LENGTH_LONG).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -262,10 +266,11 @@ public class SecurityActivity extends AppCompatActivity {
 
     private void confirmRevokeDevice(ZoloApi.DeviceDto device) {
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Đăng xuất " + safe(device.deviceName, "thiết bị") + "?")
-                .setMessage("Phiên đăng nhập và refresh token trên thiết bị này sẽ bị thu hồi.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Đăng xuất", (dialog, which) -> revokeDevice(device.id))
+                .setTitle(getString(R.string.tv1_security_revoke_device_question,
+                        safe(device.deviceName, getString(R.string.tv1_security_device_generic))))
+                .setMessage(R.string.tv1_security_revoke_note)
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_sign_out, (dialog, which) -> revokeDevice(device.id))
                 .show();
     }
 
@@ -274,7 +279,8 @@ public class SecurityActivity extends AppCompatActivity {
             try {
                 api.revokeDevice(deviceId);
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this, "Đã đăng xuất thiết bị", Toast.LENGTH_SHORT).show();
+                    if (isUsable()) Toast.makeText(this, R.string.tv1_security_device_revoked,
+                            Toast.LENGTH_SHORT).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -285,15 +291,15 @@ public class SecurityActivity extends AppCompatActivity {
 
     private void confirmRevokeOthers() {
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Đăng xuất mọi thiết bị khác?")
-                .setMessage("Thiết bị hiện tại vẫn được giữ đăng nhập.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Đăng xuất", (dialog, which) -> ZoloApi.IO.execute(() -> {
+                .setTitle(R.string.tv1_security_revoke_others_question)
+                .setMessage(R.string.tv1_security_current_kept)
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_sign_out, (dialog, which) -> ZoloApi.IO.execute(() -> {
                     try {
                         api.revokeOtherDevices();
                         runOnUiThread(() -> {
                             if (isUsable()) Toast.makeText(this,
-                                    "Đã đăng xuất các thiết bị khác", Toast.LENGTH_SHORT).show();
+                                    R.string.tv1_security_others_revoked, Toast.LENGTH_SHORT).show();
                             loadSecurity();
                         });
                     } catch (IOException error) {
@@ -330,7 +336,7 @@ public class SecurityActivity extends AppCompatActivity {
             return DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
                     .withZone(ZoneId.systemDefault()).format(Instant.parse(value));
         } catch (Exception ignored) {
-            return value == null ? "Không rõ" : value;
+            return value == null ? getString(R.string.tv1_security_unknown) : value;
         }
     }
 
