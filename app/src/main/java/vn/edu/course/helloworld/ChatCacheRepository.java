@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.Base64;
 
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Transformations;
 
 import org.json.JSONObject;
 
@@ -13,9 +14,13 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Server is authoritative; Room keeps a per-account copy for offline reading. */
 final class ChatCacheRepository {
+    /** Room work must not wait behind failed network requests on ZoloApi.IO. */
+    static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final ChatDatabase database;
     private final ChatCacheDao dao;
     private final long accountId;
@@ -30,6 +35,27 @@ final class ChatCacheRepository {
 
     LiveData<List<CachedConversation>> observeConversations() {
         return dao.observeConversations(accountId);
+    }
+
+    LiveData<List<ChatApi.MessageDto>> observeMessages(long conversationId) {
+        return Transformations.map(dao.observeMessages(accountId, conversationId), rows -> {
+            List<ChatApi.MessageDto> messages = new ArrayList<>(rows.size());
+            for (CachedMessage row : rows) messages.add(row.toDto());
+            return messages;
+        });
+    }
+
+    /** Call on IO only. An existing direct chat can open without a server request. */
+    ChatApi.ConversationDto directConversation(long targetUserId) {
+        if (!isAvailable() || targetUserId <= 0) return null;
+        CachedConversation row = dao.directConversation(accountId, targetUserId);
+        return row == null ? null : row.toDto();
+    }
+
+    void saveConversation(ChatApi.ConversationDto conversation) {
+        if (!isAvailable() || conversation == null || conversation.id <= 0) return;
+        dao.upsertConversations(Collections.singletonList(
+                CachedConversation.from(accountId, conversation)));
     }
 
     void replaceConversations(List<ChatApi.ConversationDto> conversations) {

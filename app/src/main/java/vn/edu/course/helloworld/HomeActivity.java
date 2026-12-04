@@ -166,20 +166,34 @@ public class HomeActivity extends AppCompatActivity {
     private void setupContactLists() {
         friendAdapter = new FriendAdapter(new FriendAdapter.Listener() {
             @Override public void onMessage(ZoloApi.UserDto friend) {
-                ZoloApi.IO.execute(() -> {
-                    try {
-                        ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), api);
-                        ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(friend.id);
+                ChatCacheRepository cache = new ChatCacheRepository(HomeActivity.this, api.getAccessToken());
+                ChatCacheRepository.IO.execute(() -> {
+                    ChatApi.ConversationDto stored = cache.directConversation(friend.id);
+                    if (stored != null) {
                         runOnUiThread(() -> {
-                            if (!isUsable()) return;
-                            startActivity(ChatActivity.newIntent(HomeActivity.this, conv.id, displayName(friend), 0, friend.id));
+                            if (isUsable()) startActivity(ChatActivity.newIntent(HomeActivity.this,
+                                    stored.id, displayName(friend), stored.spaceId, friend.id));
                         });
-                    } catch (Exception e) {
-                        runOnUiThread(() -> {
-                            if (!isUsable()) return;
-                            Toast.makeText(HomeActivity.this, "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                        });
+                        return;
                     }
+                    ZoloApi.IO.execute(() -> {
+                        try {
+                            ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), api);
+                            ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(friend.id);
+                            cache.saveConversation(conv);
+                            runOnUiThread(() -> {
+                                if (!isUsable()) return;
+                                startActivity(ChatActivity.newIntent(HomeActivity.this, conv.id,
+                                        displayName(friend), conv.spaceId, friend.id));
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> {
+                                if (!isUsable()) return;
+                                Toast.makeText(HomeActivity.this, "Không thể mở chat: "
+                                        + e.getMessage(), Toast.LENGTH_SHORT).show();
+                            });
+                        }
+                    });
                 });
             }
 
