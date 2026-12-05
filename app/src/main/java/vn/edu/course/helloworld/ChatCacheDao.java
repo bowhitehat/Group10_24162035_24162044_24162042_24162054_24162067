@@ -44,4 +44,19 @@ public interface ChatCacheDao {
 
     @Query("DELETE FROM messages WHERE accountId = :accountId AND conversationId = :conversationId")
     void clearMessages(long accountId, long conversationId);
+
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
+    LiveData<List<PendingMessage>> observePendingMessages(long accountId, long conversationId);
+
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
+    List<PendingMessage> pendingMessages(long accountId, long conversationId);
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void upsertPending(PendingMessage message);
+
+    @Query("DELETE FROM pending_messages WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void deletePending(long accountId, String clientMessageId);
+
+    @Query("UPDATE pending_messages SET deliveryState = :state, retryCount = :retryCount, lastError = :error WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void updatePendingState(long accountId, String clientMessageId, String state, int retryCount, String error);
 }

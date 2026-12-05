@@ -340,6 +340,8 @@ CREATE TABLE IF NOT EXISTS `conversations` (
     `title` VARCHAR(150) NULL,
     `avatar_url` VARCHAR(500) NULL,
     `created_by` BIGINT UNSIGNED NOT NULL,
+    `is_locked` BOOLEAN NOT NULL DEFAULT FALSE,
+    `archived_at` DATETIME(3) NULL,
     `last_message_at` DATETIME(3) NULL,
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)

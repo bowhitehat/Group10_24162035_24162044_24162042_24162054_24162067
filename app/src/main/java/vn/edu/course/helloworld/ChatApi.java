@@ -33,6 +33,14 @@ final class ChatApi {
         return list;
     }
 
+    List<ConversationDto> listArchivedConversations() throws IOException, JSONException {
+        JSONObject resp = get("/conversations?archived=true");
+        JSONArray arr = resp.getJSONArray("data");
+        List<ConversationDto> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) list.add(ConversationDto.from(arr.getJSONObject(i)));
+        return list;
+    }
+
     ConversationDto getOrCreateDirect(long targetUserId) throws IOException, JSONException {
         JSONObject body = new JSONObject().put("targetUserId", targetUserId);
         JSONObject resp = post("/conversations/direct", body);
@@ -46,6 +54,61 @@ final class ChatApi {
                 .put("name", name)
                 .put("memberIds", membersArr);
         JSONObject resp = post("/conversations/group", body);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    ConversationDto renameGroup(long convId, String name) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("name", name);
+        Object data = zoloApi.authenticated("PATCH", "/conversations/" + convId, body);
+        return ConversationDto.from((JSONObject) data);
+    }
+
+    ConversationDto addGroupMembers(long convId, List<Long> memberIds) throws IOException, JSONException {
+        JSONArray membersArr = new JSONArray();
+        for (Long id : memberIds) membersArr.put(id);
+        JSONObject body = new JSONObject().put("memberIds", membersArr);
+        JSONObject resp = post("/conversations/" + convId + "/members", body);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    ConversationDto removeGroupMember(long convId, long memberId) throws IOException, JSONException {
+        JSONObject resp = delete("/conversations/" + convId + "/members/" + memberId);
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    ConversationDto changeGroupMemberRole(long convId, long memberId, String role) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("role", role);
+        Object data = zoloApi.authenticated("PATCH", "/conversations/" + convId + "/members/" + memberId + "/role", body);
+        return ConversationDto.from((JSONObject) data);
+    }
+
+    void leaveGroup(long convId, Long newOwnerId) throws IOException, JSONException {
+        JSONObject body = new JSONObject();
+        if (newOwnerId != null && newOwnerId > 0) body.put("newOwnerId", newOwnerId);
+        post("/conversations/" + convId + "/leave", body);
+    }
+
+    ConversationDto setGroupLocked(long convId, boolean locked) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("locked", locked);
+        Object data = zoloApi.authenticated("PATCH", "/conversations/" + convId + "/lock", body);
+        return ConversationDto.from((JSONObject) data);
+    }
+
+    void archiveGroup(long convId) throws IOException, JSONException {
+        post("/conversations/" + convId + "/archive", new JSONObject());
+    }
+
+    ConversationDto restoreGroup(long convId) throws IOException, JSONException {
+        JSONObject resp = post("/conversations/" + convId + "/restore", new JSONObject());
+        return ConversationDto.from(resp.getJSONObject("data"));
+    }
+
+    void deleteGroup(long convId) throws IOException, JSONException {
+        delete("/conversations/" + convId);
+    }
+
+    ConversationDto promoteGroupToUniSpace(long convId) throws IOException, JSONException {
+        JSONObject resp = post("/conversations/" + convId + "/promote-to-unispace", new JSONObject());
         return ConversationDto.from(resp.getJSONObject("data"));
     }
 
@@ -157,12 +220,17 @@ final class ChatApi {
         String lastMessageAt;
         int unreadCount;
         long spaceId;
+        long channelId;
         boolean canSend = true;
+        boolean isLocked;
+        boolean isArchived;
+        String myRole = "MEMBER";
         boolean isMessageBlocked;
         boolean isBlockedByMe;
         boolean isBlockedByOther;
         MessageDto lastMessage;
         List<MemberDto> otherMembers = new ArrayList<>();
+        List<MemberDto> members = new ArrayList<>();
 
         static ConversationDto from(JSONObject j) throws JSONException {
             ConversationDto d = new ConversationDto();
@@ -177,16 +245,49 @@ final class ChatApi {
             d.lastMessageAt = j.optString("lastMessageAt", null);
             d.unreadCount = j.optInt("unreadCount", 0);
             d.spaceId = j.optLong("spaceId", 0);
+            d.channelId = j.optLong("channelId", 0);
             d.canSend = j.optBoolean("canSend", true);
+            d.isLocked = j.optBoolean("isLocked", false);
+            d.isArchived = j.optBoolean("isArchived", false);
+            d.myRole = j.optString("myRole", "MEMBER");
             d.isMessageBlocked = j.optBoolean("isBlocked", false);
             d.isBlockedByMe = j.optBoolean("isBlockedByMe", false);
             d.isBlockedByOther = j.optBoolean("isBlockedByOther", false);
             if (!j.isNull("lastMessage")) d.lastMessage = MessageDto.from(j.getJSONObject("lastMessage"));
-            JSONArray members = j.optJSONArray("otherMembers");
-            if (members != null) {
-                for (int i = 0; i < members.length(); i++) d.otherMembers.add(MemberDto.from(members.getJSONObject(i)));
+            JSONArray otherArr = j.optJSONArray("otherMembers");
+            if (otherArr != null) {
+                for (int i = 0; i < otherArr.length(); i++) d.otherMembers.add(MemberDto.from(otherArr.getJSONObject(i)));
+            }
+            JSONArray membersArr = j.optJSONArray("members");
+            if (membersArr != null) {
+                for (int i = 0; i < membersArr.length(); i++) d.members.add(MemberDto.from(membersArr.getJSONObject(i)));
             }
             return d;
+        }
+
+        boolean isManager() {
+            return "OWNER".equals(myRole) || "ADMIN".equals(myRole);
+        }
+
+        boolean isOwner() {
+            return "OWNER".equals(myRole);
+        }
+
+        boolean sameContent(ConversationDto o) {
+            if (o == null) return false;
+            return id == o.id
+                    && unreadCount == o.unreadCount
+                    && spaceId == o.spaceId
+                    && channelId == o.channelId
+                    && canSend == o.canSend
+                    && isLocked == o.isLocked
+                    && isArchived == o.isArchived
+                    && java.util.Objects.equals(type, o.type)
+                    && java.util.Objects.equals(name, o.name)
+                    && java.util.Objects.equals(myRole, o.myRole)
+                    && java.util.Objects.equals(lastMessageAt, o.lastMessageAt)
+                    && java.util.Objects.equals(displayName(), o.displayName())
+                    && (lastMessage == null ? o.lastMessage == null : lastMessage.sameContent(o.lastMessage));
         }
 
         String displayName() {
@@ -231,6 +332,7 @@ final class ChatApi {
         String displayName;
         String avatarUrl;
         String username;
+        String role = "MEMBER";
 
         static MemberDto from(JSONObject j) throws JSONException {
             MemberDto m = new MemberDto();
@@ -244,6 +346,7 @@ final class ChatApi {
             String rawUsername = j.has("username") && !j.isNull("username") ? j.optString("username", null) : null;
             m.username = (rawUsername != null && !rawUsername.trim().isEmpty() && !"null".equalsIgnoreCase(rawUsername.trim()))
                     ? rawUsername.trim() : null;
+            m.role = j.optString("role", "MEMBER");
             return m;
         }
     }
@@ -251,6 +354,8 @@ final class ChatApi {
     static final class MessageDto {
         String deliveryState;
         int deliveryAttempt;
+        String localFilePath;
+        String lastError;
         long id;
         long conversationId;
         long senderId;
@@ -263,6 +368,29 @@ final class ChatApi {
         String type;
         Long attachmentId;
         String createdAt;
+
+        boolean sameItem(MessageDto o) {
+            if (o == null) return false;
+            if (id > 0 && o.id > 0) return id == o.id;
+            if (clientMessageId != null && o.clientMessageId != null) {
+                return clientMessageId.equals(o.clientMessageId);
+            }
+            return id == o.id;
+        }
+
+        boolean sameContent(MessageDto o) {
+            if (o == null) return false;
+            return id == o.id
+                    && deleted == o.deleted
+                    && deliveryAttempt == o.deliveryAttempt
+                    && java.util.Objects.equals(deliveryState, o.deliveryState)
+                    && java.util.Objects.equals(content, o.content)
+                    && java.util.Objects.equals(localFilePath, o.localFilePath)
+                    && java.util.Objects.equals(lastError, o.lastError)
+                    && java.util.Objects.equals(type, o.type)
+                    && java.util.Objects.equals(senderName, o.senderName)
+                    && java.util.Objects.equals(createdAt, o.createdAt);
+        }
 
         static MessageDto from(JSONObject j) throws JSONException {
             MessageDto m = new MessageDto();

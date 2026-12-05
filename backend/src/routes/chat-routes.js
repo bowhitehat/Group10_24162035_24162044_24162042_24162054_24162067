@@ -12,7 +12,8 @@ export function createChatRouter({ chatService, requireAuth, mediaService }) {
 
   router.get('/conversations', async (req, res, next) => {
     try {
-      const data = await chatService.listConversations(req.auth.userId);
+      const archived = req.query.archived === 'true' || req.query.archived === '1';
+      const data = await chatService.listConversations(req.auth.userId, { archived });
       res.json({ success: true, data });
     } catch (err) {
       next(err);
@@ -51,6 +52,132 @@ export function createChatRouter({ chatService, requireAuth, mediaService }) {
       const convId = pathId.parse(req.params.id);
       const data = await chatService.getConversation(convId, req.auth.userId);
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch(
+    '/conversations/:id',
+    validateBody(z.object({ name: z.string().trim().min(1, 'Tên nhóm không được để trống').max(150) })),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const data = await chatService.renameGroup(convId, req.auth.userId, req.body.name);
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/conversations/:id/members',
+    validateBody(z.object({
+      memberIds: z.array(id).min(1).optional(),
+      userId: id.optional(),
+    }).refine((b) => (b.memberIds && b.memberIds.length > 0) || b.userId != null, 'Cần chọn ít nhất 1 thành viên')),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const ids = req.body.memberIds ?? [req.body.userId];
+        const data = await chatService.addGroupMembers(convId, req.auth.userId, ids);
+        res.status(201).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.delete('/conversations/:id/members/:memberId', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const memberId = pathId.parse(req.params.memberId);
+      const data = await chatService.removeGroupMember(convId, req.auth.userId, memberId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch(
+    '/conversations/:id/members/:memberId/role',
+    validateBody(z.object({ role: z.enum(['OWNER', 'ADMIN', 'MEMBER']) })),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const memberId = pathId.parse(req.params.memberId);
+        const data = await chatService.changeGroupMemberRole(convId, req.auth.userId, memberId, req.body.role);
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/conversations/:id/leave',
+    validateBody(z.object({ newOwnerId: id.optional().nullable() }).default({})),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const data = await chatService.leaveGroup(convId, req.auth.userId, req.body?.newOwnerId ?? null);
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.patch(
+    '/conversations/:id/lock',
+    validateBody(z.object({ locked: z.boolean() })),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const data = await chatService.setGroupLocked(convId, req.auth.userId, req.body.locked);
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post('/conversations/:id/archive', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const data = await chatService.archiveGroup(convId, req.auth.userId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/conversations/:id/restore', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const data = await chatService.restoreGroup(convId, req.auth.userId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/conversations/:id', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const data = await chatService.deleteGroup(convId, req.auth.userId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/conversations/:id/promote-to-unispace', async (req, res, next) => {
+    try {
+      const convId = pathId.parse(req.params.id);
+      const data = await chatService.promoteGroupToUniSpace(convId, req.auth.userId);
+      res.status(201).json({ success: true, data });
     } catch (err) {
       next(err);
     }

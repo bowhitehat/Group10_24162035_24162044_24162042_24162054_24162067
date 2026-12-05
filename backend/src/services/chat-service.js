@@ -87,26 +87,19 @@ export class ChatService {
       );
     }
 
-    const otherMembers = await this._getOtherMembers(convId, myUserId);
-    return {
-      id: convId,
-      type: 'GROUP',
-      title: cleanTitle,
-      name: cleanTitle,
-      avatarUrl: null,
-      directKey: null,
-      lastMessageAt: null,
-      createdAt: new Date(),
-      otherMembers,
-    };
+    // A newly created chat group is always a UniSpace channel.  Keeping the
+    // conversation gives the channel a chat timeline, while membership and
+    // administration live in UniSpace from the first moment.
+    return this.promoteGroupToUniSpace(convId, myUserId);
   }
 
-  async listConversations(userId) {
+  async listConversations(userId, { archived = false } = {}) {
     const [rows] = await this.pool.query(`
       SELECT
-        c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
-        ch.space_id,
-        m.last_read_at,
+        c.id, c.type, c.title, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+        c.last_message_at, c.created_at,
+        ch.space_id, ch.id AS channel_id,
+        m.role AS member_role, m.last_read_at,
         (
           SELECT COUNT(*)
           FROM messages msg
@@ -120,6 +113,10 @@ export class ChatService {
         ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
       LEFT JOIN channels ch ON ch.conversation_id = c.id
       WHERE c.deleted_at IS NULL
+        -- Group conversations are the backing timeline of a UniSpace channel,
+        -- never a second standalone entry in the ordinary chat inbox.
+        AND (c.type <> 'GROUP' OR ch.id IS NULL)
+        AND ${archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'}
       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
       LIMIT 100
     `, [userId, userId]);
@@ -151,10 +148,15 @@ export class ChatService {
         name: row.title,
         avatarUrl: row.avatar_url,
         directKey: row.direct_key,
+        isLocked: Boolean(row.is_locked),
+        isArchived: row.archived_at != null,
+        archivedAt: row.archived_at,
+        myRole: row.member_role || 'MEMBER',
         lastMessageAt: row.last_message_at,
         createdAt: row.created_at,
         unreadCount: Number(row.unread_count || 0),
         spaceId: row.space_id == null ? null : Number(row.space_id),
+        channelId: row.channel_id == null ? null : Number(row.channel_id),
         lastReadAt: row.last_read_at,
         lastMessage,
         otherMembers,
@@ -261,8 +263,9 @@ export class ChatService {
   async getConversation(convId, userId) {
     const access = await this._assertMember(convId, userId);
     const [rows] = await this.pool.query(
-      `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.last_message_at, c.created_at,
-              ch.space_id
+      `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+              c.last_message_at, c.created_at,
+              ch.space_id, ch.id AS channel_id
        FROM conversations c
        LEFT JOIN channels ch ON ch.conversation_id = c.id
        WHERE c.id = ? AND c.deleted_at IS NULL`,
@@ -273,6 +276,7 @@ export class ChatService {
     }
     const conv = rows[0];
     const otherMembers = await this._getOtherMembers(convId, userId);
+    const members = conv.type === 'GROUP' ? await this._getAllMembers(convId, userId) : [];
     let blockStatus = { isBlocked: false, isBlockedByMe: false, isBlockedByOther: false };
     if (conv.type === 'DIRECT' && otherMembers.length > 0) {
       blockStatus = await this.getMessageBlockStatus(userId, otherMembers[0].id);
@@ -280,6 +284,10 @@ export class ChatService {
     return {
       id: conv.id,
       canSend: access.canSend,
+      myRole: access.memberRole || 'MEMBER',
+      isLocked: Boolean(conv.is_locked),
+      isArchived: conv.archived_at != null,
+      archivedAt: conv.archived_at,
       type: conv.type,
       title: conv.title,
       name: conv.title,
@@ -288,9 +296,259 @@ export class ChatService {
       lastMessageAt: conv.last_message_at,
       createdAt: conv.created_at,
       spaceId: conv.space_id || 0,
+      channelId: conv.channel_id || 0,
       otherMembers,
+      members,
       ...blockStatus,
     };
+  }
+
+  async _getGroupContext(convId, userId, { requireManager = false, ownerOnly = false, allowUniSpaceChannel = false } = {}) {
+    const [[conv]] = await this.pool.query(
+      `SELECT c.id, c.type, c.title, c.is_locked, c.archived_at, c.created_by,
+              ch.id AS channel_id, ch.space_id
+       FROM conversations c
+       LEFT JOIN channels ch ON ch.conversation_id = c.id
+       WHERE c.id = ? AND c.deleted_at IS NULL`,
+      [convId]
+    );
+    if (!conv) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Không tìm thấy nhóm trò chuyện');
+    if (conv.type !== 'GROUP') throw new ApiError(400, 'NOT_A_GROUP', 'Thao tác này chỉ áp dụng cho nhóm');
+    if (!allowUniSpaceChannel && conv.channel_id != null) {
+      throw new ApiError(409, 'UNISPACE_CHANNEL_MANAGED', 'Kênh thuộc UniSpace được quản lý trong UniSpace');
+    }
+    const [[member]] = await this.pool.query(
+      `SELECT user_id, role FROM conversation_members
+       WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
+      [convId, userId]
+    );
+    if (!member) throw new ApiError(403, 'NOT_A_MEMBER', 'Bạn không phải thành viên của nhóm này');
+    if (ownerOnly && member.role !== 'OWNER') {
+      throw new ApiError(403, 'GROUP_OWNER_REQUIRED', 'Chỉ Nhóm trưởng mới có quyền thực hiện');
+    }
+    if (requireManager && member.role !== 'OWNER' && member.role !== 'ADMIN') {
+      throw new ApiError(403, 'GROUP_FORBIDDEN', 'Chỉ Nhóm trưởng hoặc Nhóm phó mới có quyền thực hiện');
+    }
+    return { conv, myRole: member.role };
+  }
+
+  async renameGroup(convId, userId, title) {
+    const cleanTitle = (title || '').trim();
+    if (!cleanTitle) throw new ApiError(400, 'INVALID_TITLE', 'Tên nhóm không được để trống');
+    await this._getGroupContext(convId, userId, { requireManager: true });
+    await this.pool.query('UPDATE conversations SET title = ? WHERE id = ?', [cleanTitle, convId]);
+    return this.getConversation(convId, userId);
+  }
+
+  async addGroupMembers(convId, userId, memberIds) {
+    await this._getGroupContext(convId, userId, { requireManager: true });
+    const ids = Array.from(new Set((memberIds || []).map(Number))).filter((id) => id > 0 && id !== Number(userId));
+    if (ids.length === 0) throw new ApiError(400, 'INVALID_MEMBERS', 'Chọn ít nhất một thành viên hợp lệ');
+
+    const [users] = await this.pool.query(
+      `SELECT id FROM users WHERE id IN (${ids.map(() => '?').join(',')}) AND account_status = 'ACTIVE'`,
+      ids
+    );
+    const activeIds = new Set(users.map((u) => Number(u.id)));
+    for (const uid of ids) {
+      if (!activeIds.has(uid)) continue;
+      await this.pool.query(
+        `INSERT INTO conversation_members (conversation_id, user_id, role, joined_at, left_at)
+         VALUES (?, ?, 'MEMBER', NOW(3), NULL)
+         ON DUPLICATE KEY UPDATE
+           role = IF(left_at IS NULL, role, 'MEMBER'),
+           joined_at = IF(left_at IS NULL, joined_at, NOW(3)),
+           left_at = NULL`,
+        [convId, uid]
+      );
+    }
+    return this.getConversation(convId, userId);
+  }
+
+  async removeGroupMember(convId, userId, targetUserId) {
+    if (Number(userId) === Number(targetUserId)) {
+      throw new ApiError(400, 'USE_LEAVE_GROUP', 'Hãy dùng chức năng Rời nhóm để rời khỏi nhóm');
+    }
+    const { myRole } = await this._getGroupContext(convId, userId, { requireManager: true });
+    const [[target]] = await this.pool.query(
+      `SELECT user_id, role FROM conversation_members
+       WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
+      [convId, targetUserId]
+    );
+    if (!target) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên trong nhóm');
+    if (target.role === 'OWNER') {
+      throw new ApiError(403, 'CANNOT_REMOVE_OWNER', 'Không thể xóa Nhóm trưởng khỏi nhóm');
+    }
+    if (myRole === 'ADMIN' && target.role === 'ADMIN') {
+      throw new ApiError(403, 'ROLE_HIERARCHY_REQUIRED', 'Chỉ Nhóm trưởng mới có thể xóa Nhóm phó');
+    }
+    await this.pool.query(
+      'UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+      [convId, targetUserId]
+    );
+    return this.getConversation(convId, userId);
+  }
+
+  async changeGroupMemberRole(convId, userId, targetUserId, newRole) {
+    if (!['OWNER', 'ADMIN', 'MEMBER'].includes(newRole)) {
+      throw new ApiError(400, 'INVALID_ROLE', 'Vai trò không hợp lệ');
+    }
+    await this._getGroupContext(convId, userId, { ownerOnly: true });
+    if (Number(userId) === Number(targetUserId)) {
+      throw new ApiError(400, 'CANNOT_CHANGE_OWN_ROLE', 'Không thể tự đổi vai trò của chính mình');
+    }
+    const [[target]] = await this.pool.query(
+      `SELECT user_id, role FROM conversation_members
+       WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
+      [convId, targetUserId]
+    );
+    if (!target) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên trong nhóm');
+
+    if (newRole === 'OWNER') {
+      const db = await this.pool.getConnection();
+      try {
+        await db.beginTransaction();
+        await db.query('UPDATE conversation_members SET role = ? WHERE conversation_id = ? AND user_id = ?', ['ADMIN', convId, userId]);
+        await db.query('UPDATE conversation_members SET role = ? WHERE conversation_id = ? AND user_id = ?', ['OWNER', convId, targetUserId]);
+        await db.commit();
+      } catch (e) { await db.rollback(); throw e; }
+      finally { db.release(); }
+    } else {
+      await this.pool.query(
+        'UPDATE conversation_members SET role = ? WHERE conversation_id = ? AND user_id = ?',
+        [newRole, convId, targetUserId]
+      );
+    }
+    return this.getConversation(convId, userId);
+  }
+
+  async leaveGroup(convId, userId, newOwnerId = null) {
+    const { myRole } = await this._getGroupContext(convId, userId, { requireManager: false });
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      await db.query(
+        'UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+        [convId, userId]
+      );
+      const [remaining] = await db.query(
+        `SELECT user_id, role FROM conversation_members
+         WHERE conversation_id = ? AND left_at IS NULL
+         ORDER BY FIELD(role, 'ADMIN', 'MEMBER'), joined_at ASC`,
+        [convId]
+      );
+      if (remaining.length === 0) {
+        await db.query('UPDATE conversations SET deleted_at = NOW(3) WHERE id = ?', [convId]);
+      } else if (myRole === 'OWNER') {
+        const successor = newOwnerId
+          ? remaining.find((m) => Number(m.user_id) === Number(newOwnerId))
+          : remaining[0];
+        if (!successor) {
+          throw new ApiError(400, 'INVALID_NEW_OWNER', 'Người được chọn làm Nhóm trưởng mới không còn trong nhóm');
+        }
+        await db.query(
+          "UPDATE conversation_members SET role = 'OWNER' WHERE conversation_id = ? AND user_id = ?",
+          [convId, successor.user_id]
+        );
+      }
+      await db.commit();
+      return { left: true };
+    } catch (e) { await db.rollback(); throw e; }
+    finally { db.release(); }
+  }
+
+  async setGroupLocked(convId, userId, locked) {
+    await this._getGroupContext(convId, userId, { requireManager: true });
+    await this.pool.query('UPDATE conversations SET is_locked = ? WHERE id = ?', [Boolean(locked), convId]);
+    return this.getConversation(convId, userId);
+  }
+
+  async archiveGroup(convId, userId) {
+    await this._getGroupContext(convId, userId, { requireManager: true });
+    await this.pool.query('UPDATE conversations SET archived_at = NOW(3) WHERE id = ?', [convId]);
+    return { archived: true };
+  }
+
+  async restoreGroup(convId, userId) {
+    await this._getGroupContext(convId, userId, { requireManager: true });
+    await this.pool.query('UPDATE conversations SET archived_at = NULL WHERE id = ?', [convId]);
+    return this.getConversation(convId, userId);
+  }
+
+  async deleteGroup(convId, userId) {
+    await this._getGroupContext(convId, userId, { ownerOnly: true });
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      await db.query('UPDATE conversations SET deleted_at = NOW(3) WHERE id = ?', [convId]);
+      await db.query('UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND left_at IS NULL', [convId]);
+      await db.commit();
+      return { deleted: true };
+    } catch (e) { await db.rollback(); throw e; }
+    finally { db.release(); }
+  }
+
+  async promoteGroupToUniSpace(convId, userId) {
+    const { conv } = await this._getGroupContext(convId, userId, { ownerOnly: true });
+    const [[existingChannel]] = await this.pool.query(
+      'SELECT space_id FROM channels WHERE conversation_id = ? LIMIT 1', [convId]
+    );
+    if (existingChannel) return this.getConversation(convId, userId);
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      const [members] = await db.query(
+        'SELECT user_id, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL',
+        [convId]
+      );
+      const spaceName = (conv.title || 'Nhóm UniSpace').slice(0, 120);
+      const [spaceRes] = await db.query(
+        'INSERT INTO spaces (owner_id, name, description) VALUES (?, ?, ?)',
+        [userId, spaceName, 'Chuyển từ nhóm trò chuyện']
+      );
+      const spaceId = spaceRes.insertId;
+
+      const defaultRoles = [
+        { name: 'Owner', position: 100, permissions: { manageChannels: true, manageMembers: true, manageRoles: true }, isDefault: false },
+        { name: 'Admin', position: 50, permissions: { manageChannels: true, manageMembers: true, manageRoles: true }, isDefault: false },
+        { name: 'Member', position: 0, permissions: { manageChannels: false, manageMembers: false, manageRoles: false }, isDefault: true },
+      ];
+      const roleIds = {};
+      for (const r of defaultRoles) {
+        const [roleRes] = await db.query(
+          'INSERT INTO space_roles (space_id, name, position, permissions, is_default) VALUES (?, ?, ?, ?, ?)',
+          [spaceId, r.name, r.position, JSON.stringify(r.permissions), r.isDefault]
+        );
+        roleIds[r.name.toUpperCase()] = roleRes.insertId;
+      }
+
+      for (const m of members) {
+        const roleId = roleIds[m.role] || roleIds.MEMBER;
+        await db.query(
+          'INSERT INTO space_members (space_id, user_id, role_id) VALUES (?, ?, ?)',
+          [spaceId, m.user_id, roleId]
+        );
+      }
+
+      const [chRes] = await db.query(
+        `INSERT INTO channels (space_id, conversation_id, name, description, created_by, type)
+         VALUES (?, ?, 'chung', ?, ?, 'TEXT')`,
+        [spaceId, convId, 'Kênh trò chuyện chuyển từ nhóm', userId]
+      );
+      const channelId = chRes.insertId;
+
+      if (conv.is_locked) {
+        await db.query(
+          "INSERT INTO channel_access_policies (channel_id, default_access) VALUES (?, 'READ')",
+          [channelId]
+        );
+      }
+      await db.query('UPDATE conversations SET archived_at = NULL WHERE id = ?', [convId]);
+      await db.commit();
+    } catch (e) { await db.rollback(); throw e; }
+    finally { db.release(); }
+
+    return this.getConversation(convId, userId);
   }
 
   async sendMessage(convId, userId, input) {
@@ -438,6 +696,47 @@ export class ChatService {
       displayName: r.display_name || r.username || `Người dùng ${r.id}`,
       avatarUrl: r.avatar_url,
       username: r.username,
+    }));
+  }
+
+  async _getAllMembers(convId, myUserId) {
+    let rows;
+    try {
+      const [r] = await this.pool.query(`
+        SELECT u.id,
+               COALESCE(NULLIF(fp.alias_name, ''), u.display_name, u.username) AS display_name,
+               u.avatar_url,
+               u.username,
+               cm.role,
+               cm.joined_at
+        FROM conversation_members cm
+        JOIN users u ON u.id = cm.user_id
+        LEFT JOIN friend_preferences fp ON fp.owner_id = ? AND fp.friend_id = u.id
+        WHERE cm.conversation_id = ? AND cm.left_at IS NULL
+        ORDER BY FIELD(cm.role, 'OWNER', 'ADMIN', 'MEMBER'), cm.joined_at ASC
+      `, [myUserId, convId]);
+      rows = r;
+    } catch {
+      const [r] = await this.pool.query(`
+        SELECT u.id,
+               COALESCE(u.display_name, u.username) AS display_name,
+               u.avatar_url,
+               u.username,
+               cm.role,
+               cm.joined_at
+        FROM conversation_members cm
+        JOIN users u ON u.id = cm.user_id
+        WHERE cm.conversation_id = ? AND cm.left_at IS NULL
+        ORDER BY FIELD(cm.role, 'OWNER', 'ADMIN', 'MEMBER'), cm.joined_at ASC
+      `, [convId]);
+      rows = r;
+    }
+    return rows.map((r) => ({
+      id: r.id,
+      displayName: r.display_name || r.username || `Người dùng ${r.id}`,
+      avatarUrl: r.avatar_url,
+      username: r.username,
+      role: r.role || 'MEMBER',
     }));
   }
 

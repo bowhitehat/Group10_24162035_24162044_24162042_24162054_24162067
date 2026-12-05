@@ -345,9 +345,9 @@ public class ConversationListActivity extends AppCompatActivity {
                 ChatApi.ConversationDto conv = chatApi.createGroup(name, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Đã tạo nhóm \"" + name + "\"", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Đã tạo UniSpace \"" + name + "\"", Toast.LENGTH_SHORT).show();
                     loadConversations();
-                    startActivity(ChatActivity.newIntent(this, conv.id, name, conv.spaceId, 0));
+                    startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {

@@ -5,20 +5,29 @@ import android.content.Context;
 import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
-@Database(entities = {CachedConversation.class, CachedMessage.class}, version = 1,
+@Database(entities = {CachedConversation.class, CachedMessage.class, PendingMessage.class}, version = 2,
         exportSchema = true)
 public abstract class ChatDatabase extends RoomDatabase {
     private static volatile ChatDatabase instance;
 
     public abstract ChatCacheDao chatCacheDao();
 
+    private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `pending_messages` (`accountId` INTEGER NOT NULL, `clientMessageId` TEXT NOT NULL, `conversationId` INTEGER NOT NULL, `senderId` INTEGER NOT NULL, `senderName` TEXT, `type` TEXT NOT NULL, `content` TEXT, `localFilePath` TEXT, `attachmentId` INTEGER, `replyToMessageId` INTEGER, `deliveryState` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `lastError` TEXT, `createdAt` TEXT, `createdAtEpoch` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `clientMessageId`))");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_messages_accountId_conversationId_createdAtEpoch` ON `pending_messages` (`accountId`, `conversationId`, `createdAtEpoch`)");
+        }
+    };
+
     public static ChatDatabase get(Context context) {
         if (instance == null) {
             synchronized (ChatDatabase.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(),
-                            ChatDatabase.class, "zolo_chat.db").build();
+                            ChatDatabase.class, "zolo_chat.db").addMigrations(MIGRATION_1_2).build();
                 }
             }
         }

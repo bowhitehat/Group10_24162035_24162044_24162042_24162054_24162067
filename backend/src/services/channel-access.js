@@ -11,7 +11,9 @@ export function channelAccess(channel, member, space) {
 }
 
 export async function conversationAccess(db, conversationId, userId, write = false) {
-  const [[row]] = await db.query(`SELECT cm.user_id, ch.id AS channelId, ch.is_private AS isPrivate,
+  const [[row]] = await db.query(`SELECT cm.user_id, cm.role AS memberRole,
+    c.type AS convType, c.is_locked AS isLocked, c.archived_at AS archivedAt,
+    ch.id AS channelId, ch.is_private AS isPrivate,
     s.owner_id AS ownerId, s.deleted_at AS spaceDeleted, sm.user_id AS spaceMember,
     r.permissions, COALESCE(p.default_access, 'WRITE') AS defaultAccess,
     ur.access AS userAccess, rr.access AS roleAccess
@@ -32,10 +34,19 @@ export async function conversationAccess(db, conversationId, userId, write = fal
     const permissions = typeof row.permissions === 'string' ? JSON.parse(row.permissions) : row.permissions;
     access = row.ownerId === userId || permissions?.manageChannels ? 'WRITE'
       : row.userAccess ?? row.roleAccess ?? (row.isPrivate ? 'NONE' : row.defaultAccess);
+    assert(access !== 'NONE', 403, 'CHANNEL_FORBIDDEN', 'Bạn không có quyền xem kênh này');
+    assert(!write || access === 'WRITE', 403, 'CHANNEL_READ_ONLY', 'Kênh chỉ đọc: bạn không có quyền gửi');
+  } else if (row.convType === 'GROUP') {
+    if (row.archivedAt != null) {
+      access = 'READ';
+      assert(!write, 403, 'GROUP_ARCHIVED', 'Nhóm đã lưu trữ: hãy khôi phục để tiếp tục nhắn tin');
+    } else if (row.isLocked) {
+      const canManage = row.memberRole === 'OWNER' || row.memberRole === 'ADMIN';
+      access = canManage ? 'WRITE' : 'READ';
+      assert(!write || canManage, 403, 'GROUP_LOCKED', 'Nhóm đã bị khóa: chỉ Nhóm trưởng và Nhóm phó có thể nhắn tin');
+    }
   }
-  assert(access !== 'NONE', 403, 'CHANNEL_FORBIDDEN', 'Bạn không có quyền xem kênh này');
-  assert(!write || access === 'WRITE', 403, 'CHANNEL_READ_ONLY', 'Kênh chỉ đọc: bạn không có quyền gửi');
-  return { canSend: access === 'WRITE' };
+  return { canSend: access === 'WRITE', memberRole: row.memberRole, isLocked: Boolean(row.isLocked), archivedAt: row.archivedAt ?? null };
 }
 
 // Archived Collaboration channels keep their Poll/Task data, but never bypass channel visibility.

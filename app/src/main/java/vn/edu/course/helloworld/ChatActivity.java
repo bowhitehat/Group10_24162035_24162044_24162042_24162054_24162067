@@ -3,6 +3,9 @@ package vn.edu.course.helloworld;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -77,6 +80,7 @@ public class ChatActivity extends AppCompatActivity {
     private static final String EXTRA_SOURCE_MESSAGE_ID = "zolo.chat.source_message_id";
     private static final String EXTRA_SPACE_ID = "zolo.chat.space_id";
     public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
+    private static final String STATE_DRAFT = "zolo.chat.draft";
     private static final int REQ_PICK_ATTACHMENT = 201;
     private static final int REQ_RECORD_AUDIO = 202;
     private static final int REQ_PICK_WALLPAPER = 203;
@@ -154,6 +158,9 @@ public class ChatActivity extends AppCompatActivity {
     private long myUserId;
     private boolean isLoadingMore = false;
     private Long oldestMessageId = null;
+    private volatile boolean drainingPendingMessages;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     private MediaRecorder mediaRecorder = null;
     private File voiceFile = null;
@@ -257,6 +264,7 @@ public class ChatActivity extends AppCompatActivity {
         wallpaperView = findViewById(R.id.chatWallpaper);
         wallpaperScrim = findViewById(R.id.chatWallpaperScrim);
         inputField = findViewById(R.id.chatInput);
+        if (savedInstanceState != null) inputField.setText(savedInstanceState.getString(STATE_DRAFT, ""));
         sendButton = findViewById(R.id.chatSendButton);
         attachButton = findViewById(R.id.chatAttachButton);
         voiceButton = findViewById(R.id.chatVoiceButton);
@@ -282,6 +290,12 @@ public class ChatActivity extends AppCompatActivity {
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
+
+        connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(@NonNull Network network) { drainPendingMessages(); }
+        };
+        if (connectivityManager != null) connectivityManager.registerDefaultNetworkCallback(networkCallback);
 
         myUserId = extractUserIdFromToken(zoloApi.getAccessToken());
 
@@ -888,8 +902,8 @@ public class ChatActivity extends AppCompatActivity {
                 ChatApi.ConversationDto conv = chatApi.createGroup(groupName, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Đã tạo nhóm \"" + groupName + "\"", Toast.LENGTH_SHORT).show();
-                    startActivity(ChatActivity.newIntent(this, conv.id, groupName, conv.spaceId, 0));
+                    Toast.makeText(this, "Đã tạo UniSpace \"" + groupName + "\"", Toast.LENGTH_SHORT).show();
+                    startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
                     finish();
                 });
             } catch (Exception e) {
@@ -1258,6 +1272,7 @@ public class ChatActivity extends AppCompatActivity {
         // A source-message Chat can temporarily own the shared Chat callbacks.
         // Reclaim them when returning to this Activity without replacing the socket.
         setupSocket();
+        drainPendingMessages();
     }
 
     private void showQuickReplyPicker() {
@@ -1370,8 +1385,9 @@ public class ChatActivity extends AppCompatActivity {
                     else if (mime.startsWith("video/")) type = "VIDEO";
                     else if (mime.startsWith("audio/")) type = "AUDIO";
                 }
+                final String queuedType = type;
 
-                if ("IMAGE".equals(type)) {
+                if ("IMAGE".equals(queuedType)) {
                     try {
                         Bitmap localBmp = BitmapFactory.decodeFile(tempFile.getAbsolutePath());
                         if (localBmp != null) {
@@ -1380,41 +1396,13 @@ public class ChatActivity extends AppCompatActivity {
                     } catch (Throwable ignored) {}
                 }
 
-                JSONObject res = chatApi.uploadMedia(tempFile, type);
-                String publicUrl = res.optString("publicUrl");
-                long attId = res.optLong("id");
                 String clientId = UUID.randomUUID().toString();
-
-                if ("IMAGE".equals(type)) {
-                    Bitmap cached = BITMAP_CACHE.get(tempFile.getAbsolutePath());
-                    if (cached != null && adapter != null) {
-                        BITMAP_CACHE.put(adapter.resolveUrl(publicUrl), cached);
-                    }
-                }
-
-                ChatApi.MessageDto opt = new ChatApi.MessageDto();
-                opt.id = -System.currentTimeMillis();
-                opt.conversationId = conversationId;
-                opt.senderId = myUserId;
-                opt.senderName = "Tôi";
-                opt.content = publicUrl;
-                opt.type = type;
-                opt.attachmentId = attId;
-                opt.clientMessageId = clientId;
-                opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
-
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    adapter.addMessage(opt);
-                    scrollToLatestAfterSend();
+                    // Keep our private copy; upload happens later from the Room queue.
+                    queueMessage(clientId, queuedType, null, tempFile.getAbsolutePath());
+                    Toast.makeText(this, "Đã xếp hàng tệp để gửi", Toast.LENGTH_SHORT).show();
                 });
-
-                if (socketManager != null && socketManager.isConnected()) {
-                    socketManager.sendMessage(conversationId, publicUrl, clientId, null, type, attId);
-                } else {
-                    ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, publicUrl, clientId, null, type, attId);
-                    persistConfirmedMessage(msg);
-                }
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
@@ -1519,44 +1507,8 @@ public class ChatActivity extends AppCompatActivity {
         if (voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
             File toUpload = voiceFile;
             Toast.makeText(this, "Đang gửi tin nhắn thoại...", Toast.LENGTH_SHORT).show();
-            MEDIA_EXECUTOR.execute(() -> {
-                try {
-                    JSONObject res = chatApi.uploadMedia(toUpload, "AUDIO");
-                    String publicUrl = res.optString("publicUrl");
-                    long attId = res.optLong("id");
-                    String clientId = UUID.randomUUID().toString();
-
-                    ChatApi.MessageDto opt = new ChatApi.MessageDto();
-                    opt.id = -System.currentTimeMillis();
-                    opt.conversationId = conversationId;
-                    opt.senderId = myUserId;
-                    opt.senderName = "Tôi";
-                    opt.content = publicUrl;
-                    opt.type = "AUDIO";
-                    opt.attachmentId = attId;
-                    opt.clientMessageId = clientId;
-                    opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
-
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        adapter.addMessage(opt);
-                        scrollToLatestAfterSend();
-                    });
-
-                    if (socketManager != null && socketManager.isConnected()) {
-                        socketManager.sendMessage(conversationId, publicUrl, clientId, null, "AUDIO", attId);
-                    } else {
-                        ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, publicUrl, clientId, null, "AUDIO", attId);
-                        persistConfirmedMessage(msg);
-                    }
-                } catch (Exception e) {
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) {
-                            Toast.makeText(this, "Lỗi gửi voice: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                }
-            });
+            // The recording is already a durable app-private file; queue it before any upload.
+            queueMessage(UUID.randomUUID().toString(), "AUDIO", null, toUpload.getAbsolutePath());
         }
     }
 
@@ -1573,6 +1525,7 @@ public class ChatActivity extends AppCompatActivity {
         if (chatCache.isAvailable()) {
             chatCache.saveMessages(conversationId,
                     java.util.Collections.singletonList(message));
+            if (message.clientMessageId != null) chatCache.removePending(message.clientMessageId);
         } else {
             runOnUiThread(() -> {
                 if (!isFinishing() && !isDestroyed()) adapter.addMessage(message);
@@ -1695,36 +1648,62 @@ public class ChatActivity extends AppCompatActivity {
         inputField.setText("");
         String clientId = UUID.randomUUID().toString();
 
-        // Optimistic UI: display immediately
-        ChatApi.MessageDto opt = new ChatApi.MessageDto();
-        opt.id = -System.currentTimeMillis();
-        opt.conversationId = conversationId;
-        opt.senderId = myUserId;
-        opt.senderName = "Tôi";
-        opt.content = text;
-        opt.type = "TEXT";
-        opt.clientMessageId = clientId;
-        opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+        queueMessage(clientId, "TEXT", text, null);
+    }
 
-        adapter.addMessage(opt);
-        scrollToLatestAfterSend();
+    /** Queue first so a process death or a lost connection never loses outgoing text. */
+    private void queueMessage(String clientId, String type, String content, String localFilePath) {
+        PendingMessage pending = new PendingMessage();
+        pending.accountId = chatCache.accountId();
+        pending.clientMessageId = clientId;
+        pending.conversationId = conversationId;
+        pending.senderId = myUserId;
+        pending.senderName = "Tôi";
+        pending.type = type;
+        pending.content = content;
+        pending.localFilePath = localFilePath;
+        pending.createdAtEpoch = System.currentTimeMillis();
+        pending.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+        ChatCacheRepository.IO.execute(() -> {
+            chatCache.enqueue(pending);
+            drainPendingMessages();
+        });
+    }
 
-        if (socketManager != null && socketManager.isConnected()) {
-            socketManager.sendMessage(conversationId, text, clientId, null, "TEXT", null);
-        } else {
-            MEDIA_EXECUTOR.execute(() -> {
-                try {
-                    ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, text, clientId, null, "TEXT", null);
-                    persistConfirmedMessage(msg);
-                } catch (IOException | JSONException e) {
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) {
-                            Toast.makeText(this, "Gửi thất bại: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+    private boolean hasNetwork() {
+        if (connectivityManager == null) return true;
+        Network network = connectivityManager.getActiveNetwork();
+        NetworkCapabilities caps = network == null ? null : connectivityManager.getNetworkCapabilities(network);
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    private void drainPendingMessages() {
+        if (drainingPendingMessages || !chatCache.isAvailable() || !hasNetwork()) return;
+        drainingPendingMessages = true;
+        MEDIA_EXECUTOR.execute(() -> {
+            try {
+                for (PendingMessage pending : chatCache.pendingMessages(conversationId)) {
+                    chatCache.markSending(pending);
+                    try {
+                        String content = pending.content;
+                        Long attachmentId = pending.attachmentId;
+                        if (pending.localFilePath != null) {
+                            File file = new File(pending.localFilePath);
+                            if (!file.isFile()) throw new IOException("Không tìm thấy tệp đính kèm");
+                            JSONObject upload = chatApi.uploadMedia(file, pending.type);
+                            content = upload.getString("publicUrl"); attachmentId = upload.getLong("id");
                         }
-                    });
+                        ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, content,
+                                pending.clientMessageId, pending.replyToMessageId, pending.type, attachmentId);
+                        persistConfirmedMessage(confirmed);
+                        chatCache.removePending(pending.clientMessageId);
+                    } catch (Exception error) {
+                        chatCache.markPending(pending, error.getMessage());
+                        break;
+                    }
                 }
-            });
-        }
+            } finally { drainingPendingMessages = false; }
+        });
     }
 
     private static long extractUserIdFromToken(String token) {
@@ -1744,6 +1723,7 @@ public class ChatActivity extends AppCompatActivity {
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
         outState.putBoolean("chat.followingLatest", followingLatest);
+        if (inputField != null) outState.putString(STATE_DRAFT, inputField.getText().toString());
         super.onSaveInstanceState(outState);
     }
 
@@ -1760,6 +1740,9 @@ public class ChatActivity extends AppCompatActivity {
         if (socketManager != null) {
             socketManager.leaveConversation(this, conversationId);
             socketManager.clearChatListeners(this);
+        }
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
         }
     }
 
@@ -2061,6 +2044,7 @@ public class ChatActivity extends AppCompatActivity {
 
         private String resolveUrl(String path) {
             if (path == null) return "";
+            if (new File(path).isFile()) return path;
             if (path.startsWith("http://") || path.startsWith("https://")) return path;
             if (!path.startsWith("/")) path = "/" + path;
             return apiBaseUrl + path;
@@ -2079,6 +2063,14 @@ public class ChatActivity extends AppCompatActivity {
             imageView.setImageResource(R.drawable.ic_attach_file);
             MEDIA_EXECUTOR.execute(() -> {
                 try {
+                    if (new File(fullUrl).isFile()) {
+                        Bitmap bitmap = BitmapFactory.decodeFile(fullUrl);
+                        if (bitmap != null) {
+                            BITMAP_CACHE.put(fullUrl, bitmap);
+                            imageView.post(() -> { if (fullUrl.equals(imageView.getTag())) imageView.setImageBitmap(bitmap); });
+                        }
+                        return;
+                    }
                     URL url = new URL(fullUrl);
                     HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                     conn.setConnectTimeout(5000);

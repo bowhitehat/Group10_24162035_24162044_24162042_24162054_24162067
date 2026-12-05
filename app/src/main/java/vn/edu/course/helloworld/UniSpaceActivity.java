@@ -39,6 +39,7 @@ import java.util.function.Consumer;
 import vn.edu.course.helloworld.databinding.ActivityUniSpaceBinding;
 
 public class UniSpaceActivity extends AppCompatActivity {
+    private static final String EXTRA_SPACE_ID = "zolo.unispace.space_id";
     private final UniSpaceApi api = UniSpaceApi.INSTANCE;
     private ActivityUniSpaceBinding binding;
     private long spaceId;
@@ -105,6 +106,10 @@ public class UniSpaceActivity extends AppCompatActivity {
     private long memberRoleId;
     private String currentDisplayName = "";
     private String pendingInvite;
+
+    public static android.content.Intent newIntent(android.content.Context context, long spaceId) {
+        return new android.content.Intent(context, UniSpaceActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
+    }
     private final ActivityResultLauncher<com.journeyapps.barcodescanner.ScanOptions> inviteScanner =
             registerForActivityResult(new com.journeyapps.barcodescanner.ScanContract(), result -> {
                 if (result.getContents() != null) {
@@ -141,6 +146,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), binding.getRoot())
                 .setAppearanceLightNavigationBars(true);
         api.configure(this);
+        long requestedSpaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
         pendingInvite = SpaceInviteLink.tokenFrom(getIntent().getStringExtra("invite_token"));
         if (savedInstanceState != null) {
             spaceId = savedInstanceState.getLong("spaceId");
@@ -180,7 +186,8 @@ public class UniSpaceActivity extends AppCompatActivity {
         binding.spaceBack.setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.spaceRefresh.setOnClickListener(view -> reload());
         binding.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(realtimeLayout);
-        reload();
+        if (requestedSpaceId > 0 && savedInstanceState == null) loadSpace(requestedSpaceId);
+        else reload();
     }
 
     @Override protected void onStart() {

@@ -5,6 +5,7 @@ import android.util.Base64;
 
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Transformations;
+import androidx.lifecycle.MediatorLiveData;
 
 import org.json.JSONObject;
 
@@ -38,12 +39,27 @@ final class ChatCacheRepository {
     }
 
     LiveData<List<ChatApi.MessageDto>> observeMessages(long conversationId) {
-        return Transformations.map(dao.observeMessages(accountId, conversationId), rows -> {
-            List<ChatApi.MessageDto> messages = new ArrayList<>(rows.size());
-            for (CachedMessage row : rows) messages.add(row.toDto());
-            return messages;
-        });
+        MediatorLiveData<List<ChatApi.MessageDto>> result = new MediatorLiveData<>();
+        final List<CachedMessage>[] confirmed = new List[]{Collections.emptyList()};
+        final List<PendingMessage>[] pending = new List[]{Collections.emptyList()};
+        Runnable publish = () -> {
+            List<ChatApi.MessageDto> messages = new ArrayList<>();
+            Set<String> confirmedIds = new HashSet<>();
+            for (CachedMessage row : confirmed[0]) { messages.add(row.toDto()); if (row.clientMessageId != null) confirmedIds.add(row.clientMessageId); }
+            for (PendingMessage row : pending[0]) if (!confirmedIds.contains(row.clientMessageId)) messages.add(row.toDto());
+            result.setValue(messages);
+        };
+        result.addSource(dao.observeMessages(accountId, conversationId), rows -> { confirmed[0] = rows == null ? Collections.emptyList() : rows; publish.run(); });
+        result.addSource(dao.observePendingMessages(accountId, conversationId), rows -> { pending[0] = rows == null ? Collections.emptyList() : rows; publish.run(); });
+        return result;
     }
+
+    void enqueue(PendingMessage message) { if (isAvailable()) dao.upsertPending(message); }
+    List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? dao.pendingMessages(accountId, conversationId) : Collections.emptyList(); }
+    void markSending(PendingMessage message) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_SENDING, message.retryCount + 1, null); }
+    void markPending(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_PENDING, message.retryCount + 1, error); }
+    void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
+    long accountId() { return accountId; }
 
     /** Call on IO only. An existing direct chat can open without a server request. */
     ChatApi.ConversationDto directConversation(long targetUserId) {
