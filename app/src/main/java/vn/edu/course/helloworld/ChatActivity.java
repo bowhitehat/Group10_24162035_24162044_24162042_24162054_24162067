@@ -275,11 +275,11 @@ public class ChatActivity extends AppCompatActivity {
         adapter = new MessageAdapter(this, myUserId, baseUrl, message -> {
             if (spaceId <= 0 || message.id <= 0 || message.deleted || !"TEXT".equals(message.type)) return;
             new AlertDialog.Builder(this)
-                    .setTitle("Tin nhắn")
-                    .setItems(new String[]{"Tạo công việc từ tin nhắn"}, (dialog, which) ->
+                    .setTitle(R.string.collab_message_actions)
+                    .setItems(new String[]{getString(R.string.collab_create_task_from_message)}, (dialog, which) ->
                             startActivity(CollaborationActivity.forMessage(
                                     this, spaceId, message.id)))
-                    .setNegativeButton("Đóng", null)
+                    .setNegativeButton(R.string.collab_close, null)
                     .show();
         }, this::deliverSticker);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);

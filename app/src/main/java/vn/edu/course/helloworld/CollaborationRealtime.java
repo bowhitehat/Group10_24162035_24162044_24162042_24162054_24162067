@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import io.socket.client.AckWithTimeout;
 import io.socket.client.Socket;
@@ -18,6 +19,20 @@ import io.socket.thread.EventThread;
 
 /** Adds TV4 subscriptions without owning or disconnecting TV2's shared socket. */
 final class CollaborationRealtime {
+    enum ConnectionState { STOPPED, CONNECTING, CONNECTED, DISCONNECTED, REST_ONLY }
+    private ConnectionState connectionState = ConnectionState.STOPPED;
+    private Consumer<ConnectionState> connectionListener = ignored -> { };
+
+    void setConnectionListener(Consumer<ConnectionState> listener) {
+        connectionListener = listener;
+        listener.accept(connectionState);
+    }
+
+    private void connectionState(ConnectionState value) {
+        if (connectionState == value) return;
+        connectionState = value;
+        connectionListener.accept(value);
+    }
     private static final String JOIN = "collaboration_join";
     private static final String LEAVE = "collaboration_leave";
     private static final String CHANGED = "collaboration_changed";
@@ -65,8 +80,12 @@ final class CollaborationRealtime {
         this.retries = retries;
         this.refresh = refresh;
         connected = args -> main.execute(this::joinIfConnected);
-        disconnected = args -> main.execute(this::resetJoin);
+        disconnected = args -> main.execute(() -> {
+            resetJoin();
+            if (spaceId > 0) connectionState(ConnectionState.DISCONNECTED);
+        });
         connectionFailed = args -> main.execute(() -> {
+            if (spaceId > 0) connectionState(ConnectionState.DISCONNECTED);
             if (spaceId > 0 && !connectionFailureReported) {
                 connectionFailureReported = true;
                 refresh.accept(spaceId);
@@ -80,6 +99,7 @@ final class CollaborationRealtime {
         long previous = spaceId;
         resetJoin();
         spaceId = nextSpaceId;
+        connectionState(nextSpaceId > 0 ? ConnectionState.CONNECTING : ConnectionState.STOPPED);
         if (previous != 0) onConnection(socket.id(),
                 () -> socket.emit(LEAVE, space(previous)));
         if (previous == 0) {
@@ -118,6 +138,7 @@ final class CollaborationRealtime {
     }
 
     private void emitJoin(String id) {
+        connectionState(ConnectionState.CONNECTING);
         attempts++;
         long requestedSpace = spaceId;
         long attempt = ++revision;
@@ -152,6 +173,8 @@ final class CollaborationRealtime {
         JSONObject error = reply == null ? null : reply.optJSONObject("error");
         boolean retryable = timedOut || (error != null
                 && RETRYABLE_ERROR.equals(error.optString("code")));
+        connectionState(joined ? ConnectionState.CONNECTED
+                : retryable && attempts < MAX_JOIN_ATTEMPTS ? ConnectionState.CONNECTING : ConnectionState.REST_ONLY);
         if (!joined && retryable && attempts < MAX_JOIN_ATTEMPTS) {
             cancelRetry = retries.schedule(() -> {
                 if (!isCurrent(finishedAttempt, id)) return;

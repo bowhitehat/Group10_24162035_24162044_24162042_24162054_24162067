@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="collab_primary_fill">#5145CD</color>
+    <color name="collab_success_surface">#173F34</color>
+    <color name="collab_progress_surface">#19334C</color>
+    <color name="collab_progress_ink">#87C8FF</color>
+    <color name="collab_ripple">#3DA69BFF</color>
+</resources>

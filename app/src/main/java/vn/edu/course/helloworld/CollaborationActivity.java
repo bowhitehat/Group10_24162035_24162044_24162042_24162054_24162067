@@ -1,10 +1,8 @@
 package vn.edu.course.helloworld;
 
-import android.Manifest;
 import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -21,15 +19,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.json.JSONArray;
@@ -43,26 +38,37 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.text.NumberFormat;
+import androidx.appcompat.content.res.AppCompatResources;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import io.socket.client.Socket;
-import vn.edu.course.helloworld.databinding.ActivityCollaborationBinding;
+import vn.edu.course.helloworld.databinding.*;
+import android.text.TextWatcher;
+import android.text.Editable;
 
 public class CollaborationActivity extends AppCompatActivity {
     private static final String EXTRA_SPACE_ID = "zolo.collaboration.space_id";
     private static final String EXTRA_MESSAGE_ID = "zolo.collaboration.message_id";
     private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
-    private static final String[] TASK_LABELS = {"Cần làm", "Đang làm", "Hoàn thành", "Đã hủy"};
+    private String[] taskLabels() { return new String[]{getString(R.string.collab_task_todo), getString(R.string.collab_task_in_progress), getString(R.string.collab_task_done), getString(R.string.collab_task_canceled)}; }
     private static final ZoneId TASK_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter TASK_DATE_LABEL = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
     private ActivityCollaborationBinding binding;
     private CollaborationViewModel model;
     private long shownGroupId;
-    private AlertDialog sourceTaskDialog;
-    private Runnable pendingLocalRequest;
+    private AlertDialog draftDialog;
+    private AlertDialog auxiliaryDialog;
+    private boolean handlingEvents;
+    // Presentation only: business data and mutation outcomes still come from the existing ViewModel.
+    private long pendingVotePollId, failedVotePollId;
+    private final Map<MaterialButton, Boolean> actionAvailability = new LinkedHashMap<>();
+    private final Map<Long, ItemCollabPollBinding> pollViews = new LinkedHashMap<>();
     private final Handler realtimeMain = new Handler(Looper.getMainLooper());
     private boolean realtimeStarted;
     private Socket realtimeSocket;
@@ -73,17 +79,6 @@ public class CollaborationActivity extends AppCompatActivity {
         queuedRealtimeSpace = 0;
         model.refreshRealtimeGroup(spaceId);
     };
-    private final ActivityResultLauncher<String> localNetworkPermission =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-                Runnable request = pendingLocalRequest;
-                pendingLocalRequest = null;
-                if (granted && request != null) {
-                    request.run();
-                } else if (!granted) {
-                    notifyUser("Hãy cho phép Zolo truy cập mạng cục bộ để kết nối backend.");
-                }
-            });
-
     public static Intent forSpace(Context context, long spaceId) {
         return new Intent(context, CollaborationActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
     }
@@ -100,6 +95,14 @@ public class CollaborationActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         model = new ViewModelProvider(this).get(CollaborationViewModel.class);
 
+        if (savedInstanceState != null) {
+            pendingVotePollId = savedInstanceState.getLong("ui.pending_vote");
+            failedVotePollId = savedInstanceState.getLong("ui.failed_vote");
+            shownGroupId = savedInstanceState.getLong("ui.shown_group");
+        }
+        if (pendingVotePollId != 0 && !Boolean.TRUE.equals(model.busy().getValue())) {
+            failedVotePollId = pendingVotePollId; pendingVotePollId = 0;
+        }
         ZoloApi zoloApi = ZoloApi.get(this);
 
         if (savedInstanceState == null) {
@@ -108,65 +111,74 @@ public class CollaborationActivity extends AppCompatActivity {
             model.requestMessage(spaceId, getIntent().getLongExtra(EXTRA_MESSAGE_ID, 0));
         }
 
+        if (zoloApi.hasSession()) model.useSharedSession(Long.toString(ChatCacheRepository.accountIdFromToken(zoloApi.getAccessToken())), zoloApi::authenticated);
+        else model.endSharedSession();
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                if (model.group != null) model.backToGroups();
-                else if (model.challenge != null) model.cancelOtp();
+                if (model.group() != null) model.backToGroups();
                 else finish();
             }
         });
         binding.collaborationToolbar.setNavigationIcon(R.drawable.ic_arrow_back);
-        binding.collaborationToolbar.setNavigationContentDescription("Quay lại");
+        binding.collaborationToolbar.setNavigationContentDescription(getString(R.string.collab_back));
         binding.collaborationToolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
-        binding.collaborationToolbar.getMenu().add("Làm mới").setOnMenuItemClickListener(item -> {
-            if (model.group != null) model.openGroup(model.group.optLong("id"));
-            else if (model.signedIn) model.loadGroups();
+        binding.collaborationToolbar.getMenu().add(getString(R.string.collab_refresh)).setOnMenuItemClickListener(item -> {
+            if (model.group() != null) model.openGroup(model.group().optLong("id"));
+            else if (model.signedIn()) model.loadGroups();
             return true;
         });
-        model.screen.observe(this, ignored -> render());
-        model.busy.observe(this, busy ->
-                binding.collaborationProgress.setVisibility(busy ? View.VISIBLE : View.GONE));
-        model.message.observe(this, message -> {
-            if (message == null) return;
-            notifyUser(message);
-            model.message.setValue(null);
+        model.screen().observe(this, ignored -> render());
+        model.busy().observe(this, busy -> {
+            binding.collaborationProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+            updateDraftButtons(); updateActionAvailability(); updateVoteFeedback();
         });
-        model.friendsToAdd.observe(this, friends -> {
-            if (friends == null) return;
-            model.friendsToAdd.setValue(null);
-            showFriendPicker(friends);
+        model.loadState().observe(this, state -> {
+            if (pendingVotePollId != 0 && state == CollaborationViewModel.LoadState.ERROR) {
+                failedVotePollId = pendingVotePollId; pendingVotePollId = 0;
+            } else if (pendingVotePollId != 0 && state == CollaborationViewModel.LoadState.READY) {
+                pendingVotePollId = 0; failedVotePollId = 0;
+            }
+            updateVoteFeedback();
         });
-        model.useSharedSession(zoloApi::authenticated);
-        model.sourceToView.observe(this, source -> {
-            if (source == null) return;
-            model.sourceToView.setValue(null);
-            new MaterialAlertDialogBuilder(this).setTitle("Tin nhắn gốc")
-                    .setMessage(source.optString("content"))
-                    .setPositiveButton("Mở hội thoại", (dialog, which) ->
-                            startActivity(ChatActivity.forSourceMessage(this, source.optLong("conversationId"),
-                                    source.optString("channelName"),
-                                    model.group == null ? 0 : model.group.optLong("id"), source.optLong("id"))))
-                    .setNegativeButton("Đóng", null).show();
+        model.events().observe(this, events -> {
+            if (handlingEvents) return;
+            handlingEvents = true;
+            try {
+                for (CollaborationUiEvent event : new ArrayList<>(events)) {
+                    if (CollaborationUiEvent.MESSAGE.equals(event.type)) notifyUser(event.text.resolve(this));
+                    else model.openAuxiliary(event);
+                    model.acknowledgeEvent(event.id);
+                }
+            } finally { handlingEvents = false; }
         });
     }
 
     private void render() {
-        if (model.taskSource == null && sourceTaskDialog != null) sourceTaskDialog.dismiss();
+        if (model.draft() == null && draftDialog != null) {
+            draftDialog.setOnDismissListener(null); draftDialog.dismiss(); draftDialog = null;
+        }
+        if (model.auxiliary() == null && auxiliaryDialog != null) {
+            auxiliaryDialog.setOnDismissListener(null); auxiliaryDialog.dismiss(); auxiliaryDialog = null;
+        }
         LinearLayout content = binding.collaborationContent;
-        content.removeAllViews();
-        binding.collaborationToolbar.setTitle(model.group == null
-                ? getString(R.string.nav_collaboration) : model.group.optString("name"));
-        binding.collaborationToolbar.getMenu().getItem(0).setVisible(model.signedIn);
-        long currentGroupId = model.group == null ? 0 : model.group.optLong("id");
+        content.removeAllViews(); actionAvailability.clear(); pollViews.clear();
+        binding.collaborationToolbar.setTitle(model.group() == null
+                ? getString(R.string.nav_collaboration) : model.group().optString("name"));
+        binding.collaborationToolbar.getMenu().getItem(0).setVisible(model.signedIn());
+        long currentGroupId = model.group() == null ? 0 : model.group().optLong("id");
         watchRealtimeGroup();
-        if (shownGroupId != currentGroupId) binding.collaborationScroll.scrollTo(0, 0);
+        if (shownGroupId != currentGroupId) {
+            binding.collaborationScroll.scrollTo(0, 0);
+            if (shownGroupId != 0) { pendingVotePollId = 0; failedVotePollId = 0; }
+        }
         shownGroupId = currentGroupId;
-        if (!model.signedIn) {
+        if (!model.signedIn()) {
             renderSharedSessionExpired(content);
-        } else if (model.group == null) {
+        } else if (model.group() == null) {
             renderGroups(content);
         } else {
-            renderGroup(content, model.group);
+            renderGroup(content, model.group());
         }
     }
 
@@ -183,9 +195,16 @@ public class CollaborationActivity extends AppCompatActivity {
             realtime = new CollaborationRealtime(
                     realtimeSocket, realtimeMain, () -> SharedSocketManager.get(this).isConnected(),
                     this::scheduleRealtimeReload);
+            realtime.setConnectionListener(state -> {
+                binding.collaborationRealtimeStatus.setVisibility(state == CollaborationRealtime.ConnectionState.STOPPED ? View.GONE : View.VISIBLE);
+                int label = state == CollaborationRealtime.ConnectionState.CONNECTED ? R.string.collab_realtime_connected
+                        : state == CollaborationRealtime.ConnectionState.DISCONNECTED ? R.string.collab_realtime_disconnected
+                        : state == CollaborationRealtime.ConnectionState.REST_ONLY ? R.string.collab_realtime_rest : R.string.collab_realtime_connecting;
+                binding.collaborationRealtimeStatus.setText(label);
+            });
         }
-        long spaceId = ZoloApi.get(this).hasSession() && model.signedIn && model.realtimeEnabled && model.group != null
-                ? model.group.optLong("id") : 0;
+        long spaceId = ZoloApi.get(this).hasSession() && model.signedIn() && model.realtimeEnabled() && model.group() != null
+                ? model.group().optLong("id") : 0;
         if (queuedRealtimeSpace != 0 && queuedRealtimeSpace != spaceId) cancelRealtimeReload();
         realtime.watchSpace(spaceId);
     }
@@ -214,8 +233,12 @@ public class CollaborationActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (!ZoloApi.get(this).hasSession()) model.endSharedSession();
-        else setRealtimeSocket(SharedSocketManager.get(this).socket());
+        ZoloApi api = ZoloApi.get(this);
+        if (!api.hasSession()) model.endSharedSession();
+        else {
+            model.useSharedSession(Long.toString(ChatCacheRepository.accountIdFromToken(api.getAccessToken())), api::authenticated);
+            setRealtimeSocket(SharedSocketManager.get(this).socket());
+        }
         realtimeStarted = true;
         watchRealtimeGroup();
     }
@@ -228,9 +251,9 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void renderSharedSessionExpired(LinearLayout content) {
-        heading(content, "Phiên đăng nhập đã hết hạn");
-        label(content, "Hãy đăng nhập lại Zolo để tiếp tục dùng Cộng tác.", 16);
-        button(content, "Về màn đăng nhập", () -> {
+        heading(content, getString(R.string.collab_session_expired));
+        label(content, getString(R.string.collab_session_help), 16);
+        button(content, getString(R.string.collab_sign_in), () -> {
             Intent intent = new Intent(this, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
@@ -238,41 +261,28 @@ public class CollaborationActivity extends AppCompatActivity {
         });
     }
 
-    private void withLocalNetworkAccess(Runnable request) {
-        if (!UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
-                || checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) {
-            request.run();
-            return;
-        }
-        pendingLocalRequest = request;
-        localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
-    }
-
     private void renderGroups(LinearLayout content) {
-        String title = model.unispaceEnabled ? "UniSpace của bạn" : "Nhóm của bạn";
-        sectionHeader(content, title, model.unispaceEnabled ? null : "Tạo nhóm",
-                R.drawable.ic_add_person, model.unispaceEnabled ? null : () -> groupName(null));
-        subtitle(content, model.unispaceEnabled
-                ? "Chọn không gian để mở bình chọn và công việc chung."
-                : "Chọn nhóm để quản lý thành viên và cộng tác cùng nhau.");
-        if (model.groupsError != null) {
+        String title = model.unispaceEnabled() ? getString(R.string.collab_your_spaces) : getString(R.string.collab_your_groups);
+        sectionHeader(content, title, model.unispaceEnabled() ? null : getString(R.string.collab_create_group),
+                R.drawable.ic_add_person, model.unispaceEnabled() ? null : () -> groupName(null));
+        subtitle(content, model.unispaceEnabled()
+                ? getString(R.string.collab_spaces_help)
+                : getString(R.string.collab_groups_help));
+        if (model.groupsError() != null) {
             LinearLayout errorCard = card(content);
-            label(errorCard, model.groupsError, 15);
-            button(errorCard, "Thử lại", model::loadGroups);
+            label(errorCard, model.groupsError().resolve(this), 15);
+            button(errorCard, getString(R.string.collab_retry), model::loadGroups);
         } else {
-            if (model.groups.length() == 0 && !Boolean.TRUE.equals(model.busy.getValue())) {
-                emptyState(content, "Chưa có nhóm nào", "Tạo hoặc tham gia một nhóm để bắt đầu cộng tác.");
+            if (model.groups().length() == 0 && !Boolean.TRUE.equals(model.busy().getValue())) {
+                emptyState(content, getString(R.string.collab_empty_groups), getString(R.string.collab_empty_groups_help));
             }
         }
-        for (int i = 0; i < model.groups.length(); i++) {
-            JSONObject group = model.groups.optJSONObject(i);
+        JSONArray groups = model.groups();
+        for (int i = 0; i < groups.length(); i++) {
+            JSONObject group = groups.optJSONObject(i);
             renderGroupChoice(content, group);
         }
-        if (!model.usingSharedSession) {
-            button(content, "Đăng xuất Cộng tác", model::logout);
-        } else {
-            statusPill(content, "Đang dùng chung phiên đăng nhập Zolo");
-        }
+        statusPill(content, getString(R.string.collab_shared_session));
     }
 
     private void renderGroup(LinearLayout content, JSONObject group) {
@@ -284,7 +294,7 @@ public class CollaborationActivity extends AppCompatActivity {
         boolean canManage = legacyManagement && group.optBoolean("canManage");
 
         renderGroupHero(content, group, members.length(), myRole, canManage);
-        sectionHeader(content, "Thành viên", canManage ? "Thêm thành viên" : null,
+        sectionHeader(content, getString(R.string.collab_members), canManage ? getString(R.string.collab_add_member) : null,
                 R.drawable.ic_add_person, canManage ? model::pickFriend : null);
         LinearLayout memberCard = card(content);
         for (int i = 0; i < members.length(); i++) {
@@ -295,90 +305,150 @@ public class CollaborationActivity extends AppCompatActivity {
             boolean canRemove = legacyManagement && id != userId && !"OWNER".equals(role)
                     && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)));
             renderMemberRow(memberCard, name, roleLabel(role), id == userId, canRemove,
-                    () -> confirm("Xóa " + name + " khỏi nhóm?",
+                    () -> confirm(getString(R.string.collab_remove_member_confirm, name),
                             () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
             if (i < members.length() - 1) divider(memberCard);
         }
         if (legacyManagement && userId != group.optLong("ownerId")) {
-            destructiveButton(content, "Rời nhóm", () -> confirm("Rời nhóm này?",
+            destructiveButton(content, getString(R.string.collab_leave_group), () -> confirm(getString(R.string.collab_leave_group_confirm),
                     () -> model.mutateGroup("DELETE", "/members/" + userId, null, true)));
         }
 
         boolean channelAvailable = group.optBoolean("channelAvailable", true);
         JSONArray polls = group.optJSONArray("polls");
         if (polls == null) polls = new JSONArray();
-        sectionHeader(content, "Bình chọn", group.optBoolean("canCreatePoll", true) ? "Tạo bình chọn" : null,
+        sectionHeader(content, getString(R.string.collab_polls), group.optBoolean("canCreatePoll", true) ? getString(R.string.collab_create_poll) : null,
                 R.drawable.ic_poll, group.optBoolean("canCreatePoll", true) ? this::newPoll : null);
-        LinearLayout pollCard = card(content);
-        if (!channelAvailable) label(pollCard, "Kênh bình chọn đã lưu trữ hoặc không khả dụng.", 15);
-        if (polls.length() == 0) compactEmptyState(pollCard, "Chưa có bình chọn", "Tạo câu hỏi để cả nhóm cùng quyết định.");
-        for (int i = 0; i < polls.length(); i++) renderPoll(pollCard, polls.optJSONObject(i));
+        if (!channelAvailable) label(card(content), getString(R.string.collab_poll_channel_unavailable), 15);
+        if (polls.length() == 0) compactEmptyState(card(content), getString(R.string.collab_empty_polls), getString(R.string.collab_empty_polls_help));
+        for (int i = 0; i < polls.length(); i++) renderPoll(content, polls.optJSONObject(i));
 
         JSONArray tasks = group.optJSONArray("tasks");
         if (tasks == null) tasks = new JSONArray();
-        sectionHeader(content, "Công việc", group.optBoolean("canCreateTask", true) ? "Tạo công việc" : null,
+        sectionHeader(content, getString(R.string.collab_tasks), group.optBoolean("canCreateTask", true) ? getString(R.string.collab_create_task) : null,
                 R.drawable.ic_task, group.optBoolean("canCreateTask", true) ? () -> editTask(null) : null);
-        LinearLayout taskCard = card(content);
-        if (tasks.length() == 0) compactEmptyState(taskCard, "Chưa có công việc", "Giao việc, đặt hạn và theo dõi tiến độ tại đây.");
-        for (int i = 0; i < tasks.length(); i++) renderTask(taskCard, tasks.optJSONObject(i));
-        if (model.taskSource != null && sourceTaskDialog == null) editTask(null, model.taskSource);
+        if (tasks.length() == 0) compactEmptyState(card(content), getString(R.string.collab_empty_tasks), getString(R.string.collab_empty_tasks_help));
+        for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
+        restoreDraft();
+        restoreAuxiliary();
     }
 
-    private void renderPoll(LinearLayout content, JSONObject poll) {
-        String status = poll.optString("status");
-        boolean open = "OPEN".equals(status);
-        String path = "/polls/" + poll.optLong("id");
-        String statusLabel = open ? "Đang mở" : ("CANCELED".equals(status) ? "Đã hủy" : "Đã đóng");
-        label(content, poll.optString("question") + " · " + statusLabel, 18);
+    private void renderPoll(LinearLayout parent, JSONObject poll) {
+        ItemCollabPollBinding item = ItemCollabPollBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot());
+        long pollId = poll.optLong("id"); pollViews.put(pollId, item);
+        boolean open = "OPEN".equals(poll.optString("status"));
+        if (!open && failedVotePollId == pollId) failedVotePollId = 0;
+        String path = "/polls/" + pollId;
+        item.question.setText(poll.optString("question"));
+        item.status.setText(open ? R.string.collab_poll_open : "CANCELED".equals(poll.optString("status")) ? R.string.collab_poll_canceled : R.string.collab_poll_closed);
+        badge(item.status, open ? R.color.collab_success_ink : R.color.zolo_text_secondary,
+                open ? R.color.collab_success_surface : R.color.collab_neutral_surface);
         JSONArray options = poll.optJSONArray("options");
-        for (int i = 0; i < options.length(); i++) {
+        long totalVotes = 0;
+        for (int i = 0; options != null && i < options.length(); i++) totalVotes += Math.max(0, options.optJSONObject(i).optInt("votes"));
+        NumberFormat percent = NumberFormat.getPercentInstance(getResources().getConfiguration().getLocales().get(0));
+        if (options != null) for (int i = 0; i < options.length(); i++) {
             JSONObject option = options.optJSONObject(i);
-            String result = option.optString("label") + " · " + option.optInt("votes") + " phiếu";
-            if (option.optBoolean("selected")) result += " · Bạn đã chọn";
-            if (open && model.group.optBoolean("channelAvailable", true) && model.group.optBoolean("canWrite", true)) {
-                button(content, result, () -> model.mutateGroup("PUT", path + "/vote",
-                        json("optionId", option.optLong("id")), false));
-            } else {
-                label(content, result, 16);
-            }
-        }
-        if (poll.optBoolean("canClose")) {
-            button(content, "Đóng bình chọn", () -> confirm("Đóng bình chọn này?",
-                    () -> model.mutateGroup("POST", path + "/close", null, false)));
-        }
-    }
-
-    private void renderTask(LinearLayout content, JSONObject task) {
-        String path = "/tasks/" + task.optLong("id");
-        String state = task.optString("status");
-        label(content, task.optString("title") + " · " + TASK_LABELS[statusIndex(state)], 18);
-        String description = text(task, "description");
-        if (!description.isEmpty()) label(content, description, 16);
-        String assignee = text(task, "assigneeName");
-        String due = text(task, "dueDate");
-        label(content, (assignee.isEmpty() ? "Chưa giao" : "Phụ trách: " + assignee)
-                + (due.isEmpty() ? "" : " · Hạn " + due), 16);
-        if (task.optBoolean("canUpdateStatus")) {
-            button(content, "Cập nhật trạng thái", () -> {
-                String[] labels = task.optBoolean("canEdit") ? TASK_LABELS
-                        : new String[]{TASK_LABELS[0], TASK_LABELS[1], TASK_LABELS[2]};
-                new MaterialAlertDialogBuilder(this).setTitle("Trạng thái")
-                        .setSingleChoiceItems(labels, statusIndex(state), (dialog, index) -> {
-                            dialog.dismiss();
-                            model.mutateGroup("PATCH", path + "/status", json("status", TASK_STATES[index]), false);
-                        }).setNegativeButton("Hủy", null).show();
+            ItemCollabOptionBinding choice = ItemCollabOptionBinding.inflate(getLayoutInflater(), item.options, false);
+            item.options.addView(choice.getRoot());
+            int votes = Math.max(0, option.optInt("votes"));
+            boolean selected = option.optBoolean("selected");
+            double ratio = totalVotes == 0 ? 0 : (double) votes / totalVotes;
+            String accessible = getResources().getQuantityString(selected ? R.plurals.collab_option_selected_votes : R.plurals.collab_option_votes,
+                    votes, option.optString("label"), votes);
+            choice.option.setText(option.optString("label"));
+            choice.option.setContentDescription(accessible);
+            choice.option.setChecked(selected);
+            choice.option.setIconResource(selected ? R.drawable.collab_ic_check : R.drawable.collab_ic_circle);
+            choice.votes.setText(getResources().getQuantityString(R.plurals.collab_ui_votes, votes, votes));
+            choice.percentage.setText(percent.format(ratio));
+            choice.share.setProgressCompat((int) Math.round(ratio * 100), false);
+            trackAction(choice.option, open && model.group().optBoolean("channelAvailable", true) && model.group().optBoolean("canWrite", true));
+            choice.option.setOnClickListener(view -> {
+                if (Boolean.TRUE.equals(model.busy().getValue())) return;
+                pendingVotePollId = pollId; failedVotePollId = 0;
+                model.mutateGroup("PUT", path + "/vote", json("optionId", option.optLong("id")), false);
             });
         }
-        if (task.optBoolean("canEdit")) button(content, "Sửa công việc", () -> editTask(task));
+        boolean canClose = poll.optBoolean("canClose");
+        item.closePoll.setVisibility(canClose ? View.VISIBLE : View.GONE);
+        item.closeDivider.setVisibility(canClose ? View.VISIBLE : View.GONE);
+        trackAction(item.closePoll, canClose && open);
+        item.closePoll.setOnClickListener(view -> confirm(getString(R.string.collab_close_poll_confirm), () -> model.mutateGroup("POST", path + "/close", null, false)));
+        updateVoteFeedback();
+    }
+
+    private void badge(TextView view, int ink, int surface) {
+        view.setTextColor(ContextCompat.getColor(this, ink));
+        view.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, surface)));
+    }
+    private void trackAction(MaterialButton button, boolean allowed) {
+        actionAvailability.put(button, allowed);
+        button.setEnabled(allowed && !Boolean.TRUE.equals(model.busy().getValue()));
+    }
+    private void updateActionAvailability() {
+        boolean idle = !Boolean.TRUE.equals(model.busy().getValue());
+        for (Map.Entry<MaterialButton, Boolean> action : actionAvailability.entrySet()) action.getKey().setEnabled(idle && action.getValue());
+    }
+    private void updateVoteFeedback() {
+        for (Map.Entry<Long, ItemCollabPollBinding> entry : pollViews.entrySet()) {
+            ItemCollabPollBinding item = entry.getValue();
+            boolean sending = entry.getKey() == pendingVotePollId && Boolean.TRUE.equals(model.busy().getValue());
+            boolean failed = entry.getKey() == failedVotePollId;
+            item.voteProgress.setVisibility(sending ? View.VISIBLE : View.GONE);
+            item.feedback.setVisibility(sending || failed ? View.VISIBLE : View.GONE);
+            item.feedback.setText(sending ? R.string.collab_ui_vote_sending : R.string.collab_ui_vote_retry);
+            item.feedback.setTextColor(ContextCompat.getColor(this, failed ? R.color.us_danger : R.color.zolo_text_secondary));
+        }
+    }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putLong("ui.pending_vote", pendingVotePollId); out.putLong("ui.failed_vote", failedVotePollId);
+        out.putLong("ui.shown_group", shownGroupId); super.onSaveInstanceState(out);
+    }
+
+    private void renderTask(LinearLayout parent, JSONObject task) {
+        ItemCollabTaskBinding item = ItemCollabTaskBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot());
+        String path = "/tasks/" + task.optLong("id");
+        String state = task.optString("status");
+        item.title.setText(task.optString("title"));
+        item.status.setText(taskLabels()[statusIndex(state)]);
+        boolean done = "DONE".equals(state), progressing = "IN_PROGRESS".equals(state);
+        badge(item.status, done ? R.color.collab_success_ink : progressing ? R.color.collab_progress_ink : R.color.zolo_text_secondary,
+                done ? R.color.collab_success_surface : progressing ? R.color.collab_progress_surface : R.color.collab_neutral_surface);
+        String description = text(task, "description");
+        item.description.setText(description); item.description.setVisibility(description.isEmpty() ? View.GONE : View.VISIBLE);
+        String assignee = text(task, "assigneeName");
+        item.assignee.setText(assignee.isEmpty() ? getString(R.string.collab_unassigned) : getString(R.string.collab_assignee_name, assignee));
+        String due = text(task, "dueDate");
+        item.dueDate.setText(due.isEmpty() ? "" : getString(R.string.collab_due_date_value, LocalDate.parse(due).format(TASK_DATE_LABEL)));
+        item.dueDate.setVisibility(due.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean overdue = !due.isEmpty() && LocalDate.parse(due).isBefore(LocalDate.now(TASK_TIME_ZONE)) && !"DONE".equals(state) && !"CANCELED".equals(state);
+        item.overdue.setVisibility(overdue ? View.VISIBLE : View.GONE);
+        badge(item.overdue, R.color.us_danger, R.color.zolo_danger_surface);
+        item.updateStatus.setVisibility(task.optBoolean("canUpdateStatus") ? View.VISIBLE : View.GONE);
+        trackAction(item.updateStatus, task.optBoolean("canUpdateStatus"));
+        item.updateStatus.setOnClickListener(view -> {
+            String[] labels = task.optBoolean("canEdit") ? taskLabels() : new String[]{taskLabels()[0], taskLabels()[1], taskLabels()[2]};
+            new MaterialAlertDialogBuilder(this).setTitle(R.string.collab_status)
+                    .setSingleChoiceItems(labels, statusIndex(state), (dialog, index) -> { dialog.dismiss(); model.mutateGroup("PATCH", path + "/status", json("status", TASK_STATES[index]), false); })
+                    .setNegativeButton(R.string.collab_cancel, null).show();
+        });
+        item.editTask.setVisibility(task.optBoolean("canEdit") ? View.VISIBLE : View.GONE);
+        trackAction(item.editTask, task.optBoolean("canEdit"));
+        item.editTask.setOnClickListener(view -> editTask(task));
         long sourceId = task.optLong("sourceMessageId");
-        if (sourceId > 0) button(content, "Xem tin nhắn gốc", () -> model.viewSourceMessage(sourceId));
+        item.viewSource.setVisibility(sourceId > 0 ? View.VISIBLE : View.GONE);
+        trackAction(item.viewSource, sourceId > 0);
+        item.viewSource.setOnClickListener(view -> model.viewSourceMessage(sourceId));
     }
 
     private void groupName(JSONObject group) {
         LinearLayout form = panel();
-        EditText name = field(form, "Tên nhóm", group == null ? "" : group.optString("name"),
+        EditText name = field(form, getString(R.string.collab_group_name), group == null ? "" : group.optString("name"),
                 InputType.TYPE_CLASS_TEXT);
-        form(group == null ? "Tạo nhóm" : "Đổi tên nhóm", form, () -> {
+        form(group == null ? getString(R.string.collab_create_group) : getString(R.string.collab_rename_group), form, () -> {
             if (!validText(name, 120)) return false;
             JSONObject data = json("name", value(name));
             if (group == null) model.createGroup(data);
@@ -388,8 +458,8 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void showFriendPicker(JSONArray friends) {
-        if (model.group == null) return;
-        JSONArray members = model.group.optJSONArray("members");
+        if (model.group() == null) return;
+        JSONArray members = model.group().optJSONArray("members");
         List<String> labels = new ArrayList<>();
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < friends.length(); i++) {
@@ -400,130 +470,150 @@ public class CollaborationActivity extends AppCompatActivity {
             ids.add(id);
         }
         if (ids.isEmpty()) {
-            notifyUser("Danh bạ không có bạn nào khác để thêm");
+            model.closeAuxiliary();
+            notifyUser(getString(R.string.collab_no_friends_to_add));
             return;
         }
-        new MaterialAlertDialogBuilder(this).setTitle("Chọn bạn")
+        auxiliaryDialog = new MaterialAlertDialogBuilder(this).setTitle(getString(R.string.collab_pick_friend))
                 .setItems(labels.toArray(new String[0]), (dialog, index) ->
                         model.mutateGroup("POST", "/members", json("userId", ids.get(index)), false))
-                .setNegativeButton("Hủy", null).show();
+                .setNegativeButton(getString(R.string.collab_cancel), null).show();
+        auxiliaryDialog.setOnDismissListener(dialog -> {
+            auxiliaryDialog = null;
+            if (!isChangingConfigurations()) model.closeAuxiliary();
+        });
     }
 
-    private void newPoll() {
-        LinearLayout form = panel();
-        EditText question = field(form, "Câu hỏi", "", InputType.TYPE_CLASS_TEXT);
-        EditText options = field(form, "Mỗi lựa chọn một dòng", "",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        options.setMinLines(3);
-        pollTaskForm("Tạo bình chọn", form, "POST", "/polls", () -> {
-            if (!validText(question, 500)) return null;
-            JSONArray choices = new JSONArray();
-            Set<String> uniqueChoices = new HashSet<>();
-            for (String line : value(options).split("\\R")) {
-                String choice = line.trim();
-                if (choice.isEmpty()) continue;
-                if (choice.length() > 300) {
-                    options.setError("Mỗi lựa chọn tối đa 300 ký tự");
-                    return null;
-                }
-                if (!uniqueChoices.add(choice.toLowerCase(Locale.ROOT))) {
-                    options.setError("Các lựa chọn không được trùng nhau");
-                    return null;
-                }
+    private void newPoll() { model.startPollDraft(); restoreDraft(); }
+    private void editTask(JSONObject task) { model.startTaskDraft(task, null); restoreDraft(); }
+
+    private void restoreDraft() {
+        JSONObject draft = model.draft();
+        if (draft == null || model.group() == null || draft.optLong("spaceId") != model.group().optLong("id")) return;
+        if (draftDialog != null) return;
+        if ("poll".equals(draft.optString("kind"))) showPollDraft(draft);
+        else showTaskDraft(draft);
+    }
+    private void watchDraft(EditText field, String key) {
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { model.updateDraft(key, text.toString()); }
+            @Override public void afterTextChanged(Editable text) { }
+        });
+    }
+    private void showPollDraft(JSONObject draft) {
+        DialogCollabPollBinding form = DialogCollabPollBinding.inflate(getLayoutInflater());
+        form.question.setText(draft.optString("question")); form.options.setText(draft.optString("options"));
+        watchDraft(form.question, "question"); watchDraft(form.options, "options");
+        showDraftForm(getString(R.string.collab_create_poll), form.getRoot(), form.error, () -> {
+            if (!validText(form.question, 500)) return null;
+            JSONArray choices = new JSONArray(); Set<String> unique = new HashSet<>();
+            for (String line : value(form.options).split("\\R")) {
+                String choice = line.trim(); if (choice.isEmpty()) continue;
+                if (choice.length() > 300) { form.options.setError(getString(R.string.collab_option_too_long)); return null; }
+                if (!unique.add(choice.toLowerCase(Locale.ROOT))) { form.options.setError(getString(R.string.collab_duplicate_options)); return null; }
                 choices.put(choice);
             }
-            if (choices.length() < 2 || choices.length() > 10) {
-                options.setError("Nhập từ 2 đến 10 lựa chọn");
-                return null;
-            }
-            return json("question", value(question), "options", choices);
+            if (choices.length() < 2 || choices.length() > 10) { form.options.setError(getString(R.string.collab_option_count)); return null; }
+            return json("question", value(form.question), "options", choices);
         });
     }
-
-    private void editTask(JSONObject task) {
-        editTask(task, null);
-    }
-
-    private void editTask(JSONObject task, JSONObject source) {
-        LinearLayout form = panel();
-        String sourceText = text(source, "content").trim();
-        if (source != null) label(form, "Tin nhắn gốc · " + source.optString("channelName"), 16);
-        String titleText = source == null ? text(task, "title") : truncate(sourceText.replaceAll("\\s+", " "), 200);
-        String descriptionText = source == null ? text(task, "description") : truncate(sourceText, 4000);
-        EditText title = field(form, "Tên công việc", titleText, InputType.TYPE_CLASS_TEXT);
-        EditText description = field(form, "Mô tả (tùy chọn)", descriptionText,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        String savedDueDate = text(task, "dueDate");
-        LocalDate[] dueDate = {savedDueDate.isEmpty() ? null : LocalDate.parse(savedDueDate)};
-        MaterialButton chooseDueDate = button(form, dueDateLabel(dueDate[0]));
-        MaterialButton clearDueDate = button(form, "Bỏ hạn");
-        clearDueDate.setOnClickListener(view -> {
-            dueDate[0] = null;
-            chooseDueDate.setText(dueDateLabel(null));
-            view.setVisibility(View.GONE);
+    private void showTaskDraft(JSONObject draft) {
+        DialogCollabTaskBinding form = DialogCollabTaskBinding.inflate(getLayoutInflater());
+        form.title.setText(draft.optString("title")); form.description.setText(draft.optString("description"));
+        watchDraft(form.title, "title"); watchDraft(form.description, "description");
+        form.source.setText(getString(R.string.collab_source_channel, draft.optString("sourceChannel")));
+        form.source.setVisibility(draft.optLong("sourceId") > 0 ? View.VISIBLE : View.GONE);
+        updateDraftDate(form);
+        form.clearDueDate.setOnClickListener(view -> { model.updateDraft("dueDate", ""); updateDraftDate(form); });
+        form.dueDate.setOnClickListener(view -> {
+            String date = text(model.draft(), "dueDate");
+            showDueDatePicker(date.isEmpty() ? null : LocalDate.parse(date), selected -> { model.updateDraft("dueDate", selected.toString()); updateDraftDate(form); });
         });
-        clearDueDate.setVisibility(dueDate[0] == null ? View.GONE : View.VISIBLE);
-        chooseDueDate.setOnClickListener(view -> showDueDatePicker(dueDate[0], date -> {
-            dueDate[0] = date;
-            chooseDueDate.setText(dueDateLabel(date));
-            clearDueDate.setVisibility(View.VISIBLE);
-        }));
-        JSONArray members = model.group.optJSONArray("members");
-        String[] labels = new String[members.length() + 1];
-        labels[0] = "Chưa giao";
+        JSONArray members = model.group().optJSONArray("members");
+        if (members == null) members = new JSONArray();
+        final JSONArray availableMembers = members;
+        String[] labels = new String[members.length() + 1]; labels[0] = getString(R.string.collab_unassigned);
         for (int i = 0; i < members.length(); i++) labels[i + 1] = members.optJSONObject(i).optString("displayName");
-        int[] selected = {task == null ? 0 : memberIndex(members, task.optLong("assigneeId")) + 1};
-        MaterialButton assignee = button(form, labels[selected[0]]);
-        assignee.setOnClickListener(view -> new MaterialAlertDialogBuilder(this).setTitle("Người phụ trách")
-                .setSingleChoiceItems(labels, selected[0], (dialog, index) -> {
-                    selected[0] = index;
-                    assignee.setText(labels[index]);
-                    dialog.dismiss();
-                }).setNegativeButton("Hủy", null).show());
-        String method = task == null ? "POST" : "PUT";
-        String path = source != null ? "/tasks/from-message" : task == null ? "/tasks" : "/tasks/" + task.optLong("id");
-        AlertDialog dialog = pollTaskForm(task == null ? "Tạo công việc" : "Sửa công việc", form, method, path, () -> {
-            if (!validText(title, 200)) return null;
-            String enteredDescription = value(description);
-            if (enteredDescription.length() > 4000) {
-                description.setError("Mô tả tối đa 4000 ký tự");
-                return null;
+        int current = memberIndex(members, draft.optLong("assigneeId")) + 1;
+        if (current == 0) model.updateDraft("assigneeId", null);
+        form.assignee.setText(labels[current]);
+        form.assignee.setOnClickListener(view -> new MaterialAlertDialogBuilder(this).setTitle(R.string.collab_assignee)
+                .setSingleChoiceItems(labels, memberIndex(availableMembers, model.draft().optLong("assigneeId")) + 1, (dialog, index) -> {
+                    model.updateDraft("assigneeId", index == 0 ? null : availableMembers.optJSONObject(index - 1).optLong("id"));
+                    form.assignee.setText(labels[index]); dialog.dismiss();
+                }).setNegativeButton(R.string.collab_cancel, null).show());
+        showDraftForm(getString("PUT".equals(draft.optString("method")) ? R.string.collab_edit_task : R.string.collab_create_task), form.getRoot(), form.error, () -> {
+            if (!validText(form.title, 200)) return null;
+            if (value(form.description).length() > 4000) { form.description.setError(getString(R.string.collab_description_too_long)); return null; }
+            JSONObject currentDraft = model.draft();
+            String date = text(currentDraft, "dueDate");
+            if (!date.isEmpty() && !date.equals(text(currentDraft, "originalDueDate")) && LocalDate.parse(date).isBefore(LocalDate.now(TASK_TIME_ZONE))) {
+                notifyUser(getString(R.string.collab_past_due_date)); return null;
             }
-            String date = dueDate[0] == null ? null : dueDate[0].toString();
-            if (date != null && !date.equals(savedDueDate) && dueDate[0].isBefore(LocalDate.now(TASK_TIME_ZONE))) {
-                notifyUser("Hạn công việc phải từ hôm nay trở đi");
-                return null;
+            JSONObject body = json("title", value(form.title), "description", emptyToNull(value(form.description)), "dueDate", emptyToNull(date), "assigneeId", currentDraft.opt("assigneeId"));
+            if (currentDraft.optLong("sourceId") > 0) {
+                try { body.put("messageId", currentDraft.optLong("sourceId")).put("requestId", currentDraft.optString("requestId")); }
+                catch (JSONException impossible) { throw new IllegalStateException(impossible); }
             }
-            Long assigneeId = selected[0] == 0 ? null : members.optJSONObject(selected[0] - 1).optLong("id");
-            if (source != null) return json("title", value(title), "description", emptyToNull(enteredDescription),
-                    "dueDate", date, "assigneeId", assigneeId, "messageId", source.optLong("id"),
-                    "requestId", model.taskRequestId);
-            return json("title", value(title), "description", emptyToNull(enteredDescription),
-                    "dueDate", date, "assigneeId", assigneeId);
+            return body;
         });
-        if (source != null) {
-            sourceTaskDialog = dialog;
-            dialog.setOnDismissListener(ignored -> {
-                sourceTaskDialog = null;
-                if (!isChangingConfigurations()) model.clearTaskSource();
-            });
+    }
+    private void updateDraftDate(DialogCollabTaskBinding form) {
+        String date = text(model.draft(), "dueDate");
+        form.dueDate.setText(dueDateLabel(date.isEmpty() ? null : LocalDate.parse(date)));
+        form.clearDueDate.setVisibility(date.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+    private void showDraftForm(String title, LinearLayout content, TextView error, Supplier<JSONObject> payload) {
+        draftDialog = openForm(title, content);
+        if (model.interruptedSave()) { error.setText(model.draft().optLong("sourceId") > 0 ? R.string.collab_interrupted_source_save : R.string.collab_interrupted_save); error.setVisibility(View.VISIBLE); }
+        draftDialog.setOnDismissListener(dialog -> {
+            draftDialog = null;
+            if (!isChangingConfigurations() && !isFinishing()) model.cancelDraft();
+        });
+        draftDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (Boolean.TRUE.equals(model.busy().getValue())) return;
+            JSONObject body = payload.get(); if (body == null) return;
+            JSONObject current = model.draft();
+            model.submitGroupForm(current.optString("method"), current.optString("path"), body);
+        });
+        updateDraftButtons();
+    }
+    private void updateDraftButtons() {
+        if (draftDialog == null) return;
+        boolean busy = Boolean.TRUE.equals(model.busy().getValue());
+        for (int id : new int[]{R.id.question, R.id.options, R.id.title, R.id.description,
+                R.id.assignee, R.id.dueDate, R.id.clearDueDate}) {
+            View field = draftDialog.findViewById(id);
+            if (field instanceof EditText || field instanceof MaterialButton) field.setEnabled(!busy);
         }
+        JSONObject draft = model.draft();
+        draftDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!busy && (!model.interruptedSave() || (draft != null && draft.optLong("sourceId") > 0)));
+        draftDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!busy);
+        draftDialog.setCancelable(!busy);
     }
-
-    private static String truncate(String text, int limit) {
-        if (text.length() <= limit) return text;
-        int end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
-        return text.substring(0, end);
+    private void restoreAuxiliary() {
+        JSONObject auxiliary = model.auxiliary();
+        if (auxiliary == null || auxiliaryDialog != null || model.group() == null) return;
+        try {
+            if (CollaborationUiEvent.FRIENDS.equals(auxiliary.optString("type"))) {
+                showFriendPicker(new JSONArray(auxiliary.optString("payload")));
+                return;
+            }
+            JSONObject source = new JSONObject(auxiliary.optString("payload"));
+            auxiliaryDialog = new MaterialAlertDialogBuilder(this).setTitle(R.string.collab_source_message)
+                    .setMessage(source.optString("content"))
+                    .setPositiveButton(R.string.collab_open_conversation, (dialog, which) -> {
+                        model.closeAuxiliary();
+                        startActivity(ChatActivity.forSourceMessage(this, source.optLong("conversationId"), source.optString("channelName"), source.optLong("spaceId", model.group().optLong("id")), source.optLong("id")));
+                    }).setNegativeButton(R.string.collab_close, null).show();
+            auxiliaryDialog.setOnDismissListener(dialog -> { auxiliaryDialog = null; if (!isChangingConfigurations()) model.closeAuxiliary(); });
+        } catch (JSONException invalid) { model.closeAuxiliary(); notifyUser(getString(R.string.collab_data_error)); }
     }
-
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         realtimeSocket = null;
-        if (sourceTaskDialog != null) {
-            sourceTaskDialog.setOnDismissListener(null);
-            sourceTaskDialog.dismiss();
-            sourceTaskDialog = null;
-        }
+        if (draftDialog != null) { draftDialog.setOnDismissListener(null); draftDialog.dismiss(); draftDialog = null; }
+        if (auxiliaryDialog != null) { auxiliaryDialog.setOnDismissListener(null); auxiliaryDialog.dismiss(); auxiliaryDialog = null; }
         super.onDestroy();
     }
 
@@ -539,56 +629,74 @@ public class CollaborationActivity extends AppCompatActivity {
         return 0;
     }
 
-    private static String roleLabel(String role) {
-        if ("OWNER".equals(role)) return "Chủ nhóm";
-        if ("ADMIN".equals(role)) return "Quản trị viên";
-        return "Thành viên";
+    private String roleLabel(String role) {
+        if ("OWNER".equals(role)) return getString(R.string.collab_role_owner);
+        if ("ADMIN".equals(role)) return getString(R.string.collab_role_admin);
+        return getString(R.string.collab_role_member);
     }
 
     private void form(String title, LinearLayout content, FormSubmit submit) {
         AlertDialog dialog = openForm(title, content);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (!Boolean.TRUE.equals(model.busy.getValue()) && submit.submit()) dialog.dismiss();
+            if (!Boolean.TRUE.equals(model.busy().getValue()) && submit.submit()) dialog.dismiss();
         });
-    }
-
-    private AlertDialog pollTaskForm(String title, LinearLayout content, String method, String path,
-                              Supplier<JSONObject> payload) {
-        AlertDialog dialog = openForm(title, content);
-        View save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        View cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-        save.setOnClickListener(view -> {
-            if (Boolean.TRUE.equals(model.busy.getValue())) return;
-            JSONObject body = payload.get();
-            if (body == null) return;
-            save.setEnabled(false);
-            cancel.setEnabled(false);
-            dialog.setCancelable(false);
-            model.submitGroupForm(method, path, body, dialog::dismiss, error -> {
-                if (isDestroyed()) return;
-                if (model.signedIn) {
-                    save.setEnabled(true);
-                    cancel.setEnabled(true);
-                    dialog.setCancelable(true);
-                } else {
-                    dialog.dismiss();
-                }
-                notifyUser(error);
-            });
-        });
-        return dialog;
     }
 
     private AlertDialog openForm(String title, LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
-        return new MaterialAlertDialogBuilder(this).setTitle(title).setView(scroll)
-                .setNegativeButton("Hủy", null).setPositiveButton("Lưu", null).show();
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this).setTitle(title).setView(scroll)
+                .setNegativeButton(getString(R.string.collab_cancel), null).setPositiveButton(getString(R.string.collab_save), null).show();
+        if (dialog.getWindow() != null) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(dialog.getWindow(), true);
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            android.view.Window window = dialog.getWindow();
+            android.view.WindowManager.LayoutParams original = new android.view.WindowManager.LayoutParams();
+            original.copyFrom(window.getAttributes());
+            View decor = window.getDecorView();
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor, (view, insets) -> {
+                fitFormAboveKeyboard(window, original, insets);
+                return androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets);
+            });
+            androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(decor,
+                    new androidx.core.view.WindowInsetsAnimationCompat.Callback(
+                            androidx.core.view.WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                        @Override public androidx.core.view.WindowInsetsCompat onProgress(
+                                androidx.core.view.WindowInsetsCompat insets,
+                                List<androidx.core.view.WindowInsetsAnimationCompat> animations) {
+                            fitFormAboveKeyboard(window, original, insets); return insets;
+                        }
+                    });
+            androidx.core.view.ViewCompat.requestApplyInsets(decor);
+        }
+        return dialog;
+    }
+
+    private void fitFormAboveKeyboard(android.view.Window window, android.view.WindowManager.LayoutParams original,
+                                     androidx.core.view.WindowInsetsCompat dialogInsets) {
+        // Read the full-screen host: IME insets of the resized floating window can become zero.
+        androidx.core.view.WindowInsetsCompat hostInsets = androidx.core.view.ViewCompat.getRootWindowInsets(binding.getRoot());
+        androidx.core.view.WindowInsetsCompat insets = hostInsets != null
+                && hostInsets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) ? hostInsets : dialogInsets;
+        boolean keyboard = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());
+        android.view.WindowManager.LayoutParams attributes = window.getAttributes();
+        int height = original.height, gravity = original.gravity, y = original.y;
+        if (keyboard) {
+            android.util.DisplayMetrics display = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(display);
+            int top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top;
+            int bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
+            height = Math.max(1, display.heightPixels - top - bottom - dp(32));
+            gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; y = dp(16);
+        }
+        if (attributes.height != height || attributes.gravity != gravity || attributes.y != y) {
+            attributes.height = height; attributes.gravity = gravity; attributes.y = y; window.setAttributes(attributes);
+        }
     }
 
     private void confirm(String title, Runnable action) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setNegativeButton("Hủy", null)
-                .setPositiveButton("Xác nhận", (dialog, index) -> action.run()).show();
+        new MaterialAlertDialogBuilder(this).setTitle(title).setNegativeButton(getString(R.string.collab_cancel), null)
+                .setPositiveButton(getString(R.string.collab_confirm), (dialog, index) -> action.run()).show();
     }
 
     private LinearLayout panel() {
@@ -601,183 +709,95 @@ public class CollaborationActivity extends AppCompatActivity {
 
     private void renderGroupChoice(LinearLayout parent, JSONObject group) {
         if (group == null) return;
-        long id = group.optLong("id");
-        String name = group.optString("name", "Nhóm chưa đặt tên");
-        boolean enabled = group.optBoolean("enabled", true);
-        boolean canEnable = group.optBoolean("canEnable");
-        LinearLayout row = card(parent);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView avatar = avatar(name, false);
-        row.addView(avatar);
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        infoParams.setMarginStart(dp(14));
-        info.setLayoutParams(infoParams);
-        TextView title = text(name, 16, R.color.zolo_text, true);
-        info.addView(title);
-        String description = enabled ? "Mở không gian cộng tác"
-                : canEnable ? "Chạm để bật Cộng tác" : "Cộng tác chưa được bật";
-        TextView subtitle = text(description, 13, R.color.zolo_text_secondary, false);
-        subtitle.setPadding(0, dp(4), 0, 0);
-        info.addView(subtitle);
-        row.addView(info);
-
-        TextView chevron = text("›", 30, enabled || canEnable ? R.color.zolo_primary : R.color.zolo_disabled, false);
-        chevron.setGravity(Gravity.CENTER);
-        row.addView(chevron, new LinearLayout.LayoutParams(dp(36), dp(48)));
-
-        MaterialCardView wrapper = (MaterialCardView) row.getParent();
-        wrapper.setClickable(enabled || canEnable);
-        wrapper.setFocusable(enabled || canEnable);
-        if (enabled) wrapper.setOnClickListener(view -> model.openGroup(id));
-        else if (canEnable) wrapper.setOnClickListener(view -> model.enableGroup(id));
+        ItemCollabGroupBinding item = ItemCollabGroupBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot());
+        String name = group.optString("name", getString(R.string.collab_group_unnamed));
+        item.title.setText(name); item.avatar.setText(initials(name));
+        boolean enabled = group.optBoolean("enabled", true), canEnable = group.optBoolean("canEnable");
+        item.detail.setText(enabled ? R.string.collab_open_space : canEnable ? R.string.collab_enable_space : R.string.collab_space_disabled);
+        item.detail.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
+        item.getRoot().setFocusable(enabled || canEnable); item.getRoot().setClickable(enabled || canEnable);
+        if (enabled || canEnable) item.getRoot().setOnClickListener(view -> { if (Boolean.TRUE.equals(model.busy().getValue())) return;
+            if (enabled) model.openGroup(group.optLong("id")); else model.enableGroup(group.optLong("id")); });
     }
-
-    private void renderGroupHero(LinearLayout parent, JSONObject group, int memberCount,
-                                 String role, boolean canManage) {
-        LinearLayout hero = card(parent);
-        hero.setPadding(dp(18), dp(18), dp(18), dp(16));
-
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        String name = group.optString("name", "Nhóm");
-        top.addView(avatar(name, true));
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        infoParams.setMarginStart(dp(16));
-        info.setLayoutParams(infoParams);
-        info.addView(text(name, 21, R.color.zolo_text, true));
-        TextView meta = text(memberCount + " thành viên · " + roleLabel(role),
-                13, R.color.zolo_text_secondary, false);
-        meta.setPadding(0, dp(5), 0, 0);
-        info.addView(meta);
-        top.addView(info);
-
-        if (canManage) {
-            MaterialButton rename = compactButton("Đổi tên nhóm", R.drawable.ic_edit, () -> groupName(group));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-            params.topMargin = dp(16);
-            hero.addView(rename, params);
-        }
+    private void renderGroupHero(LinearLayout parent, JSONObject group, int count, String role, boolean canManage) {
+        ItemCollabHeroBinding item = ItemCollabHeroBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot());
+        String name = group.optString("name", getString(R.string.collab_group_unnamed));
+        item.title.setText(name); item.avatar.setText(initials(name));
+        item.detail.setText(getResources().getQuantityString(R.plurals.collab_group_meta, count, count, roleLabel(role)));
+        item.detail.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
+        item.rename.setVisibility(canManage ? View.VISIBLE : View.GONE);
+        item.rename.setOnClickListener(view -> groupName(group));
     }
-
-    private void renderMemberRow(LinearLayout parent, String name, String role, boolean isMe,
-                                 boolean canRemove, Runnable remove) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        parent.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
-
-        row.addView(avatar(name, false));
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        infoParams.setMarginStart(dp(14));
-        info.setLayoutParams(infoParams);
-        info.addView(text(name + (isMe ? " (Bạn)" : ""), 15, R.color.zolo_text, true));
-        TextView roleView = text(role, 13, R.color.zolo_text_secondary, false);
-        roleView.setPadding(0, dp(3), 0, 0);
-        info.addView(roleView);
-        row.addView(info);
-
-        if (canRemove) {
-            MaterialButton removeButton = compactButton("Xóa", R.drawable.ic_delete, remove);
-            removeButton.setTextColor(ContextCompat.getColor(this, R.color.zolo_coral));
-            removeButton.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
-            removeButton.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_surface)));
-            row.addView(removeButton, new LinearLayout.LayoutParams(dp(110), dp(44)));
-        }
+    private void renderMemberRow(LinearLayout parent, String name, String role, boolean isMe, boolean canRemove, Runnable remove) {
+        ItemCollabMemberBinding item = ItemCollabMemberBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot()); item.avatar.setText(initials(name));
+        item.name.setText(isMe ? getString(R.string.collab_member_you, name) : name);
+        item.role.setText(role); item.role.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
+        item.remove.setVisibility(canRemove ? View.VISIBLE : View.GONE);
+        item.remove.setContentDescription(getString(R.string.collab_remove_member_description, name));
+        item.remove.setOnClickListener(view -> remove.run());
     }
 
     private void sectionHeader(LinearLayout parent, String title, String actionText,
                                int icon, Runnable action) {
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        boolean stacked = getResources().getConfiguration().fontScale >= 1.3f;
+        row.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(14);
+        params.topMargin = dp(16);
         params.bottomMargin = dp(8);
         parent.addView(row, params);
 
         TextView titleView = text(title, 20, R.color.zolo_text, true);
-        row.addView(titleView, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        row.addView(titleView, stacked ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleView.setMinHeight(dp(48));
         titleView.setGravity(Gravity.CENTER_VERTICAL);
         if (actionText != null && action != null) {
-            row.addView(compactButton(actionText, icon, action),
-                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            MaterialButton button = compactButton(actionText, icon, action);
+            if (icon == R.drawable.ic_poll || icon == R.drawable.ic_task) {
+                button.setBackgroundTintList(AppCompatResources.getColorStateList(this, R.color.collab_primary_background));
+                button.setTextColor(AppCompatResources.getColorStateList(this, R.color.collab_primary_text));
+                button.setIconTint(AppCompatResources.getColorStateList(this, R.color.collab_primary_text));
+                button.setRippleColorResource(R.color.collab_primary_ripple);
+            }
+            row.addView(button, new LinearLayout.LayoutParams(stacked ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
     private LinearLayout card(LinearLayout parent) {
-        MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(ContextCompat.getColor(this, R.color.zolo_surface));
-        card.setStrokeColor(ContextCompat.getColor(this, R.color.zolo_outline));
-        card.setStrokeWidth(dp(1));
-        card.setRadius(dp(18));
-        card.setCardElevation(0);
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardParams.bottomMargin = dp(12);
-        parent.addView(card, cardParams);
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(12), dp(16), dp(12));
-        card.addView(content, new MaterialCardView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return content;
-    }
-
-    private TextView avatar(String name, boolean large) {
-        TextView avatar = new TextView(this);
-        int size = dp(large ? 64 : 48);
-        avatar.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-        avatar.setBackgroundResource(large ? R.drawable.bg_circle_primary : R.drawable.bg_circle_soft);
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setText(initials(name));
-        avatar.setTextColor(ContextCompat.getColor(this, large ? R.color.white : R.color.zolo_primary));
-        avatar.setTextSize(large ? 21 : 16);
-        avatar.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return avatar;
+        ItemCollabCardBinding item = ItemCollabCardBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot()); return item.body;
     }
 
     private MaterialButton compactButton(String text, int icon, Runnable action) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
         button.setTextSize(13);
-        button.setMaxLines(1);
+        button.setMaxLines(3);
         button.setAllCaps(false);
         button.setCornerRadius(dp(14));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
-        button.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
-        button.setBackgroundTintList(ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.zolo_primary_soft)));
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setTextColor(AppCompatResources.getColorStateList(this, R.color.collab_secondary_text));
+        button.setBackgroundTintList(AppCompatResources.getColorStateList(this, R.color.collab_secondary_background));
+        button.setRippleColorResource(R.color.collab_ripple);
+        trackAction(button, true);
         if (icon != 0) {
             button.setIconResource(icon);
             button.setIconSize(dp(18));
             button.setIconPadding(dp(7));
-            button.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_primary)));
+            button.setIconTint(AppCompatResources.getColorStateList(this, R.color.collab_secondary_text));
         }
         button.setOnClickListener(view -> {
-            if (!Boolean.TRUE.equals(model.busy.getValue())) action.run();
+            if (!Boolean.TRUE.equals(model.busy().getValue())) action.run();
         });
         return button;
     }
@@ -798,37 +818,31 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void compactEmptyState(LinearLayout parent, String title, String detail) {
-        TextView titleView = text(title, 15, R.color.zolo_text, true);
-        titleView.setGravity(Gravity.CENTER);
-        parent.addView(titleView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView detailView = text(detail, 13, R.color.zolo_text_secondary, false);
-        detailView.setGravity(Gravity.CENTER);
-        detailView.setPadding(0, dp(5), 0, dp(4));
-        parent.addView(detailView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ItemCollabEmptyBinding item = ItemCollabEmptyBinding.inflate(getLayoutInflater(), parent, false);
+        parent.addView(item.getRoot()); item.title.setText(title); item.detail.setText(detail);
+        item.detail.setTextColor(ContextCompat.getColor(this, R.color.zolo_text_secondary));
     }
 
     private void statusPill(LinearLayout parent, String value) {
         TextView pill = text(value, 13, R.color.zolo_primary, true);
         pill.setBackgroundResource(R.drawable.bg_pill_soft);
         pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(14), dp(9), dp(14), dp(9));
+        pill.setPadding(dp(16), dp(8), dp(16), dp(8));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.gravity = Gravity.CENTER_HORIZONTAL;
         params.topMargin = dp(4);
-        params.bottomMargin = dp(18);
+        params.bottomMargin = dp(16);
         parent.addView(pill, params);
     }
 
     private void destructiveButton(LinearLayout parent, String value, Runnable action) {
         MaterialButton button = compactButton(value, R.drawable.ic_delete, action);
-        button.setTextColor(ContextCompat.getColor(this, R.color.zolo_coral));
-        button.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
+        button.setTextColor(ContextCompat.getColor(this, R.color.us_danger));
+        button.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.us_danger)));
         button.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_surface)));
         button.setStrokeWidth(dp(1));
-        button.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.zolo_coral)));
+        button.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.us_danger)));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         params.bottomMargin = dp(8);
@@ -840,7 +854,7 @@ public class CollaborationActivity extends AppCompatActivity {
         divider.setBackgroundColor(ContextCompat.getColor(this, R.color.zolo_outline));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        params.setMarginStart(dp(62));
+        params.setMarginStart(dp(64));
         parent.addView(divider, params);
     }
 
@@ -874,14 +888,14 @@ public class CollaborationActivity extends AppCompatActivity {
     private void label(LinearLayout parent, String text, int size) {
         TextView view = text(text, size, size >= 18 ? R.color.zolo_text : R.color.zolo_text_secondary,
                 size >= 18);
-        view.setPadding(0, dp(8), 0, dp(6));
+        view.setPadding(0, dp(8), 0, dp(8));
         parent.addView(view);
     }
 
     private MaterialButton button(LinearLayout parent, String text, Runnable action) {
         MaterialButton button = button(parent, text);
         button.setOnClickListener(view -> {
-            if (!Boolean.TRUE.equals(model.busy.getValue())) action.run();
+            if (!Boolean.TRUE.equals(model.busy().getValue())) action.run();
         });
         return button;
     }
@@ -893,12 +907,12 @@ public class CollaborationActivity extends AppCompatActivity {
         button.setCornerRadius(dp(14));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        params.topMargin = dp(5);
-        params.bottomMargin = dp(5);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(8);
+        params.bottomMargin = dp(8);
         parent.addView(button, params);
         return button;
     }
@@ -912,10 +926,10 @@ public class CollaborationActivity extends AppCompatActivity {
         return field;
     }
 
-    private static boolean validText(EditText field, int maximum) {
+    private boolean validText(EditText field, int maximum) {
         int length = value(field).length();
         if (length > 0 && length <= maximum) return true;
-        field.setError("Nhập từ 1 đến " + maximum + " ký tự");
+        field.setError(getString(R.string.collab_valid_text, maximum));
         return false;
     }
 
@@ -929,12 +943,12 @@ public class CollaborationActivity extends AppCompatActivity {
         minimum.clear();
         minimum.set(today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth());
         picker.getDatePicker().setMinDate(minimum.getTimeInMillis());
-        picker.setTitle("Chọn ngày đến hạn");
+        picker.setTitle(getString(R.string.collab_due_date));
         picker.show();
     }
 
-    private static String dueDateLabel(LocalDate date) {
-        return date == null ? "Chọn ngày đến hạn" : "Hạn " + date.format(TASK_DATE_LABEL);
+    private String dueDateLabel(LocalDate date) {
+        return date == null ? getString(R.string.collab_due_date) : getString(R.string.collab_due_date_value, date.format(TASK_DATE_LABEL));
     }
 
     private static String value(EditText field) {

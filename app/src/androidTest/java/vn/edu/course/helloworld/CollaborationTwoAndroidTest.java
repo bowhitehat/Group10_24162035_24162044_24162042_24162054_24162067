@@ -44,6 +44,7 @@ public class CollaborationTwoAndroidTest {
         role = InstrumentationRegistry.getArguments().getString("tv4TwoAndroid", "");
         org.junit.Assume.assumeTrue(role.equals("owner") || role.equals("member"));
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        CollaborationTestEnvironment.prepare(context);
         api = ZoloApi.get(context);
         api.clearSession();
         try {
@@ -300,7 +301,7 @@ public class CollaborationTwoAndroidTest {
     }
     private JSONObject snapshot() {
         AtomicReference<JSONObject> group=new AtomicReference<>();
-        collaboration.onActivity(screen -> group.set(new ViewModelProvider(screen).get(CollaborationViewModel.class).group));
+        collaboration.onActivity(screen -> group.set(new ViewModelProvider(screen).get(CollaborationViewModel.class).group()));
         return group.get();
     }
     private void awaitGroup(Predicate<JSONObject> condition) throws Exception {

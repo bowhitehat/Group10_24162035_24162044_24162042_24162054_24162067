@@ -10,13 +10,26 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="@color/zolo_surface"
-        android:elevation="3dp" />
+        android:elevation="0dp" />
 
     <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/collaborationProgress"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:indeterminate="true"
+        android:contentDescription="@string/collab_loading"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/collaborationRealtimeStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:textColor="@color/zolo_text_secondary"
+        android:background="@color/zolo_surface"
+        android:textSize="12sp"
+        android:accessibilityLiveRegion="polite"
         android:visibility="gone" />
 
     <ScrollView

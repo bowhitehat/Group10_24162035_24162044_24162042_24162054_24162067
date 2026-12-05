@@ -2,397 +2,357 @@ package vn.edu.course.helloworld;
 
 import android.os.Handler;
 import android.os.Looper;
-
+import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-
-import java.io.IOException;
-import java.util.Objects;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
+/** Owns UI state. SavedState contains drafts/navigation/events, never sessions, sockets or server lists. */
 public final class CollaborationViewModel extends ViewModel {
-    private static final String GROUPS = "/collaboration/groups";
+    enum LoadState { IDLE, LOADING, READY, ERROR }
     private final ExecutorService executor;
     private final Executor main;
-    final MutableLiveData<Boolean> busy = new MutableLiveData<>(false);
-    final MutableLiveData<Integer> screen = new MutableLiveData<>(0);
-    final MutableLiveData<String> message = new MutableLiveData<>();
-    final MutableLiveData<JSONArray> friendsToAdd = new MutableLiveData<>();
-    private CollaborationApi api;
-    private CollaborationApi.AuthenticatedTransport transport;
+    private final SavedStateHandle saved;
+    private final MutableLiveData<Boolean> busy = new MutableLiveData<>(false);
+    private final MutableLiveData<Integer> screen = new MutableLiveData<>(0);
+    private final MutableLiveData<LoadState> loadState = new MutableLiveData<>(LoadState.IDLE);
+    private final MutableLiveData<List<CollaborationUiEvent>> events = new MutableLiveData<>(Collections.emptyList());
+    private CollaborationRepository repository;
     private volatile boolean cleared;
-    private long requestedSpaceId;
-    private long messageSpaceId;
-    private long requestedMessageId;
+    private volatile int sessionRevision;
     private long pendingRealtimeSpaceId;
-    final MutableLiveData<JSONObject> sourceToView = new MutableLiveData<>();
-    JSONObject taskSource;
-    String taskRequestId;
-    boolean signedIn;
-    boolean usingSharedSession;
-    boolean unispaceEnabled;
-    boolean realtimeEnabled;
-    String groupsError;
-    JSONObject challenge;
-    JSONArray groups = new JSONArray();
-    JSONObject group;
+    private boolean signedIn, unispaceEnabled, realtimeEnabled;
+    private CollaborationUiText groupsError;
+    private JSONArray groups = new JSONArray();
+    private JSONObject group;
+    private JSONObject auxiliaryData;
+    private boolean auxiliaryRequested;
 
-    public CollaborationViewModel() {
-        this(Executors.newSingleThreadExecutor(), new Handler(Looper.getMainLooper())::post);
+    public CollaborationViewModel(SavedStateHandle saved) {
+        this(saved, Executors.newSingleThreadExecutor(), new Handler(Looper.getMainLooper())::post);
     }
-
-    CollaborationViewModel(ExecutorService executor, Executor main) {
-        this.executor = executor;
-        this.main = main;
-    }
-
-    void connect(String url, String deviceUid) {
-        if (api != null) return;
-        try {
-            api = new CollaborationApi(url, deviceUid);
-            if (transport == null) setAuthenticatedTransport(api::authenticated);
-        } catch (Exception error) {
-            throw new IllegalStateException("Không thể thiết lập kết nối Cộng tác", error);
+    CollaborationViewModel(ExecutorService executor, Executor main) { this(new SavedStateHandle(), executor, main); }
+    CollaborationViewModel(SavedStateHandle saved, ExecutorService executor, Executor main) {
+        this.saved = saved; this.executor = executor; this.main = main;
+        if (Boolean.TRUE.equals(saved.get("collab.saving"))) {
+            saved.set("collab.interrupted", true); saved.set("collab.saving", false);
         }
+        List<CollaborationUiEvent> restored = new ArrayList<>();
+        JSONArray list = array(saved.get("collab.events"));
+        for (int i = 0; i < list.length(); i++) restored.add(CollaborationUiEvent.from(list.optJSONObject(i)));
+        events.setValue(Collections.unmodifiableList(restored));
     }
+    LiveData<Boolean> busy() { return busy; }
+    LiveData<Integer> screen() { return screen; }
+    LiveData<LoadState> loadState() { return loadState; }
+    LiveData<List<CollaborationUiEvent>> events() { return events; }
+    boolean signedIn() { return signedIn; }
+    boolean usingSharedSession() { return true; }
+    boolean unispaceEnabled() { return unispaceEnabled; }
+    boolean realtimeEnabled() { return realtimeEnabled; }
+    CollaborationUiText groupsError() { return groupsError; }
+    JSONObject group() { return group == null ? null : object(group.toString()); }
+    JSONArray groups() { return array(groups.toString()); }
+    JSONObject taskSource() { return nullableObject(saved.get("collab.source")); }
+    String taskRequestId() { return saved.get("collab.request_id"); }
+    JSONObject draft() { return nullableObject(saved.get("collab.draft")); }
+    JSONObject auxiliary() { return saved.get("collab.auxiliary") == null || auxiliaryData == null ? null : object(auxiliaryData.toString()); }
+    boolean interruptedSave() { return Boolean.TRUE.equals(saved.get("collab.interrupted")); }
 
-    void useSharedSession(CollaborationApi.AuthenticatedTransport sharedTransport) {
-        setAuthenticatedTransport((method, path, body) -> {
-            try {
-                return sharedTransport.send(method, path, body);
-            } catch (ZoloApi.ApiException error) {
-                throw new CollaborationApi.ApiException(error.status, error.code, error.getMessage(), null);
-            }
-        });
-        usingSharedSession = true;
+    void setAuthenticatedTransport(CollaborationApi.AuthenticatedTransport transport) {
+        repository = new CollaborationRepository(transport);
+    }
+    void useSharedSession(CollaborationApi.AuthenticatedTransport transport) { useSharedSession("shared", transport); }
+    void useSharedSession(String account, CollaborationApi.AuthenticatedTransport transport) {
+        String previous = saved.get("collab.account");
+        if (previous != null && !previous.equals(account)) resetSession();
+        saved.set("collab.account", account);
+        setAuthenticatedTransport(transport);
         if (signedIn) return;
-        challenge = null;
-        signedIn = true;
-        loadGroups();
+        signedIn = true; loadGroups(); redraw();
     }
-
-    void endSharedSession() {
-        resetSession();
-        redraw();
-    }
-
-    void login(String account, String password) {
-        run(() -> {
-            JSONObject result = api.login(account, password);
-            return result.optBoolean("requiresOtp")
-                    ? () -> challenge = result : signedInScreen();
-        }, false);
-    }
-
-    void verifyOtp(String code) {
-        String token = challenge.optString("challengeToken");
-        run(() -> {
-            api.verifyOtp(token, code);
-            return signedInScreen();
-        }, false);
-    }
-
-    private Runnable signedInScreen() {
-        return () -> {
-            challenge = null;
-            signedIn = true;
-            loadGroups();
-        };
-    }
-
-    void cancelOtp() {
-        if (Boolean.TRUE.equals(busy.getValue())) return;
-        challenge = null;
-        redraw();
-    }
-
-    void logout() {
-        if (usingSharedSession) {
-            message.setValue("Đăng xuất tài khoản Zolo trong mục Tài khoản & bảo mật.");
-            return;
-        }
-        run(() -> {
-            try {
-                api.logout();
-                return this::resetSession;
-            } catch (Exception error) {
-                return () -> {
-                    resetSession();
-                    message.setValue("Phiên trên thiết bị đã kết thúc. Không thể báo đăng xuất cho máy chủ.");
-                };
-            }
-        }, false);
-    }
-
+    void endSharedSession() { resetSession(); redraw(); }
     private void resetSession() {
-        signedIn = false;
-        challenge = null;
-        unispaceEnabled = false;
-        realtimeEnabled = false;
-        cancelRealtimeRefresh();
-        groupsError = null;
-        groups = new JSONArray();
-        group = null;
-        clearTaskSource();
+        sessionRevision++;
+        signedIn = false; unispaceEnabled = false; realtimeEnabled = false;
+        busy.setValue(false); loadState.setValue(LoadState.IDLE);
+        cancelRealtimeRefresh(); groupsError = null; groups = new JSONArray(); group = null;
+        auxiliaryData = null; auxiliaryRequested = false;
+        for (String key : new String[]{"collab.selected", "collab.message_space", "collab.message_id",
+                "collab.source", "collab.request_id", "collab.draft", "collab.auxiliary", "collab.saving", "collab.interrupted"}) saved.remove(key);
+        events.setValue(Collections.emptyList()); persistEvents();
     }
-
     void loadGroups() {
-        if (Boolean.TRUE.equals(busy.getValue())) return;
+        if (isBusy()) return;
         groupsError = null;
         run(() -> {
             try {
-                JSONObject capabilities = readCapabilities();
-                JSONArray result = (JSONArray) transport.send("GET", GROUPS, null);
+                JSONObject capabilities = repository.capabilities();
+                JSONArray result = repository.groups();
                 return () -> {
                     unispaceEnabled = capabilities.optBoolean("unispaceEnabled");
                     realtimeEnabled = capabilities.optBoolean("realtimeEnabled");
-                    groups = result;
-                    group = null;
-                    openRequestedSpace();
+                    groups = result; group = null; openRequestedSpace();
                 };
             } catch (CollaborationApi.ApiException error) {
                 if (error.status == 401) throw error;
-                return () -> groupsError = error.getMessage();
-            } catch (IOException | JSONException error) {
-                return () -> groupsError = "Không tải được danh sách nhóm. Hãy kiểm tra kết nối.";
+                return () -> { groupsError = CollaborationUiText.failure(error); loadState.setValue(LoadState.ERROR); };
+            } catch (java.io.IOException | JSONException error) {
+                return () -> { groupsError = CollaborationUiText.failure(error); loadState.setValue(LoadState.ERROR); };
             }
-        }, true);
+        });
     }
-
-    private JSONObject readCapabilities() throws IOException, JSONException {
-        try {
-            return (JSONObject) transport.send("GET", GROUPS + "/capabilities", null);
-        } catch (CollaborationApi.ApiException error) {
-            if (error.status == 404 || error.status == 422) return new JSONObject();
-            throw error;
+    void requestSpace(long id) { if (id > 0) saved.set("collab.selected", id); }
+    void requestMessage(long spaceId, long messageId) {
+        if (spaceId > 0 && messageId > 0 && draft() == null) {
+            saved.set("collab.message_space", spaceId); saved.set("collab.message_id", messageId);
         }
     }
-
-    void requestSpace(long spaceId) {
-        if (spaceId > 0) requestedSpaceId = spaceId;
-    }
-
-    void requestMessage(long spaceId, long messageId) {
-        if (spaceId <= 0 || messageId <= 0) return;
-        messageSpaceId = spaceId;
-        requestedMessageId = messageId;
-    }
-
-    void setAuthenticatedTransport(CollaborationApi.AuthenticatedTransport transport) {
-        this.transport = Objects.requireNonNull(transport);
-    }
-
+    private long number(String key) { Number value = saved.get(key); return value == null ? 0 : value.longValue(); }
     private void openRequestedSpace() {
-        if (requestedSpaceId == 0) return;
-        long id = requestedSpaceId;
-        requestedSpaceId = 0;
+        long id = number("collab.selected");
+        if (id == 0) return;
         for (int i = 0; i < groups.length(); i++) {
             JSONObject item = groups.optJSONObject(i);
-            if (item.optLong("id") == id) {
+            if (item != null && item.optLong("id") == id) {
                 if (item.optBoolean("enabled", true)) openGroup(id);
                 return;
             }
         }
-        message.setValue("UniSpace không khả dụng cho tài khoản Cộng tác này.");
+        saved.remove("collab.selected"); clearDraft(); closeAuxiliary();
+        emitMessage(new CollaborationUiText(R.string.collab_space_unavailable));
     }
-
-    void openGroup(long id) {
-        run(() -> groupScreen(id), true);
-    }
-
+    void openGroup(long id) { requestSpace(id); run(() -> authorizedGroupScreen(id)); }
     void refreshRealtimeGroup(long id) {
         if (!signedIn || !realtimeEnabled || group == null || group.optLong("id") != id) return;
-        pendingRealtimeSpaceId = id;
-        drainRealtimeRefresh();
+        pendingRealtimeSpaceId = id; drainRealtimeRefresh();
     }
-
-    void cancelRealtimeRefresh() {
-        pendingRealtimeSpaceId = 0;
-    }
-
+    void cancelRealtimeRefresh() { pendingRealtimeSpaceId = 0; }
     private void drainRealtimeRefresh() {
-        if (pendingRealtimeSpaceId == 0 || Boolean.TRUE.equals(busy.getValue())) return;
-        long id = pendingRealtimeSpaceId;
-        cancelRealtimeRefresh();
+        if (pendingRealtimeSpaceId == 0 || isBusy()) return;
+        long id = pendingRealtimeSpaceId; cancelRealtimeRefresh();
         if (!signedIn || !realtimeEnabled || group == null || group.optLong("id") != id) return;
-        run(() -> {
-            try {
-                return groupScreen(id);
-            } catch (CollaborationApi.ApiException error) {
-                if (error.status != 403 && error.status != 404) throw error;
-                return () -> {
-                    clearTaskSource();
-                    group = null;
-                    message.setValue(error.getMessage());
-                    loadGroups();
-                };
-            }
-        }, true);
+        run(() -> authorizedGroupScreen(id));
     }
-
-    void enableGroup(long id) {
-        run(() -> {
-            transport.send("POST", GROUPS + "/" + id + "/enable", null);
-            return groupScreen(id);
-        }, true);
-    }
-
-    void createGroup(JSONObject body) {
-        run(() -> {
-            JSONObject created = (JSONObject) transport.send("POST", GROUPS, body);
-            return groupScreen(created.getLong("id"));
-        }, true);
-    }
-
-    void mutateGroup(String method, String suffix, JSONObject body, boolean leaving) {
-        long id = group.optLong("id");
-        run(() -> {
-            transport.send(method, GROUPS + "/" + id + suffix, body);
-            if (!leaving) return groupScreen(id);
-            JSONArray result = (JSONArray) transport.send("GET", GROUPS, null);
-            return () -> {
-                groups = result;
-                group = null;
-            };
-        }, true);
-    }
-
-    void pickFriend() {
-        run(() -> {
-            JSONArray friends = (JSONArray) transport.send("GET", "/friends", null);
-            return () -> friendsToAdd.setValue(friends);
-        }, true);
-    }
-
-    void submitGroupForm(String method, String suffix, JSONObject body, Runnable onSaved, Consumer<String> onError) {
-        if (group == null) {
-            onError.accept("Hãy mở lại nhóm rồi thử lưu.");
-            return;
+    private Runnable authorizedGroupScreen(long id) throws Exception {
+        try { return groupScreen(id); }
+        catch (CollaborationApi.ApiException error) {
+            if (error.status != 403 && error.status != 404) throw error;
+            return () -> { group = null; saved.remove("collab.selected"); clearDraft(); closeAuxiliary();
+                emitMessage(CollaborationUiText.failure(error)); loadGroups(); };
         }
+    }
+    void enableGroup(long id) { run(() -> { repository.mutate("POST", id, "/enable", null); return authorizedGroupScreen(id); }); }
+    void createGroup(JSONObject body) {
+        run(() -> { JSONObject result = repository.createGroup(body); return authorizedGroupScreen(result.getLong("id")); });
+    }
+    void mutateGroup(String method, String suffix, JSONObject body, boolean leaving) {
+        if (group == null) return;
         long id = group.optLong("id");
         run(() -> {
-            transport.send(method, GROUPS + "/" + id + suffix, body);
+            repository.mutate(method, id, suffix, body);
+            if (!leaving) return authorizedGroupScreen(id);
+            JSONArray result = repository.groups();
+            return () -> { groups = result; group = null; saved.remove("collab.selected"); clearDraft(); closeAuxiliary(); };
+        });
+    }
+    void pickFriend() {
+        run(() -> { JSONArray friends = repository.friends(); return () -> emit(CollaborationUiEvent.FRIENDS, null, friends.toString()); });
+    }
+    void submitGroupForm(String method, String suffix, JSONObject body) {
+        if (isBusy()) return;
+        if (group == null) { emitMessage(new CollaborationUiText(R.string.collab_reopen_group)); return; }
+        JSONObject form = draft();
+        if (form != null && form.optLong("spaceId") != group.optLong("id")) {
+            emitMessage(new CollaborationUiText(R.string.collab_reopen_group)); return;
+        }
+        if (interruptedSave() && (form == null || form.optLong("sourceId") == 0)) return;
+        long id = group.optLong("id");
+        saved.set("collab.saving", true);
+        run(() -> {
+            repository.mutate(method, id, suffix, body);
+            // A successful mutation is acknowledged separately from its subsequent REST refresh.
             return () -> {
-                if ("/tasks/from-message".equals(suffix)) clearTaskSource();
-                onSaved.run();
+                saved.set("collab.saving", false); clearDraft();
+                emitMessage(new CollaborationUiText(suffix.startsWith("/polls") ? R.string.collab_poll_saved : R.string.collab_task_saved));
                 openGroup(id);
             };
-        }, true, onError);
+        });
     }
-
     private Runnable groupScreen(long id) throws Exception {
-        JSONObject result = (JSONObject) transport.send("GET", GROUPS + "/" + id, null);
+        JSONObject result = repository.group(id);
         return () -> {
-            group = result;
-            if (id == messageSpaceId && requestedMessageId > 0) {
-                long messageId = requestedMessageId;
-                requestedMessageId = 0;
+            group = result; requestSpace(id);
+            if (saved.get("collab.auxiliary") != null) { auxiliaryData = null; auxiliaryRequested = false; }
+            long messageId = number("collab.message_id");
+            if (id == number("collab.message_space") && messageId > 0) {
                 if (result.optBoolean("canCreateTask")) loadTaskSource(id, messageId);
-                else message.setValue("Chỉ Owner hoặc Admin được tạo công việc từ tin nhắn.");
+                else {
+                    saved.remove("collab.message_id");
+                    emitMessage(new CollaborationUiText(R.string.collab_source_permission_error));
+                }
             }
         };
     }
-
-    private JSONObject sourceMessage(long spaceId, long messageId) throws IOException, JSONException {
-        return (JSONObject) transport.send("GET", GROUPS + "/" + spaceId + "/source-messages/" + messageId, null);
-    }
-
-    private void loadTaskSource(long spaceId, long messageId) {
+    private void loadTaskSource(long id, long messageId) {
         run(() -> {
-            JSONObject source = sourceMessage(spaceId, messageId);
+            JSONObject source;
+            try { source = repository.source(id, messageId); }
+            catch (CollaborationApi.ApiException error) {
+                if (error.status != 403 && error.status != 404) throw error;
+                return () -> { saved.remove("collab.message_id"); emitMessage(CollaborationUiText.failure(error)); };
+            }
+            JSONObject reference = new JSONObject().put("id", messageId).put("spaceId", id);
             return () -> {
-                taskSource = source;
-                taskRequestId = UUID.randomUUID().toString();
+                saved.remove("collab.message_id");
+                saved.set("collab.source", reference.toString());
+                saved.set("collab.request_id", UUID.randomUUID().toString()); startTaskDraft(null, source);
             };
-        }, true);
+        });
     }
-
     void viewSourceMessage(long messageId) {
-        long spaceId = group.optLong("id");
+        if (group == null) return;
+        long id = group.optLong("id");
         run(() -> {
-            JSONObject source = sourceMessage(spaceId, messageId);
-            return () -> sourceToView.setValue(source);
-        }, true);
+            JSONObject source = repository.source(id, messageId);
+            source.put("spaceId", id);
+            return () -> emit(CollaborationUiEvent.SOURCE, null, source.toString());
+        });
     }
-
-    void clearTaskSource() {
-        taskSource = null;
-        taskRequestId = null;
-    }
-
+    void clearTaskSource() { saved.remove("collab.source"); saved.remove("collab.request_id"); }
     void backToGroups() {
-        if (Boolean.TRUE.equals(busy.getValue())) return;
-        clearTaskSource();
-        group = null;
-        redraw();
-        loadGroups();
+        if (isBusy()) return;
+        clearDraft(); closeAuxiliary(); saved.remove("collab.selected");
+        group = null; redraw(); loadGroups();
     }
-
-    private void redraw() {
-        screen.setValue(screen.getValue() + 1);
+    void startPollDraft() { startDraft("poll", "POST", "/polls", new JSONObject()); }
+    void startTaskDraft(JSONObject task, JSONObject source) {
+        if (draft() != null) return;
+        JSONObject data = task == null ? new JSONObject() : object(task.toString());
+        try {
+            data.put("title", source == null ? text(task, "title") : truncate(text(source, "content").replaceAll("\\s+", " ").trim(), 200));
+            data.put("description", source == null ? text(task, "description") : truncate(text(source, "content").trim(), 4000));
+            data.put("dueDate", text(task, "dueDate")).put("originalDueDate", text(task, "dueDate"));
+            if (source != null) {
+                data.put("sourceId", source.optLong("id")).put("sourceChannel", source.optString("channelName"));
+                data.put("requestId", taskRequestId());
+            }
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+        startDraft("task", task == null ? "POST" : "PUT", source != null ? "/tasks/from-message"
+                : task == null ? "/tasks" : "/tasks/" + task.optLong("id"), data);
     }
-
-    private void run(Work work, boolean authenticated) {
-        run(work, authenticated, null);
+    private void startDraft(String kind, String method, String path, JSONObject data) {
+        if (draft() != null || group == null) return;
+        try { data.put("kind", kind).put("draftId", UUID.randomUUID().toString()).put("method", method)
+                .put("path", path).put("spaceId", group.optLong("id")); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+        saved.set("collab.draft", data.toString()); redraw();
     }
-
-    private void run(Work work, boolean authenticated, Consumer<String> onFormError) {
-        if (Boolean.TRUE.equals(busy.getValue())) return;
-        busy.setValue(true);
-        executor.execute(() -> {
+    void updateDraft(String field, Object value) {
+        JSONObject data = draft(); if (data == null || isBusy()) return;
+        try { data.put(field, value == null ? JSONObject.NULL : value); saved.set("collab.draft", data.toString()); }
+        catch (JSONException impossible) { throw new IllegalArgumentException(impossible); }
+    }
+    void clearDraft() { saved.remove("collab.draft"); saved.remove("collab.interrupted"); clearTaskSource(); }
+    void cancelDraft() { if (!isBusy()) { clearDraft(); redraw(); } }
+    void openAuxiliary(CollaborationUiEvent event) {
+        try {
+            JSONObject descriptor = new JSONObject().put("type", event.type).put("spaceId", group == null ? number("collab.selected") : group.optLong("id"));
+            boolean available = !event.payload.isEmpty();
+            if (CollaborationUiEvent.SOURCE.equals(event.type)) {
+                JSONObject source = new JSONObject(event.payload);
+                descriptor.put("spaceId", source.optLong("spaceId")).put("messageId", source.optLong("id"));
+                available = source.has("content");
+            }
+            saved.set("collab.auxiliary", descriptor.toString());
+            auxiliaryData = available ? new JSONObject().put("type", event.type).put("payload", event.payload) : null;
+            auxiliaryRequested = available;
+        }
+        catch (JSONException impossible) { throw new IllegalArgumentException(impossible); }
+        redraw(); drainAuxiliary();
+    }
+    void closeAuxiliary() { saved.remove("collab.auxiliary"); auxiliaryData = null; auxiliaryRequested = false; }
+    private void drainAuxiliary() {
+        String identity = saved.get("collab.auxiliary");
+        if (identity == null || auxiliaryRequested || group == null || isBusy() || !signedIn) return;
+        JSONObject descriptor = object(identity);
+        if (descriptor.optLong("spaceId") != group.optLong("id")) { closeAuxiliary(); return; }
+        auxiliaryRequested = true;
+        run(() -> {
             try {
-                Runnable update = work.execute();
-                publish(() -> {
-                    update.run();
-                    redraw();
-                });
+                String type = descriptor.optString("type");
+                String payload;
+                if (CollaborationUiEvent.FRIENDS.equals(type)) payload = repository.friends().toString();
+                else {
+                    JSONObject source = repository.source(descriptor.optLong("spaceId"), descriptor.optLong("messageId"));
+                    source.put("spaceId", descriptor.optLong("spaceId")); payload = source.toString();
+                }
+                JSONObject result = new JSONObject().put("type", type).put("payload", payload);
+                return () -> { if (identity.equals(saved.get("collab.auxiliary"))) auxiliaryData = result; };
             } catch (CollaborationApi.ApiException error) {
-                publish(() -> {
-                    if (authenticated && error.status == 401) {
-                        resetSession();
-                        redraw();
-                    }
-                    String text = onFormError != null && error.validationMessage != null
-                            ? error.validationMessage : error.getMessage();
-                    reportFailure(onFormError, text);
-                });
-            } catch (java.io.IOException error) {
-                publish(() -> reportFailure(onFormError, "Không kết nối được backend Zolo. Hãy kiểm tra máy chủ."));
-            } catch (Exception error) {
-                publish(() -> reportFailure(onFormError, "Không đọc được dữ liệu từ backend Zolo."));
+                if (error.status != 403 && error.status != 404) throw error;
+                return () -> { if (identity.equals(saved.get("collab.auxiliary"))) { closeAuxiliary(); emitMessage(CollaborationUiText.failure(error)); } };
             }
         });
     }
-
-    private void reportFailure(Consumer<String> onFormError, String text) {
-        if (onFormError == null) message.setValue(text);
-        else onFormError.accept(text);
+    void acknowledgeEvent(long id) {
+        List<CollaborationUiEvent> remaining = new ArrayList<>(events.getValue());
+        if (remaining.removeIf(event -> event.id == id)) { events.setValue(Collections.unmodifiableList(remaining)); persistEvents(); }
     }
-
-    private void publish(Runnable update) {
-        main.execute(() -> {
-            if (cleared) return;
-            busy.setValue(false);
-            update.run();
-            drainRealtimeRefresh();
+    private void emitMessage(CollaborationUiText text) { emit(CollaborationUiEvent.MESSAGE, text, ""); }
+    private void emit(String type, CollaborationUiText text, String payload) {
+        long id = number("collab.event_id") + 1; saved.set("collab.event_id", id);
+        List<CollaborationUiEvent> list = new ArrayList<>(events.getValue());
+        list.add(new CollaborationUiEvent(id, type, text, payload));
+        JSONArray json = new JSONArray(); for (CollaborationUiEvent event : list) json.put(event.json());
+        saved.set("collab.events", json.toString()); events.setValue(Collections.unmodifiableList(list));
+    }
+    private void persistEvents() {
+        JSONArray json = new JSONArray(); for (CollaborationUiEvent event : events.getValue()) json.put(event.json());
+        saved.set("collab.events", json.toString());
+    }
+    private boolean isBusy() { return Boolean.TRUE.equals(busy.getValue()); }
+    private void redraw() { screen.setValue(screen.getValue() + 1); }
+    private void run(Work work) {
+        if (isBusy() || repository == null || !signedIn) return;
+        int revision = sessionRevision;
+        busy.setValue(true); loadState.setValue(LoadState.LOADING);
+        executor.execute(() -> {
+            if (cleared || revision != sessionRevision) return;
+            try { Runnable update = work.execute(); publish(revision, () -> { loadState.setValue(LoadState.READY); update.run(); redraw(); }); }
+            catch (Exception error) {
+                publish(revision, () -> {
+                    saved.set("collab.saving", false);
+                    if (error instanceof CollaborationApi.ApiException && ((CollaborationApi.ApiException) error).status == 401) resetSession();
+                    loadState.setValue(LoadState.ERROR); emitMessage(CollaborationUiText.failure(error)); redraw();
+                });
+            }
         });
     }
-
-    @Override
-    protected void onCleared() {
-        cleared = true;
-        executor.shutdownNow();
+    private void publish(int revision, Runnable update) {
+        main.execute(() -> {
+            if (cleared || revision != sessionRevision) return;
+            busy.setValue(false); update.run(); drainAuxiliary(); drainRealtimeRefresh();
+        });
     }
-
-    private interface Work {
-        Runnable execute() throws Exception;
+    @Override protected void onCleared() { cleared = true; executor.shutdownNow(); }
+    private interface Work { Runnable execute() throws Exception; }
+    private static JSONObject object(String value) { try { return new JSONObject(value == null ? "{}" : value); } catch (JSONException invalid) { return new JSONObject(); } }
+    private static JSONObject nullableObject(String value) { return value == null ? null : object(value); }
+    private static JSONArray array(String value) { try { return new JSONArray(value == null ? "[]" : value); } catch (JSONException invalid) { return new JSONArray(); } }
+    private static String text(JSONObject value, String key) { return value == null || value.isNull(key) ? "" : value.optString(key); }
+    private static String truncate(String value, int limit) {
+        if (value.length() <= limit) return value;
+        return value.substring(0, Character.isHighSurrogate(value.charAt(limit - 1)) ? limit - 1 : limit);
     }
 }

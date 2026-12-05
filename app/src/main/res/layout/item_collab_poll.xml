@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="12dp"
+    app:cardBackgroundColor="@color/zolo_surface"
+    app:strokeColor="@color/zolo_outline"
+    app:strokeWidth="1dp"
+    app:cardCornerRadius="18dp"
+    app:cardElevation="0dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <TextView
+            android:id="@+id/question"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text"
+            android:textSize="20sp"
+            android:textStyle="bold"/>
+        <TextView android:id="@+id/status" style="@style/Widget.Collab.Badge"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"/>
+        <LinearLayout
+            android:id="@+id/options"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="8dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="12dp">
+            <com.google.android.material.progressindicator.CircularProgressIndicator android:id="@+id/voteProgress" android:layout_width="24dp" android:layout_height="24dp" android:indeterminate="true" android:visibility="gone" app:indicatorSize="20dp" app:trackThickness="2dp"/>
+            <TextView android:id="@+id/feedback" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:textSize="13sp" android:accessibilityLiveRegion="polite" android:visibility="gone"/>
+        </LinearLayout>
+        <View android:id="@+id/closeDivider" android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/zolo_outline" android:layout_marginTop="16dp"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/closePoll"
+            app:icon="@drawable/ic_close" app:iconSize="18dp"
+            style="@style/Widget.Collab.Destructive"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/collab_close_poll"
+            android:textAllCaps="false"/>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

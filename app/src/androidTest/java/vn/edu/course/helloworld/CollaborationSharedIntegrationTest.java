@@ -48,7 +48,7 @@ public class CollaborationSharedIntegrationTest {
     @Before public void prepare() throws Exception {
         org.junit.Assume.assumeTrue(Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("tv4Integration", "false")));
         instrumentation = InstrumentationRegistry.getInstrumentation();
-        context = instrumentation.getTargetContext();
+        context = CollaborationTestEnvironment.requireFixture();
         api = ZoloApi.get(context);
         api.clearSession();
         ttl("15m");
@@ -127,7 +127,8 @@ public class CollaborationSharedIntegrationTest {
                 onView(withText("Chưa giao")).perform(scrollTo(), click());
                 onView(withText("Minh Nguyễn")).perform(click());
                 onView(withText("Chọn ngày đến hạn")).perform(scrollTo(), click());
-                onView(withId(android.R.id.button1)).perform(click());
+                onView(withId(android.R.id.button1)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(
+                        hasDescendant(isAssignableFrom(android.widget.DatePicker.class)))).perform(click());
                 onView(withText("Lưu")).perform(click());
                 JSONObject task = null;
                 for (int i = 0; i < 50; i++) {
@@ -161,7 +162,7 @@ public class CollaborationSharedIntegrationTest {
                     instrumentation.waitForIdleSync();
                     instrumentation.runOnMainSync(() -> {
                         CollaborationViewModel model = new ViewModelProvider(collaboration).get(CollaborationViewModel.class);
-                        assertEquals(spaceId, model.group.optLong("id"));
+                        assertEquals(spaceId, model.group().optLong("id"));
                     });
                 } finally { instrumentation.removeMonitor(sourceMonitor); }
                 instrumentation.runOnMainSync(collaboration::finish);
@@ -182,16 +183,26 @@ public class CollaborationSharedIntegrationTest {
         try (ActivityScenario<ChatActivity> original = ActivityScenario.launch(
                 ChatActivity.newIntent(context, conversationId, "Original Chat", spaceId))) {
             waitForText(text);
+            AtomicReference<ChatActivity> originalScreen = new AtomicReference<>();
+            original.onActivity(originalScreen::set);
             Socket socket = SharedSocketManager.get(context).socket();
             waitConnected(socket);
             Instrumentation.ActivityMonitor sourceMonitor = instrumentation.addMonitor(ChatActivity.class.getName(), null, false);
             try {
                 original.onActivity(screen -> screen.startActivity(ChatActivity.forSourceMessage(
                         context, conversationId, "Source Chat", spaceId, message.optLong("id"))));
-                assertNotNull(instrumentation.waitForMonitorWithTimeout(sourceMonitor, 5_000));
-                waitForText("Source Chat");
+                ChatActivity sourceScreen = (ChatActivity) instrumentation.waitForMonitorWithTimeout(sourceMonitor, 5_000);
+                assertNotNull(sourceScreen);
+                assertNotSame(originalScreen.get(), sourceScreen);
+                // The real channel metadata replaces the Intent's temporary display name.
+                waitForText(text);
+                instrumentation.runOnMainSync(() -> assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED,
+                        sourceScreen.getLifecycle().getCurrentState()));
                 pressBackUnconditionally();
-                waitForText("Original Chat");
+                original.onActivity(screen -> {
+                    assertSame(originalScreen.get(), screen);
+                    assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, screen.getLifecycle().getCurrentState());
+                });
                 String followup = "Message after return " + System.nanoTime();
                 api.authenticated("POST", "/conversations/" + conversationId + "/messages",
                         new JSONObject().put("content", followup));
@@ -336,7 +347,7 @@ public class CollaborationSharedIntegrationTest {
         AtomicBoolean loaded = new AtomicBoolean();
         for (int attempt = 0; attempt < 80 && !loaded.get(); attempt++) {
             activity.onActivity(screen -> {
-                JSONObject group = new ViewModelProvider(screen).get(CollaborationViewModel.class).group;
+                JSONObject group = new ViewModelProvider(screen).get(CollaborationViewModel.class).group();
                 if (group == null) return;
                 boolean hasPoll = false, hasTask = false;
                 JSONArray polls = group.optJSONArray("polls"), tasks = group.optJSONArray("tasks");
