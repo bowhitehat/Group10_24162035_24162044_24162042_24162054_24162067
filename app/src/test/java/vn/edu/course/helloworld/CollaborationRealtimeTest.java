@@ -240,6 +240,34 @@ public class CollaborationRealtimeTest {
         assertFalse(socket.hasListeners(Socket.EVENT_CONNECT_ERROR));
     }
 
+    @Test public void connectionLabelRequiresAckAndTracksReconnectAndStop() throws Exception {
+        FakeSocket socket = new FakeSocket();
+        CollaborationRealtime realtime = new CollaborationRealtime(socket, Runnable::run, Runnable::run,
+                new FakeRetries(), ignored -> { });
+        List<CollaborationRealtime.ConnectionState> states = new ArrayList<>();
+        realtime.setConnectionListener(states::add);
+        realtime.watchSpace(42);
+        socket.connectedAs("one"); socket.acknowledge(0, 42);
+        socket.connectionLost(); socket.connectedAs("two"); socket.acknowledge(1, 42);
+        realtime.watchSpace(0);
+        assertEquals(List.of(CollaborationRealtime.ConnectionState.STOPPED,
+                CollaborationRealtime.ConnectionState.CONNECTING, CollaborationRealtime.ConnectionState.CONNECTED,
+                CollaborationRealtime.ConnectionState.DISCONNECTED, CollaborationRealtime.ConnectionState.CONNECTING,
+                CollaborationRealtime.ConnectionState.CONNECTED, CollaborationRealtime.ConnectionState.STOPPED), states);
+    }
+    @Test public void exhaustedJoinShowsRestFallbackWithoutClaimingLiveConnection() {
+        FakeSocket socket = new FakeSocket(); FakeRetries retries = new FakeRetries();
+        CollaborationRealtime realtime = new CollaborationRealtime(socket, Runnable::run, Runnable::run, retries, ignored -> { });
+        List<CollaborationRealtime.ConnectionState> states = new ArrayList<>();
+        realtime.setConnectionListener(states::add);
+        socket.connectedAs("one"); realtime.watchSpace(42);
+        socket.timeout(0); retries.runNext(); socket.timeout(1); retries.runNext(); socket.timeout(2);
+        assertEquals(CollaborationRealtime.ConnectionState.REST_ONLY, states.get(states.size() - 1));
+        assertFalse(states.contains(CollaborationRealtime.ConnectionState.CONNECTED));
+        assertTrue(retries.pending.isEmpty());
+        realtime.watchSpace(0);
+    }
+
     private static final class FakeRetries implements CollaborationRealtime.RetryScheduler {
         final ArrayDeque<Runnable> pending = new ArrayDeque<>();
         final List<Long> delays = new ArrayList<>();

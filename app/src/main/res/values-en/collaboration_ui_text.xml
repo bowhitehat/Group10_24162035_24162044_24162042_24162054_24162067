@@ -1,0 +1,5 @@
+<resources>
+    <string name="collab_ui_vote_sending">Sending your vote…</string>
+    <string name="collab_ui_vote_retry">Your vote could not be confirmed. Tap an option to try again.</string>
+    <plurals name="collab_ui_votes"><item quantity="one">%1$d vote</item><item quantity="other">%1$d votes</item></plurals>
+</resources>

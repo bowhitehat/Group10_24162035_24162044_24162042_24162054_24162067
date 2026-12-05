@@ -97,7 +97,11 @@ public class ChatActivity extends AppCompatActivity {
     private String defaultConvName;
     private long spaceId;
     private long sourceMessageId;
-    private boolean sourceMessagePositioned;
+    // Source navigation has priority over automatic bottom-following until the user
+    // deliberately scrolls or sends a message. A Room emission is not a user action.
+    private boolean sourceNavigationActive;
+    private boolean followingLatest = true;
+    private boolean userScrolling;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
     private boolean quickReplyPickerOpen;
@@ -208,6 +212,14 @@ public class ChatActivity extends AppCompatActivity {
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
         channelCanSend = spaceId <= 0;
         sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
+        sourceNavigationActive = sourceMessageId > 0;
+        followingLatest = !sourceNavigationActive;
+        if (savedInstanceState != null) {
+            sourceNavigationActive = sourceMessageId > 0
+                    && savedInstanceState.getBoolean("chat.sourceNavigationActive", true);
+            followingLatest = !sourceNavigationActive
+                    && savedInstanceState.getBoolean("chat.followingLatest", sourceMessageId <= 0);
+        }
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
@@ -276,15 +288,15 @@ public class ChatActivity extends AppCompatActivity {
         adapter = new MessageAdapter(this, myUserId, baseUrl, message -> {
             if (spaceId <= 0 || message.id <= 0 || message.deleted || !"TEXT".equals(message.type)) return;
             new AlertDialog.Builder(this)
-                    .setTitle("Tin nhắn")
-                    .setItems(new String[]{"Tạo công việc từ tin nhắn"}, (dialog, which) ->
+                    .setTitle(R.string.collab_message_actions)
+                    .setItems(new String[]{getString(R.string.collab_create_task_from_message)}, (dialog, which) ->
                             startActivity(CollaborationActivity.forMessage(
                                     this, spaceId, message.id)))
-                    .setNegativeButton("Đóng", null)
+                    .setNegativeButton(R.string.collab_close, null)
                     .show();
         }, this::deliverSticker);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
-        layoutManager.setStackFromEnd(true);
+        layoutManager.setStackFromEnd(sourceMessageId <= 0);
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(adapter);
         if (chatCache.isAvailable()) {
@@ -297,15 +309,38 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         recyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (bottom < oldBottom && adapter != null && adapter.getItemCount() > 0) {
-                recyclerView.post(() -> recyclerView.scrollToPosition(adapter.getItemCount() - 1));
+            if (bottom - top < oldBottom - oldTop && adapter != null && adapter.getItemCount() > 0) {
+                // Insets/keyboard changes can arrive after the Room observer requested a
+                // source position. Recheck the current navigation mode in the posted work.
+                recyclerView.post(() -> {
+                    if (isFinishing() || isDestroyed() || userScrolling) return;
+                    if (sourceNavigationActive) positionSourceMessage();
+                    else if (followingLatest && adapter.getItemCount() > 0) {
+                        recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                    }
+                });
             }
         });
 
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    // Leave source mode only in response to a real user gesture, not
+                    // a programmatic scroll or a layout/Room update.
+                    sourceNavigationActive = false;
+                    userScrolling = true;
+                    followingLatest = false;
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
+                    followingLatest = !rv.canScrollVertically(1);
+                    userScrolling = false;
+                }
+            }
+
+            @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy < 0 && !isLoadingMore && !rv.canScrollVertically(-1)) {
+                if (userScrolling && dy != 0) followingLatest = !rv.canScrollVertically(1);
+                if (dy < 0 && !sourceNavigationActive && !isLoadingMore && !rv.canScrollVertically(-1)) {
                     loadMoreMessages();
                 }
             }
@@ -487,7 +522,7 @@ public class ChatActivity extends AppCompatActivity {
                     message.clientMessageId = UUID.randomUUID().toString();
                     message.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
                     deliverSticker(message);
-                    recyclerView.smoothScrollToPosition(Math.max(0, adapter.getItemCount() - 1));
+                    scrollToLatestAfterSend();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -513,7 +548,7 @@ public class ChatActivity extends AppCompatActivity {
         opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
 
         deliverSticker(opt);
-        recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+        scrollToLatestAfterSend();
     }
 
     private void deliverSticker(ChatApi.MessageDto pending) {
@@ -1371,7 +1406,7 @@ public class ChatActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     adapter.addMessage(opt);
-                    recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+                    scrollToLatestAfterSend();
                 });
 
                 if (socketManager != null && socketManager.isConnected()) {
@@ -1505,7 +1540,7 @@ public class ChatActivity extends AppCompatActivity {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         adapter.addMessage(opt);
-                        recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+                        scrollToLatestAfterSend();
                     });
 
                     if (socketManager != null && socketManager.isConnected()) {
@@ -1552,27 +1587,46 @@ public class ChatActivity extends AppCompatActivity {
         long anchor = adapter.messageIdAt(first);
         View anchorView = manager.findViewByPosition(first);
         int offset = anchorView == null ? 0 : anchorView.getTop() - recyclerView.getPaddingTop();
-        boolean followBottom = !previewMessagesLoaded || !recyclerView.canScrollVertically(1);
+        boolean followBottom = followingLatest && !sourceNavigationActive;
 
         adapter.setCachedMessages(cached);
         oldestMessageId = adapter.oldestServerMessageId();
         previewMessagesLoaded = true;
         updatePreviewEmptyState();
 
-        if (sourceMessageId > 0 && !sourceMessagePositioned) {
-            int sourcePosition = adapter.positionOfMessage(sourceMessageId);
-            if (sourcePosition >= 0) {
-                sourceMessagePositioned = true;
-                adapter.highlightMessage(sourceMessageId);
-                manager.scrollToPositionWithOffset(sourcePosition, 80);
-                return;
-            }
+        if (sourceNavigationActive) {
+            // Re-resolve the message ID on every emission; adapter positions and
+            // visible children may still describe the previous Room snapshot.
+            positionSourceMessage();
+            return;
         }
         if (followBottom && adapter.getItemCount() > 0) {
             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         } else if (anchor > 0) {
             int position = adapter.positionOfMessage(anchor);
             if (position >= 0) manager.scrollToPositionWithOffset(position, offset);
+        }
+    }
+
+    private void positionSourceMessage() {
+        if (!sourceNavigationActive || adapter == null) return;
+        int position = adapter.positionOfMessage(sourceMessageId);
+        if (position < 0) return; // Wait for the context to reach Room.
+        if (adapter.highlightedMessageId != sourceMessageId) {
+            adapter.highlightMessage(sourceMessageId);
+        }
+        LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
+        // Source screens use a start-aligned layout. Do not mark navigation complete
+        // on scheduling the scroll: later Room/layout updates must still honor it.
+        manager.scrollToPositionWithOffset(position, 0);
+    }
+
+    private void scrollToLatestAfterSend() {
+        sourceNavigationActive = false;
+        followingLatest = true;
+        userScrolling = false;
+        if (adapter.getItemCount() > 0) {
+            recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
         }
     }
 
@@ -1593,6 +1647,10 @@ public class ChatActivity extends AppCompatActivity {
                         oldestMessageId = msgs.isEmpty() ? null : msgs.get(0).id;
                         previewMessagesLoaded = true;
                         updatePreviewEmptyState();
+                        if (sourceNavigationActive) positionSourceMessage();
+                        else if (followingLatest && adapter.getItemCount() > 0) {
+                            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+                        }
                     }
                     if (!msgs.isEmpty()) {
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
@@ -1649,7 +1707,7 @@ public class ChatActivity extends AppCompatActivity {
         opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
 
         adapter.addMessage(opt);
-        recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+        scrollToLatestAfterSend();
 
         if (socketManager != null && socketManager.isConnected()) {
             socketManager.sendMessage(conversationId, text, clientId, null, "TEXT", null);
@@ -1680,6 +1738,13 @@ public class ChatActivity extends AppCompatActivity {
             }
         } catch (Exception ignored) {}
         return 0;
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
+        outState.putBoolean("chat.followingLatest", followingLatest);
+        super.onSaveInstanceState(outState);
     }
 
     @Override

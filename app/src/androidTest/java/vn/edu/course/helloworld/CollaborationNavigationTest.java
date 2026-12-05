@@ -24,7 +24,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 
-/** Exercises navigation with a local session fixture and an offline backend. */
+/** Exercises navigation using a valid TV1 session in the isolated review app and disposable backend. */
 @RunWith(AndroidJUnit4.class)
 public class CollaborationNavigationTest {
     private Instrumentation instrumentation;
@@ -33,20 +33,13 @@ public class CollaborationNavigationTest {
     @Before
     public void setUp() throws Exception {
         instrumentation = InstrumentationRegistry.getInstrumentation();
-        context = instrumentation.getTargetContext();
-        if (Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("tv4Integration", "false"))) {
-            ZoloApi api = ZoloApi.get(context);
-            api.clearSession();
-            ZoloApi.LoginData login = api.login("minh.nguyen@gmail.com", "123456");
-            if (login.requiresOtp) api.verifyLogin(login.challengeToken, login.devOtp);
-            return;
-        }
-        new SecureSessionStore(context).save("navigation-test-access", "navigation-test-refresh");
+        context = CollaborationTestEnvironment.requireFixture();
+        CollaborationTestEnvironment.login(context);
     }
 
     @After
     public void tearDown() {
-        ZoloApi.get(context).clearSession();
+        if (context != null) ZoloApi.get(context).clearSession();
     }
 
     @Test

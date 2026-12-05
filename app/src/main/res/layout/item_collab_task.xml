@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="12dp"
+    app:cardBackgroundColor="@color/zolo_surface"
+    app:strokeColor="@color/zolo_outline"
+    app:strokeWidth="1dp"
+    app:cardCornerRadius="18dp"
+    app:cardElevation="0dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text"
+            android:textSize="20sp"
+            android:textStyle="bold"/>
+        <TextView android:id="@+id/status" style="@style/Widget.Collab.Badge"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"/>
+        <TextView
+            android:id="@+id/description"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text"
+            android:textSize="14sp"
+            android:layout_marginTop="8dp"/>
+        <TextView
+            android:id="@+id/assignee" android:drawableStart="@drawable/collab_ic_person" android:drawablePadding="8dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text_secondary"
+            android:textSize="13sp"
+            android:layout_marginTop="12dp"/>
+        <TextView
+            android:id="@+id/dueDate" android:drawableStart="@drawable/collab_ic_calendar" android:drawablePadding="8dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text_secondary"
+            android:textSize="13sp"
+            android:layout_marginTop="4dp"/>
+        <TextView
+            android:id="@+id/overdue" style="@style/Widget.Collab.Badge" android:drawableStart="@drawable/collab_ic_warning" android:drawablePadding="6dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/zolo_text"
+            android:textSize="14sp"
+            android:text="@string/collab_overdue"
+            android:textStyle="bold"
+            android:layout_marginTop="8dp"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/updateStatus" app:icon="@drawable/ic_task" app:iconSize="18dp"
+            style="@style/Widget.Collab.Primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/collab_update_status"
+            android:textAllCaps="false"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/editTask"
+            style="@style/Widget.Collab.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/collab_edit_task"
+            android:textAllCaps="false"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/viewSource"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/collab_view_source"
+            android:textAllCaps="false"/>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>
