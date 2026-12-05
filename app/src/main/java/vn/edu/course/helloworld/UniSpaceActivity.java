@@ -2388,7 +2388,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         view.setText(value);
         view.setTextColor(getColor(color));
         view.setTextSize(size);
-        if (bold) view.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        if (bold) view.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         return view;
     }
 

@@ -247,19 +247,33 @@ public class ConversationListActivity extends AppCompatActivity {
 
     private void openChatWithUser(ZoloApi.UserDto user) {
         searchInput.setText("");
-        ZoloApi.IO.execute(() -> {
-            try {
-                ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(user.id);
-                String name = user.displayName != null && !user.displayName.isEmpty()
-                        ? user.displayName : user.username;
+        String name = user.displayName != null && !user.displayName.isEmpty()
+                ? user.displayName : user.username;
+        ChatCacheRepository.IO.execute(() -> {
+            ChatApi.ConversationDto stored = chatCache.directConversation(user.id);
+            if (stored != null) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    startActivity(ChatActivity.newIntent(this, conv.id, name, conv.spaceId, user.id));
+                    if (!isFinishing() && !isDestroyed()) {
+                        startActivity(ChatActivity.newIntent(this, stored.id, name,
+                                stored.spaceId, user.id));
+                    }
                 });
-            } catch (IOException | JSONException e) {
-                runOnUiThread(() -> Toast.makeText(this,
-                        "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                return;
             }
+            ZoloApi.IO.execute(() -> {
+                try {
+                    ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(user.id);
+                    chatCache.saveConversation(conv);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        startActivity(ChatActivity.newIntent(this, conv.id, name,
+                                conv.spaceId, user.id));
+                    });
+                } catch (IOException | JSONException e) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            });
         });
     }
 

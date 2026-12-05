@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="@color/us_background">
     <LinearLayout android:layout_width="match_parent" android:layout_height="64dp"
@@ -7,7 +8,7 @@
         android:paddingEnd="8dp">
         <ImageButton android:id="@+id/spaceBack" android:layout_width="48dp" android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless" android:padding="14dp"
-            android:src="@drawable/ic_arrow_back" android:tint="@color/us_text" android:contentDescription="@string/us_back"/>
+            android:src="@drawable/ic_arrow_back" app:tint="@color/us_text" android:contentDescription="@string/us_back"/>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:orientation="vertical">
             <TextView android:id="@+id/spaceTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -18,7 +19,7 @@
                 android:maxLines="1" android:ellipsize="end"/>
         </LinearLayout>
         <ImageButton android:id="@+id/spaceRefresh" android:layout_width="48dp" android:layout_height="48dp"
-            android:src="@drawable/us_ic_refresh" android:tint="@color/us_muted" android:padding="14dp"
+            android:src="@drawable/us_ic_refresh" app:tint="@color/us_muted" android:padding="14dp"
             android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/us_refresh"/>
     </LinearLayout>
     <ProgressBar android:id="@+id/spaceProgress" style="?android:attr/progressBarStyleHorizontal"

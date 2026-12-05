@@ -97,6 +97,7 @@ public class ChatActivity extends AppCompatActivity {
     private String defaultConvName;
     private long spaceId;
     private long sourceMessageId;
+    private boolean sourceMessagePositioned;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
     private boolean quickReplyPickerOpen;
@@ -286,6 +287,9 @@ public class ChatActivity extends AppCompatActivity {
         layoutManager.setStackFromEnd(true);
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(adapter);
+        if (chatCache.isAvailable()) {
+            chatCache.observeMessages(conversationId).observe(this, this::renderCachedMessages);
+        }
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override public void onChanged() { updatePreviewEmptyState(); }
             @Override public void onItemRangeInserted(int start, int count) { updatePreviewEmptyState(); }
@@ -527,7 +531,7 @@ public class ChatActivity extends AppCompatActivity {
                 if (reply.optBoolean("success")) {
                     ChatApi.MessageDto confirmed = ChatApi.MessageDto.from(
                             reply.getJSONObject("data").getJSONObject("message"));
-                    adapter.addMessage(confirmed);
+                    ChatCacheRepository.IO.execute(() -> persistConfirmedMessage(confirmed));
                     return;
                 }
             } catch (JSONException ignored) {
@@ -551,9 +555,7 @@ public class ChatActivity extends AppCompatActivity {
                 try {
                     ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, pending.content,
                             pending.clientMessageId, null, "STICKER", pending.attachmentId);
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) adapter.addMessage(confirmed);
-                    });
+                    persistConfirmedMessage(confirmed);
                 } catch (Exception error) {
                     result.accept(new JSONObject());
                 }
@@ -1054,6 +1056,7 @@ public class ChatActivity extends AppCompatActivity {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
+                    chatCache.saveConversation(conv);
                     channelCanSend = conv.canSend;
                     isDirectConversation = "DIRECT".equals(conv.type);
                     if (isDirectConversation && targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
@@ -1250,10 +1253,7 @@ public class ChatActivity extends AppCompatActivity {
         socketManager.setMessageListener(msg -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (msg.conversationId == conversationId) {
-                adapter.addMessage(msg);
-                ZoloApi.IO.execute(() -> chatCache.saveMessages(conversationId,
-                        java.util.Collections.singletonList(msg)));
-                recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+                ChatCacheRepository.IO.execute(() -> persistConfirmedMessage(msg));
                 socketManager.markRead(conversationId, msg.id);
             }
         }));
@@ -1378,10 +1378,7 @@ public class ChatActivity extends AppCompatActivity {
                     socketManager.sendMessage(conversationId, publicUrl, clientId, null, type, attId);
                 } else {
                     ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, publicUrl, clientId, null, type, attId);
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        adapter.addMessage(msg);
-                    });
+                    persistConfirmedMessage(msg);
                 }
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1515,10 +1512,7 @@ public class ChatActivity extends AppCompatActivity {
                         socketManager.sendMessage(conversationId, publicUrl, clientId, null, "AUDIO", attId);
                     } else {
                         ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, publicUrl, clientId, null, "AUDIO", attId);
-                        runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
-                            adapter.addMessage(msg);
-                        });
+                        persistConfirmedMessage(msg);
                     }
                 } catch (Exception e) {
                     runOnUiThread(() -> {
@@ -1540,47 +1534,77 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    private void persistConfirmedMessage(ChatApi.MessageDto message) {
+        if (chatCache.isAvailable()) {
+            chatCache.saveMessages(conversationId,
+                    java.util.Collections.singletonList(message));
+        } else {
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) adapter.addMessage(message);
+            });
+        }
+    }
+
+    private void renderCachedMessages(List<ChatApi.MessageDto> cached) {
+        if (isFinishing() || isDestroyed()) return;
+        LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
+        int first = manager.findFirstVisibleItemPosition();
+        long anchor = adapter.messageIdAt(first);
+        View anchorView = manager.findViewByPosition(first);
+        int offset = anchorView == null ? 0 : anchorView.getTop() - recyclerView.getPaddingTop();
+        boolean followBottom = !previewMessagesLoaded || !recyclerView.canScrollVertically(1);
+
+        adapter.setCachedMessages(cached);
+        oldestMessageId = adapter.oldestServerMessageId();
+        previewMessagesLoaded = true;
+        updatePreviewEmptyState();
+
+        if (sourceMessageId > 0 && !sourceMessagePositioned) {
+            int sourcePosition = adapter.positionOfMessage(sourceMessageId);
+            if (sourcePosition >= 0) {
+                sourceMessagePositioned = true;
+                adapter.highlightMessage(sourceMessageId);
+                manager.scrollToPositionWithOffset(sourcePosition, 80);
+                return;
+            }
+        }
+        if (followBottom && adapter.getItemCount() > 0) {
+            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
+        } else if (anchor > 0) {
+            int position = adapter.positionOfMessage(anchor);
+            if (position >= 0) manager.scrollToPositionWithOffset(position, offset);
+        }
+    }
+
     private void loadInitialMessages() {
         ZoloApi.IO.execute(() -> {
-            List<ChatApi.MessageDto> cached = chatCache.recentMessages(conversationId, 30);
-            if (!cached.isEmpty()) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    oldestMessageId = cached.get(0).id;
-                    adapter.setMessages(cached);
-                    recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-                });
-            }
             try {
                 List<ChatApi.MessageDto> msgs = sourceMessageId > 0
                         ? chatApi.getMessageContext(conversationId, sourceMessageId)
                         : chatApi.getMessages(conversationId, null, 30);
-                if (sourceMessageId == 0 && msgs.isEmpty()) chatCache.clearMessages(conversationId);
-                else chatCache.saveMessages(conversationId, msgs);
+                if (chatCache.isAvailable()) {
+                    if (sourceMessageId == 0 && msgs.isEmpty()) chatCache.clearMessages(conversationId);
+                    else chatCache.saveMessages(conversationId, msgs);
+                }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    adapter.setMessages(msgs);
+                    if (!chatCache.isAvailable()) {
+                        adapter.setMessages(msgs);
+                        oldestMessageId = msgs.isEmpty() ? null : msgs.get(0).id;
+                        previewMessagesLoaded = true;
+                        updatePreviewEmptyState();
+                    }
                     if (!msgs.isEmpty()) {
-                        oldestMessageId = msgs.get(0).id;
-                        if (sourceMessageId > 0) {
-                            int position = adapter.highlightMessage(sourceMessageId);
-                            ((LinearLayoutManager) recyclerView.getLayoutManager()).scrollToPositionWithOffset(position, 80);
-                        } else {
-                            recyclerView.scrollToPosition(adapter.getItemCount() - 1);
-                        }
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
                         if (socketManager != null) socketManager.markRead(conversationId, last.id);
-                    } else {
-                        oldestMessageId = null;
                     }
-                    previewMessagesLoaded = true;
-                    updatePreviewEmptyState();
                 });
             } catch (IOException | JSONException error) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
-                    if (sourceMessageId > 0 && cached.isEmpty()) finish();
+                    if (adapter.getItemCount() == 0) {
+                        Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    }
                 });
             }
         });
@@ -1592,11 +1616,10 @@ public class ChatActivity extends AppCompatActivity {
         ZoloApi.IO.execute(() -> {
             try {
                 List<ChatApi.MessageDto> msgs = chatApi.getMessages(conversationId, oldestMessageId, 30);
-                chatCache.saveMessages(conversationId, msgs);
+                if (chatCache.isAvailable()) chatCache.saveMessages(conversationId, msgs);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
                     isLoadingMore = false;
-                    if (!msgs.isEmpty()) {
+                    if (!chatCache.isAvailable() && !msgs.isEmpty()) {
                         oldestMessageId = msgs.get(0).id;
                         adapter.prependMessages(msgs);
                     }
@@ -1634,10 +1657,7 @@ public class ChatActivity extends AppCompatActivity {
             MEDIA_EXECUTOR.execute(() -> {
                 try {
                     ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, text, clientId, null, "TEXT", null);
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        adapter.addMessage(msg);
-                    });
+                    persistConfirmedMessage(msg);
                 } catch (IOException | JSONException e) {
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
@@ -1739,6 +1759,44 @@ public class ChatActivity extends AppCompatActivity {
             messages.clear();
             messages.addAll(msgs);
             notifyDataSetChanged();
+        }
+
+        void setCachedMessages(List<ChatApi.MessageDto> cached) {
+            List<ChatApi.MessageDto> pending = new ArrayList<>();
+            for (ChatApi.MessageDto message : messages) {
+                if (message.id > 0) continue;
+                boolean confirmed = false;
+                for (ChatApi.MessageDto stored : cached) {
+                    if (message.clientMessageId != null
+                            && message.clientMessageId.equals(stored.clientMessageId)) {
+                        confirmed = true;
+                        break;
+                    }
+                }
+                if (!confirmed) pending.add(message);
+            }
+            messages.clear();
+            messages.addAll(cached);
+            messages.addAll(pending);
+            notifyDataSetChanged();
+        }
+
+        long messageIdAt(int position) {
+            return position >= 0 && position < messages.size() ? messages.get(position).id : 0;
+        }
+
+        int positionOfMessage(long id) {
+            for (int i = 0; i < messages.size(); i++) {
+                if (messages.get(i).id == id) return i;
+            }
+            return -1;
+        }
+
+        Long oldestServerMessageId() {
+            for (ChatApi.MessageDto message : messages) {
+                if (message.id > 0) return message.id;
+            }
+            return null;
         }
 
         void addMessage(ChatApi.MessageDto msg) {
