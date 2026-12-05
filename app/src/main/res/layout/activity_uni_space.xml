@@ -12,10 +12,10 @@
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:orientation="vertical">
             <TextView android:id="@+id/spaceTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="UniSpace" android:textColor="@color/us_text" android:textSize="20sp"
+                android:text="@string/us_title" android:textColor="@color/us_text" android:textSize="20sp"
                 android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
             <TextView android:id="@+id/spaceSubtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Không gian của bạn" android:textColor="@color/us_muted" android:textSize="12sp"
+                android:text="@string/us_ui_your_spaces" android:textColor="@color/us_muted" android:textSize="12sp"
                 android:maxLines="1" android:ellipsize="end"/>
         </LinearLayout>
         <ImageButton android:id="@+id/spaceRefresh" android:layout_width="48dp" android:layout_height="48dp"
@@ -61,9 +61,9 @@
             <TextView android:id="@+id/spaceProfileName" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:maxLines="1" android:ellipsize="end" android:textColor="@color/us_text" android:textStyle="bold" android:textSize="13sp"/>
             <TextView android:id="@+id/spaceProfileRole" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Tài khoản Zolo" android:textColor="@color/us_muted" android:textSize="11sp"/>
+                android:text="@string/us_ui_zolo_account" android:textColor="@color/us_muted" android:textSize="11sp"/>
         </LinearLayout>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="UNISPACE"
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/us_brand"
             android:textSize="10sp" android:letterSpacing="0.12" android:textStyle="bold" android:textColor="@color/us_muted"/>
     </LinearLayout>
 </LinearLayout>

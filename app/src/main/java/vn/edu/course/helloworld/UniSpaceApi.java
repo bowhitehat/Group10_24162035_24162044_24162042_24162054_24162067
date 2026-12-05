@@ -57,18 +57,18 @@ final class UniSpaceApi {
         }
     }
 
-    String displayName() {
+    String displayName(Context localizedContext) {
         Context context = application;
-        return context == null ? "bạn" : context
+        return context == null ? localizedContext.getString(R.string.us_ui_you) : context
                 .getSharedPreferences("zolo_profile", Context.MODE_PRIVATE)
-                .getString("name", "bạn");
+                .getString("name", localizedContext.getString(R.string.us_ui_you));
     }
 
     Object spaces(String method, String path, JSONObject body)
             throws IOException, JSONException {
         ZoloApi api = zoloApi;
         if (api == null || !api.hasSession()) {
-            throw new ApiException(401, "AUTH_REQUIRED", "Vui lòng đăng nhập Zolo");
+            throw new ApiException(401, "AUTH_REQUIRED", "AUTH_REQUIRED");
         }
         try {
             return api.authenticated(method, "/spaces" + path, body);
