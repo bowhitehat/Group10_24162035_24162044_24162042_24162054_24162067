@@ -91,7 +91,7 @@ public class CollaborationSharedIntegrationTest {
             onView(withId(R.id.nav_messages)).perform(click());
             onView(withId(R.id.openUniSpaceButton)).perform(scrollTo(), click());
             waitForText(space.getString("name"));
-            onView(withText(space.getString("name"))).perform(click());
+            onView(withText(space.getString("name"))).perform(scrollTo(), click());
             waitForText("Mở Cộng tác");
             onView(withText("Mở Cộng tác")).perform(scrollTo(), click());
             waitForText(space.getString("name"));
@@ -155,8 +155,21 @@ public class CollaborationSharedIntegrationTest {
                     onView(withText("Xem tin nhắn gốc")).perform(scrollTo(), click());
                     waitForText("Mở hội thoại");
                     onView(withText("Mở hội thoại")).perform(click());
-                    assertNotNull(instrumentation.waitForMonitorWithTimeout(sourceMonitor, 5_000));
-                    waitForText(text);
+                    ChatActivity sourceChat = (ChatActivity) instrumentation.waitForMonitorWithTimeout(sourceMonitor, 5_000);
+                    assertNotNull(sourceChat);
+                    try { waitForText(text); }
+                    catch (AssertionError missingSource) {
+                        AtomicReference<String> position = new AtomicReference<>();
+                        instrumentation.runOnMainSync(() -> {
+                            androidx.recyclerview.widget.RecyclerView list = sourceChat.findViewById(R.id.chatRecycler);
+                            ChatActivity.MessageAdapter messages = (ChatActivity.MessageAdapter) list.getAdapter();
+                            androidx.recyclerview.widget.LinearLayoutManager layout = (androidx.recyclerview.widget.LinearLayoutManager) list.getLayoutManager();
+                            position.set("sourceId=" + message.optLong("id") + ", sourcePosition="
+                                    + messages.positionOfMessage(message.optLong("id")) + ", items=" + messages.getItemCount()
+                                    + ", visible=" + layout.findFirstVisibleItemPosition() + ".." + layout.findLastVisibleItemPosition());
+                        });
+                        throw new AssertionError("Source navigation after Room update: " + position.get(), missingSource);
+                    }
                     onView(withText(text)).check(matches(isDescendantOfA(isActivated())));
                     pressBackUnconditionally();
                     instrumentation.waitForIdleSync();
@@ -388,14 +401,18 @@ public class CollaborationSharedIntegrationTest {
     }
 
     private void waitForText(String text) throws Exception {
-        AssertionError last = null;
-        for (int i = 0; i < 80; i++) {
-            try { onView(isRoot()).check(matches(hasDescendant(allOf(withText(text), isDisplayed())))); return; }
-            catch (androidx.test.espresso.NoMatchingViewException | AssertionError error) {
-                last = new AssertionError(error);
-                Thread.sleep(100);
-            }
+        long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
+        AtomicBoolean visible = new AtomicBoolean();
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            // Poll without triggering Espresso's expensive screenshot handler on every miss.
+            // The acceptance condition is unchanged: the requested text must be visible.
+            onView(isRoot()).check((root, error) -> {
+                if (error != null) throw error;
+                visible.set(hasDescendant(allOf(withText(text), isDisplayed())).matches(root));
+            });
+            if (visible.get()) return;
+            Thread.sleep(100);
         }
-        throw last;
+        fail("Text must become visible within 15 seconds: " + text);
     }
 }

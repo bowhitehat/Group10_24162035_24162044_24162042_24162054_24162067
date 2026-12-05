@@ -1,5 +1,7 @@
 # TV4 UI/UX local preview
 
+Báo cáo này ghi lại preview trước khi merge main. Bản tích hợp main tiếp theo được mô tả trong `TV4_MAIN_INTEGRATION_REVIEW.md`, gồm kết quả lint sau sửa TV3 và lỗi mở nguồn Room còn chờ TV1; không dùng trạng thái Git/lint lịch sử bên dưới thay cho kết quả tích hợp mới.
+
 Ngày bàn giao: 05/12/2026, Asia/Saigon. Bản được kiểm thử trên nhánh `feature/tv4-architecture-i18n`, nền Git `36d10c0`. Người dùng đã cho phép commit/push bản này lên nhánh riêng `codex/tv4-collaboration-uiux-review` để AI review; không merge hoặc tạo PR. Bản sửa dialog theo IME đã được xác minh trên emulator API 37 bằng tọa độ màn hình và ảnh thật ở 360dp/fontScale 1.5. Lint của nền được kiểm thử FAIL với 7 lỗi TV3; `origin/main` mới đã có bản sửa lint nhưng chưa được tích hợp vào nhánh review. Xem `TV4_AI_REVIEW.md`.
 
 ## Bảo toàn source và phạm vi

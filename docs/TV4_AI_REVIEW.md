@@ -1,5 +1,7 @@
 # TV4 – Bản dành cho AI review
 
+Cập nhật tích hợp 05/12/2026: đã merge main vào nhánh TV4 bằng commit local `2011986`. Chưa push vì ca mở tin nhắn nguồn với Room FAIL. Kết quả và điều kiện tiếp tục nằm trong `TV4_MAIN_INTEGRATION_REVIEW.md`. Các phần bên dưới mô tả snapshot `788c20a` trước khi merge main.
+
 Ngày chuẩn bị: 05/12/2026 (Asia/Saigon). Người dùng yêu cầu commit và đưa lên nhánh riêng để AI review. Không tạo PR, không merge main, không bật feature flag mặc định.
 
 ## Nhánh và phạm vi

@@ -495,6 +495,10 @@ public class CollaborationActivity extends AppCompatActivity {
         else showTaskDraft(draft);
     }
     private void watchDraft(EditText field, String key) {
+        // Keep the form's Save/Cancel controls available in landscape instead of opening
+        // a fullscreen IME extraction editor over the entire dialog.
+        field.setImeOptions(field.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) { model.updateDraft(key, text.toString()); }
@@ -654,8 +658,20 @@ public class CollaborationActivity extends AppCompatActivity {
             android.view.WindowManager.LayoutParams original = new android.view.WindowManager.LayoutParams();
             original.copyFrom(window.getAttributes());
             View decor = window.getDecorView();
+            android.graphics.drawable.Drawable originalBackground = decor.getBackground();
+            View save = window.findViewById(android.R.id.button1), cancel = window.findViewById(android.R.id.button2);
+            View buttons = (View) save.getParent();
+            android.graphics.Rect originalButtonPadding = buttons == null ? new android.graphics.Rect()
+                    : new android.graphics.Rect(buttons.getPaddingLeft(), buttons.getPaddingTop(),
+                    buttons.getPaddingRight(), buttons.getPaddingBottom());
+            android.view.ViewGroup.MarginLayoutParams saveSize = (android.view.ViewGroup.MarginLayoutParams) save.getLayoutParams();
+            android.view.ViewGroup.MarginLayoutParams cancelSize = (android.view.ViewGroup.MarginLayoutParams) cancel.getLayoutParams();
+            int[] originalButtonSizes = {buttons == null ? 0 : buttons.getMinimumHeight(),
+                    buttons == null ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : buttons.getLayoutParams().height,
+                    saveSize.height, save.getMinimumHeight(), saveSize.topMargin, saveSize.bottomMargin,
+                    cancelSize.height, cancel.getMinimumHeight(), cancelSize.topMargin, cancelSize.bottomMargin};
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor, (view, insets) -> {
-                fitFormAboveKeyboard(window, original, insets);
+                fitFormAboveKeyboard(window, original, originalBackground, originalButtonPadding, originalButtonSizes, insets);
                 return androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets);
             });
             androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(decor,
@@ -664,7 +680,7 @@ public class CollaborationActivity extends AppCompatActivity {
                         @Override public androidx.core.view.WindowInsetsCompat onProgress(
                                 androidx.core.view.WindowInsetsCompat insets,
                                 List<androidx.core.view.WindowInsetsAnimationCompat> animations) {
-                            fitFormAboveKeyboard(window, original, insets); return insets;
+                            fitFormAboveKeyboard(window, original, originalBackground, originalButtonPadding, originalButtonSizes, insets); return insets;
                         }
                     });
             androidx.core.view.ViewCompat.requestApplyInsets(decor);
@@ -673,24 +689,107 @@ public class CollaborationActivity extends AppCompatActivity {
     }
 
     private void fitFormAboveKeyboard(android.view.Window window, android.view.WindowManager.LayoutParams original,
+                                     android.graphics.drawable.Drawable originalBackground,
+                                     android.graphics.Rect originalButtonPadding,
+                                     int[] originalButtonSizes,
                                      androidx.core.view.WindowInsetsCompat dialogInsets) {
-        // Read the full-screen host: IME insets of the resized floating window can become zero.
-        androidx.core.view.WindowInsetsCompat hostInsets = androidx.core.view.ViewCompat.getRootWindowInsets(binding.getRoot());
+        // The host Activity, not the physical display or resized floating dialog, owns the
+        // available area. In split-screen its bounds can have a non-zero screen origin.
+        View host = getWindow().getDecorView();
+        androidx.core.view.WindowInsetsCompat hostInsets = androidx.core.view.ViewCompat.getRootWindowInsets(host);
+        android.graphics.Rect available;
+        androidx.core.view.WindowInsetsCompat boundsInsets = hostInsets;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
+            available = new android.graphics.Rect(metrics.getBounds());
+            boundsInsets = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(metrics.getWindowInsets(), host);
+        } else {
+            // On API 26-29 the visible Activity frame already excludes bars and the IME.
+            available = new android.graphics.Rect();
+            host.getWindowVisibleDisplayFrame(available);
+        }
         androidx.core.view.WindowInsetsCompat insets = hostInsets != null
-                && hostInsets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) ? hostInsets : dialogInsets;
+                && hostInsets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) ? hostInsets
+                : boundsInsets != null && boundsInsets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+                ? boundsInsets : dialogInsets;
         boolean keyboard = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && boundsInsets != null) {
+            androidx.core.graphics.Insets bars = boundsInsets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                            | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            int bottom = Math.max(bars.bottom, keyboard
+                    ? insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom : 0);
+            available.set(available.left + bars.left, available.top + bars.top,
+                    available.right - bars.right, available.bottom - bottom);
+        }
         android.view.WindowManager.LayoutParams attributes = window.getAttributes();
         int height = original.height, gravity = original.gravity, y = original.y;
+        boolean compact = keyboard && available.height() < dp(240) * getResources().getConfiguration().fontScale;
+        View titlePanel = window.findViewById(androidx.appcompat.R.id.topPanel);
+        if (titlePanel != null && titlePanel.getVisibility() != (compact ? View.GONE : View.VISIBLE)) {
+            titlePanel.setVisibility(compact ? View.GONE : View.VISIBLE);
+            View buttons = (View) window.findViewById(android.R.id.button1).getParent();
+            if (buttons != null) buttons.setPadding(originalButtonPadding.left,
+                    compact ? 0 : originalButtonPadding.top, originalButtonPadding.right,
+                    compact ? 0 : originalButtonPadding.bottom);
+            if (buttons != null) {
+                buttons.setMinimumHeight(compact ? dp(48) : originalButtonSizes[0]);
+                android.view.ViewGroup.LayoutParams size = buttons.getLayoutParams();
+                size.height = compact ? dp(48) : originalButtonSizes[1]; buttons.setLayoutParams(size);
+            }
+            int index = 2;
+            for (int id : new int[]{android.R.id.button1, android.R.id.button2}) {
+                View action = window.findViewById(id);
+                android.view.ViewGroup.MarginLayoutParams size = (android.view.ViewGroup.MarginLayoutParams) action.getLayoutParams();
+                size.height = compact ? dp(48) : originalButtonSizes[index];
+                action.setMinimumHeight(compact ? dp(48) : originalButtonSizes[index + 1]);
+                size.topMargin = compact ? 0 : originalButtonSizes[index + 2];
+                size.bottomMargin = compact ? 0 : originalButtonSizes[index + 3]; index += 4;
+                action.setLayoutParams(size);
+            }
+            // In a short landscape/split window, spend the vertical space on the editable
+            // form and pinned 48dp actions. Restore the normal title/frame when IME closes.
+            android.graphics.drawable.Drawable background = originalBackground;
+            if (compact && originalBackground instanceof android.graphics.drawable.InsetDrawable) {
+                android.graphics.Rect padding = new android.graphics.Rect();
+                originalBackground.getPadding(padding);
+                android.graphics.drawable.Drawable source = ((android.graphics.drawable.InsetDrawable) originalBackground).getDrawable();
+                if (source != null) {
+                    android.graphics.drawable.Drawable shape = source.getConstantState() == null ? source
+                            : source.getConstantState().newDrawable(getResources()).mutate();
+                    shape.setState(source.getState()); shape.setLevel(source.getLevel()); shape.setAlpha(source.getAlpha());
+                    if (source instanceof com.google.android.material.shape.MaterialShapeDrawable
+                            && shape instanceof com.google.android.material.shape.MaterialShapeDrawable) {
+                        com.google.android.material.shape.MaterialShapeDrawable from = (com.google.android.material.shape.MaterialShapeDrawable) source;
+                        com.google.android.material.shape.MaterialShapeDrawable to = (com.google.android.material.shape.MaterialShapeDrawable) shape;
+                        to.setFillColor(from.getFillColor()); to.setElevation(from.getElevation());
+                    }
+                    background = new android.graphics.drawable.InsetDrawable(shape, padding.left, 0, padding.right, 0);
+                }
+            }
+            window.setBackgroundDrawable(background);
+        }
+        int gap = compact ? dp(4) : dp(16);
+        int maxHeight = Math.max(1, available.height() - 2 * gap);
         if (keyboard) {
-            android.util.DisplayMetrics display = new android.util.DisplayMetrics();
-            getWindowManager().getDefaultDisplay().getRealMetrics(display);
-            int top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top;
-            int bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
-            height = Math.max(1, display.heightPixels - top - bottom - dp(32));
-            gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; y = dp(16);
+            height = maxHeight;
+            gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; y = gap;
         }
         if (attributes.height != height || attributes.gravity != gravity || attributes.y != y) {
             attributes.height = height; attributes.gravity = gravity; attributes.y = y; window.setAttributes(attributes);
+            if (compact) window.getDecorView().post(() -> {
+                View focus = window.getCurrentFocus();
+                if (focus instanceof EditText) {
+                    EditText field = (EditText) focus;
+                    android.text.Layout layout = field.getLayout();
+                    if (layout != null) {
+                        android.graphics.Rect caretLine = new android.graphics.Rect();
+                        layout.getLineBounds(layout.getLineForOffset(Math.max(0, field.getSelectionStart())), caretLine);
+                        caretLine.offset(field.getCompoundPaddingLeft(), field.getExtendedPaddingTop());
+                        field.requestRectangleOnScreen(caretLine, true);
+                    }
+                }
+            });
         }
     }
 
