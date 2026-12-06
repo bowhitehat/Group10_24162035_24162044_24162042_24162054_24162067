@@ -25,6 +25,8 @@ public class PendingMessage {
     @NonNull public String deliveryState = STATE_PENDING;
     public int retryCount;
     public String lastError;
+    /** Earliest epoch at which transient delivery may be retried. */
+    public long nextAttemptAtEpoch;
     public String createdAt;
     public long createdAtEpoch;
 

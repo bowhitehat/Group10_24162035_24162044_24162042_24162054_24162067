@@ -48,8 +48,23 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
     LiveData<List<PendingMessage>> observePendingMessages(long accountId, long conversationId);
 
-    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId AND deliveryState != 'FAILED' ORDER BY createdAtEpoch ASC")
     List<PendingMessage> pendingMessages(long accountId, long conversationId);
+
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED' ORDER BY conversationId ASC, createdAtEpoch ASC")
+    List<PendingMessage> pendingOutboxMessages(long accountId);
+
+    /** Only the queue head of each conversation may determine its next wake-up. */
+    @Query("SELECT MIN(p.nextAttemptAtEpoch) FROM pending_messages p "
+            + "WHERE p.accountId = :accountId AND p.deliveryState != 'FAILED' "
+            + "AND NOT EXISTS (SELECT 1 FROM pending_messages older "
+            + "WHERE older.accountId = p.accountId AND older.conversationId = p.conversationId "
+            + "AND older.deliveryState != 'FAILED' AND (older.createdAtEpoch < p.createdAtEpoch "
+            + "OR (older.createdAtEpoch = p.createdAtEpoch AND older.clientMessageId < p.clientMessageId)))")
+    Long nextOutboxHeadAttemptAt(long accountId);
+
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND clientMessageId = :clientMessageId LIMIT 1")
+    PendingMessage pendingMessage(long accountId, String clientMessageId);
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void upsertPending(PendingMessage message);
@@ -59,4 +74,13 @@ public interface ChatCacheDao {
 
     @Query("UPDATE pending_messages SET deliveryState = :state, retryCount = :retryCount, lastError = :error WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
     void updatePendingState(long accountId, String clientMessageId, String state, int retryCount, String error);
+
+    @Query("UPDATE pending_messages SET deliveryState = 'PENDING', retryCount = :retryCount, lastError = :error, nextAttemptAtEpoch = :nextAttemptAtEpoch WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void schedulePending(long accountId, String clientMessageId, int retryCount, String error, long nextAttemptAtEpoch);
+
+    @Query("UPDATE pending_messages SET deliveryState = 'PENDING', retryCount = 0, lastError = NULL, nextAttemptAtEpoch = 0 WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void retryPending(long accountId, String clientMessageId);
+
+    @Query("UPDATE pending_messages SET content = :content, attachmentId = :attachmentId, localFilePath = NULL WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void markPendingUploaded(long accountId, String clientMessageId, String content, long attachmentId);
 }

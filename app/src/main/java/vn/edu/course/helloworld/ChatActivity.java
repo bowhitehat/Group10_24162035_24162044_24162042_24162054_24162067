@@ -158,7 +158,8 @@ public class ChatActivity extends AppCompatActivity {
     private long myUserId;
     private boolean isLoadingMore = false;
     private Long oldestMessageId = null;
-    private volatile boolean drainingPendingMessages;
+    private long chatAccountId;
+    private long chatSessionGeneration;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -290,6 +291,8 @@ public class ChatActivity extends AppCompatActivity {
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
+        chatAccountId = chatCache.accountId();
+        chatSessionGeneration = zoloApi.sessionGeneration();
 
         connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         networkCallback = new ConnectivityManager.NetworkCallback() {
@@ -308,7 +311,7 @@ public class ChatActivity extends AppCompatActivity {
                                     this, spaceId, message.id)))
                     .setNegativeButton(R.string.collab_close, null)
                     .show();
-        }, this::deliverSticker);
+        }, this::deliverSticker, this::retryFailedOutbox);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(sourceMessageId <= 0);
         recyclerView.setLayoutManager(layoutManager);
@@ -1370,7 +1373,7 @@ public class ChatActivity extends AppCompatActivity {
         MEDIA_EXECUTOR.execute(() -> {
             try {
                 String fileName = getFileName(uri);
-                File tempFile = new File(getCacheDir(), "upload_" + System.currentTimeMillis() + "_" + fileName);
+                File tempFile = newOutboxFile("upload_" + System.currentTimeMillis() + "_" + fileName);
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      FileOutputStream out = new FileOutputStream(tempFile)) {
                     byte[] buf = new byte[8192];
@@ -1426,6 +1429,16 @@ public class ChatActivity extends AppCompatActivity {
         return result;
     }
 
+    /** Pending attachments must survive cache eviction and are scoped to the signed-in account. */
+    private File newOutboxFile(String requestedName) throws IOException {
+        long accountId = chatCache == null ? 0 : chatCache.accountId();
+        if (accountId <= 0) throw new IOException("Phiên đăng nhập không hợp lệ");
+        File directory = new File(new File(getFilesDir(), "outbox"), String.valueOf(accountId));
+        if (!directory.exists() && !directory.mkdirs()) throw new IOException("Không thể tạo thư mục tin chờ");
+        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return new File(directory, safeName);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -1452,7 +1465,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private void startVoiceRecording() {
         try {
-            voiceFile = new File(getCacheDir(), "voice_" + System.currentTimeMillis() + ".m4a");
+            voiceFile = newOutboxFile("voice_" + System.currentTimeMillis() + ".m4a");
             mediaRecorder = new MediaRecorder();
             mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
             mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
@@ -1653,8 +1666,14 @@ public class ChatActivity extends AppCompatActivity {
 
     /** Queue first so a process death or a lost connection never loses outgoing text. */
     private void queueMessage(String clientId, String type, String content, String localFilePath) {
+        if (!isCurrentChatSession()) {
+            Toast.makeText(this, "Phiên đăng nhập đã thay đổi", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // A send is an explicit navigation decision: leave Smart Action source mode now.
+        scrollToLatestAfterSend();
         PendingMessage pending = new PendingMessage();
-        pending.accountId = chatCache.accountId();
+        pending.accountId = chatAccountId;
         pending.clientMessageId = clientId;
         pending.conversationId = conversationId;
         pending.senderId = myUserId;
@@ -1665,45 +1684,29 @@ public class ChatActivity extends AppCompatActivity {
         pending.createdAtEpoch = System.currentTimeMillis();
         pending.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
         ChatCacheRepository.IO.execute(() -> {
+            if (!isCurrentChatSession()) return;
             chatCache.enqueue(pending);
-            drainPendingMessages();
+            ChatOutboxManager.request(getApplicationContext(), chatCache, zoloApi, chatSessionGeneration);
         });
     }
 
-    private boolean hasNetwork() {
-        if (connectivityManager == null) return true;
-        Network network = connectivityManager.getActiveNetwork();
-        NetworkCapabilities caps = network == null ? null : connectivityManager.getNetworkCapabilities(network);
-        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    private boolean isCurrentChatSession() {
+        return chatCache != null && chatAccountId > 0 && chatCache.accountId() == chatAccountId
+                && zoloApi != null && zoloApi.sessionGeneration() == chatSessionGeneration
+                && extractUserIdFromToken(zoloApi.getAccessToken()) == chatAccountId;
     }
 
     private void drainPendingMessages() {
-        if (drainingPendingMessages || !chatCache.isAvailable() || !hasNetwork()) return;
-        drainingPendingMessages = true;
-        MEDIA_EXECUTOR.execute(() -> {
-            try {
-                for (PendingMessage pending : chatCache.pendingMessages(conversationId)) {
-                    chatCache.markSending(pending);
-                    try {
-                        String content = pending.content;
-                        Long attachmentId = pending.attachmentId;
-                        if (pending.localFilePath != null) {
-                            File file = new File(pending.localFilePath);
-                            if (!file.isFile()) throw new IOException("Không tìm thấy tệp đính kèm");
-                            JSONObject upload = chatApi.uploadMedia(file, pending.type);
-                            content = upload.getString("publicUrl"); attachmentId = upload.getLong("id");
-                        }
-                        ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, content,
-                                pending.clientMessageId, pending.replyToMessageId, pending.type, attachmentId);
-                        persistConfirmedMessage(confirmed);
-                        chatCache.removePending(pending.clientMessageId);
-                    } catch (Exception error) {
-                        chatCache.markPending(pending, error.getMessage());
-                        break;
-                    }
-                }
-            } finally { drainingPendingMessages = false; }
-        });
+        ChatOutboxManager.request(getApplicationContext(), chatCache, zoloApi, chatSessionGeneration);
+    }
+
+    /** A user retry preserves the original clientMessageId for server-side idempotency. */
+    private void retryFailedOutbox(ChatApi.MessageDto message) {
+        if (message == null || message.clientMessageId == null
+                || !PendingMessage.STATE_FAILED.equalsIgnoreCase(message.deliveryState)) return;
+        Toast.makeText(this, "Đang thử gửi lại", Toast.LENGTH_SHORT).show();
+        ChatOutboxManager.retry(getApplicationContext(), chatCache, zoloApi,
+                chatSessionGeneration, message.clientMessageId);
     }
 
     private static long extractUserIdFromToken(String token) {
@@ -1756,6 +1759,7 @@ public class ChatActivity extends AppCompatActivity {
         private final String apiBaseUrl;
         private final OnMessageAction onMessageAction;
         private final Consumer<ChatApi.MessageDto> retrySticker;
+        private final Consumer<ChatApi.MessageDto> retryOutbox;
         private int themeColor = 0;
         private long highlightedMessageId;
 
@@ -1772,13 +1776,21 @@ public class ChatActivity extends AppCompatActivity {
 
         interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
 
+        // Kept for existing UI tests and callers that do not expose the Room outbox retry action.
         MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction,
                        Consumer<ChatApi.MessageDto> retrySticker) {
+            this(context, myUserId, apiBaseUrl, onMessageAction, retrySticker, message -> { });
+        }
+
+        MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction,
+                       Consumer<ChatApi.MessageDto> retrySticker,
+                       Consumer<ChatApi.MessageDto> retryOutbox) {
             this.context = context;
             this.myUserId = myUserId;
             this.apiBaseUrl = apiBaseUrl.replaceAll("/api/v1.*$", "");
             this.onMessageAction = onMessageAction;
             this.retrySticker = retrySticker;
+            this.retryOutbox = retryOutbox;
         }
 
         private void applySentBubbleBackground(View container) {
@@ -1892,8 +1904,12 @@ public class ChatActivity extends AppCompatActivity {
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
             boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
-            boolean failedSticker = isSticker && "failed".equals(msg.deliveryState);
-            holder.itemView.setOnClickListener(failedSticker ? view -> retrySticker.accept(msg) : null);
+            boolean failed = PendingMessage.STATE_FAILED.equalsIgnoreCase(msg.deliveryState)
+                    || "failed".equalsIgnoreCase(msg.deliveryState);
+            boolean failedSticker = isSticker && failed;
+            holder.itemView.setOnClickListener(failed ? view -> {
+                if (isSticker) retrySticker.accept(msg); else retryOutbox.accept(msg);
+            } : null);
             float density = context.getResources().getDisplayMetrics().density;
 
             holder.itemView.setOnLongClickListener(view -> {
@@ -1904,8 +1920,10 @@ public class ChatActivity extends AppCompatActivity {
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;
-                h.time.setText(isSticker ? ("pending".equals(msg.deliveryState) ? "Đang gửi"
-                        : failedSticker ? "Thất bại · Chạm để thử lại" : "Đã gửi") : timeStr);
+                h.time.setText(failed ? "Thất bại · Chạm để thử lại"
+                        : ("pending".equalsIgnoreCase(msg.deliveryState)
+                        || PendingMessage.STATE_SENDING.equalsIgnoreCase(msg.deliveryState))
+                        ? "Đang gửi" : (isSticker ? "Đã gửi" : timeStr));
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -2120,10 +2138,19 @@ public class ChatActivity extends AppCompatActivity {
         private String formatTime(String raw) {
             if (raw == null || raw.length() < 16) return "";
             try {
-                String normalized = raw.replace("T", " ");
-                return normalized.substring(11, 16);
+                // Server timestamps are UTC (Z); display them in the device's
+                // local time zone instead of slicing the UTC string.
+                java.time.Instant instant = java.time.Instant.parse(raw);
+                return java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+                        .withZone(java.time.ZoneId.systemDefault()).format(instant);
             } catch (Exception e) {
-                return "";
+                try {
+                    java.text.SimpleDateFormat server = new java.text.SimpleDateFormat(
+                            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                    server.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                    return new java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+                            .format(server.parse(raw));
+                } catch (Exception ignored) { return ""; }
             }
         }
 

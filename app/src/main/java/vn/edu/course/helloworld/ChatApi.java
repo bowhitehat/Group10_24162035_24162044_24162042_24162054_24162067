@@ -138,17 +138,48 @@ final class ChatApi {
 
     MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo, String type, Long attachmentId)
             throws IOException, JSONException {
+        return sendMessage(null, convId, content, clientMessageId, replyTo, type, attachmentId);
+    }
+
+    MessageDto sendMessage(ZoloApi.Session session, long convId, String content,
+                           String clientMessageId, Long replyTo, String type, Long attachmentId)
+            throws IOException, JSONException {
         JSONObject body = new JSONObject()
                 .put("content", content)
                 .put("clientMessageId", clientMessageId)
                 .put("type", type != null ? type : "TEXT");
         if (replyTo != null) body.put("replyToMessageId", replyTo);
         if (attachmentId != null) body.put("attachmentId", attachmentId);
-        JSONObject resp = post("/conversations/" + convId + "/messages", body);
-        return MessageDto.from(resp.getJSONObject("data"));
+        Object data = session == null
+                ? zoloApi.authenticated("POST", "/conversations/" + convId + "/messages", body)
+                : zoloApi.authenticated(session, "POST", "/conversations/" + convId + "/messages", body);
+        return MessageDto.from((JSONObject) data);
     }
 
     JSONObject uploadMedia(java.io.File file, String type) throws IOException, JSONException {
+        return uploadMedia(null, file, type);
+    }
+
+    JSONObject uploadMedia(ZoloApi.Session session, java.io.File file, String type)
+            throws IOException, JSONException {
+        JSONObject result = uploadMedia(file, type, session == null ? zoloApi.getAccessToken() : session.accessToken());
+        if (result.optInt("_httpStatus", 200) == 401 && session != null) {
+            ZoloApi.Session refreshed = zoloApi.refreshSession(session);
+            if (refreshed == null) throw new IOException("Phiên đăng nhập đã thay đổi");
+            result = uploadMedia(file, type, refreshed.accessToken());
+        }
+        int status = result.optInt("_httpStatus", 200);
+        if (status < 200 || status >= 300 || !result.optBoolean("success")) {
+            JSONObject error = result.optJSONObject("error");
+            throw new CollaborationApi.ApiException(status,
+                    error == null ? "HTTP_" + status : error.optString("code", "HTTP_" + status),
+                    error == null ? "Upload thất bại" : error.optString("message", "Upload thất bại"), null);
+        }
+        return result.getJSONObject("data");
+    }
+
+    private JSONObject uploadMedia(java.io.File file, String type, String accessToken)
+            throws IOException, JSONException {
         String mime = file.getName().endsWith(".png") ? "image/png"
                 : file.getName().endsWith(".webp") ? "image/webp" : "application/octet-stream";
         okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse(mime));
@@ -159,18 +190,14 @@ final class ChatApi {
                 .build();
         Request request = new Request.Builder()
                 .url(baseUrl + "/media/upload")
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .header("Authorization", "Bearer " + accessToken)
                 .post(requestBody)
                 .build();
         try (Response response = http.newCall(request).execute()) {
             String text = response.body() == null ? "{}" : response.body().string();
             JSONObject json = new JSONObject(text);
-            if (!json.optBoolean("success")) {
-                throw new IOException(json.optJSONObject("error") != null
-                        ? json.getJSONObject("error").optString("message", "Upload thất bại")
-                        : "Lỗi " + response.code());
-            }
-            return json.getJSONObject("data");
+            json.put("_httpStatus", response.code());
+            return json;
         }
     }
 
