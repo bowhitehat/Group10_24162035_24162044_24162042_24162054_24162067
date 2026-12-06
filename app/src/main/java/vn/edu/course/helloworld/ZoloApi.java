@@ -71,7 +71,7 @@ final class ZoloApi {
                 .addInterceptor(chain -> {
                     SecureSessionStore.Credentials current = credentials;
                     okhttp3.Request.Builder request = chain.request().newBuilder();
-                    if (current != null) {
+                    if (current != null && chain.request().header("Authorization") == null) {
                         request.header("Authorization", "Bearer " + current.accessToken);
                     }
                     return chain.proceed(request.build());
@@ -97,6 +97,40 @@ final class ZoloApi {
 
     /** A monotonically changing identity for work that must not cross account/session changes. */
     synchronized long sessionGeneration() { return sessionEpoch; }
+
+    /**
+     * Captures one exact account/session for background work.  Callers must use
+     * this object for the request itself rather than looking up the mutable
+     * current token later, otherwise an outbox request can cross an account
+     * switch between its precondition check and the HTTP interceptor.
+     */
+    synchronized Session sessionFor(long accountId, long generation) {
+        if (credentials == null || sessionEpoch != generation
+                || ChatCacheRepository.accountIdFromToken(credentials.accessToken) != accountId) {
+            return null;
+        }
+        return new Session(credentials, generation, accountId);
+    }
+
+    synchronized boolean isSessionCurrent(Session session) {
+        return session != null && credentials == session.credentials
+                && sessionEpoch == session.generation
+                && ChatCacheRepository.accountIdFromToken(credentials.accessToken) == session.accountId;
+    }
+
+    static final class Session {
+        final SecureSessionStore.Credentials credentials;
+        final long generation;
+        final long accountId;
+
+        Session(SecureSessionStore.Credentials credentials, long generation, long accountId) {
+            this.credentials = credentials;
+            this.generation = generation;
+            this.accountId = accountId;
+        }
+
+        String accessToken() { return credentials.accessToken; }
+    }
 
     List<SecureSessionStore.Account> savedAccounts() {
         return sessionStore.accounts();
@@ -128,10 +162,10 @@ final class ZoloApi {
             sent = credentials;
             epoch = sessionEpoch;
         }
-        SharedResponse response = executeShared(method, path, body);
+        SharedResponse response = executeShared(method, path, body, null);
         if (response.status == 401 && refreshSession(sent, epoch)) {
             sent = credentials;
-            response = executeShared(method, path, body);
+            response = executeShared(method, path, body, null);
         }
         if (response.status == 401) clearSessionIfCurrent(sent);
         if (response.status < 200 || response.status >= 300 || !response.success) {
@@ -141,7 +175,22 @@ final class ZoloApi {
         return response.data;
     }
 
-    private SharedResponse executeShared(String method, String path, @Nullable JSONObject body)
+    /** Executes with the token captured for an outbox session, never the live session. */
+    Object authenticated(Session session, String method, String path, @Nullable JSONObject body)
+            throws IOException, JSONException {
+        if (!isSessionCurrent(session)) {
+            throw new IOException("Phiên đăng nhập đã thay đổi");
+        }
+        SharedResponse response = executeShared(method, path, body, session.accessToken());
+        if (response.status < 200 || response.status >= 300 || !response.success) {
+            throw new CollaborationApi.ApiException(response.status, response.code,
+                    response.message, response.validationMessage);
+        }
+        return response.data;
+    }
+
+    private SharedResponse executeShared(String method, String path, @Nullable JSONObject body,
+                                         @Nullable String accessToken)
             throws IOException, JSONException {
         String cleanPath = path.startsWith("/") ? path.substring(1) : path;
         RequestBody payload = body == null ? null : RequestBody.create(body.toString(), JSON);
@@ -149,11 +198,12 @@ final class ZoloApi {
                 || "PATCH".equals(method))) {
             payload = RequestBody.create("{}", JSON);
         }
-        okhttp3.Request request = new okhttp3.Request.Builder()
+        okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder()
                 .url(baseUrl + cleanPath)
                 .method(method, payload)
-                .header("Accept", "application/json")
-                .build();
+                .header("Accept", "application/json");
+        if (accessToken != null) requestBuilder.header("Authorization", "Bearer " + accessToken);
+        okhttp3.Request request = requestBuilder.build();
         try (okhttp3.Response response = client.newCall(request).execute()) {
             String text = response.body() == null ? "" : response.body().string();
             JSONObject envelope = text.isEmpty() ? new JSONObject() : new JSONObject(text);

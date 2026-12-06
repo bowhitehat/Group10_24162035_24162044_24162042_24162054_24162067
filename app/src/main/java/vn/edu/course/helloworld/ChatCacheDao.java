@@ -48,8 +48,11 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
     LiveData<List<PendingMessage>> observePendingMessages(long accountId, long conversationId);
 
-    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId AND deliveryState != 'FAILED' ORDER BY createdAtEpoch ASC")
     List<PendingMessage> pendingMessages(long accountId, long conversationId);
+
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED' ORDER BY createdAtEpoch ASC")
+    List<PendingMessage> sendablePendingMessages(long accountId);
 
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND clientMessageId = :clientMessageId LIMIT 1")
     PendingMessage pendingMessage(long accountId, String clientMessageId);

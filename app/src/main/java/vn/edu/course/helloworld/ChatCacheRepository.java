@@ -56,6 +56,7 @@ final class ChatCacheRepository {
 
     void enqueue(PendingMessage message) { if (isAvailable()) dao.upsertPending(message); }
     List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? dao.pendingMessages(accountId, conversationId) : Collections.emptyList(); }
+    List<PendingMessage> sendablePendingMessages() { return isAvailable() ? dao.sendablePendingMessages(accountId) : Collections.emptyList(); }
     void markSending(PendingMessage message) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_SENDING, message.retryCount + 1, null); }
     void markPending(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_PENDING, message.retryCount + 1, error); }
     void markFailed(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_FAILED, message.retryCount + 1, error); }

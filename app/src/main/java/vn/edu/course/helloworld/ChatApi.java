@@ -138,17 +138,30 @@ final class ChatApi {
 
     MessageDto sendMessage(long convId, String content, String clientMessageId, Long replyTo, String type, Long attachmentId)
             throws IOException, JSONException {
+        return sendMessage(null, convId, content, clientMessageId, replyTo, type, attachmentId);
+    }
+
+    MessageDto sendMessage(ZoloApi.Session session, long convId, String content,
+                           String clientMessageId, Long replyTo, String type, Long attachmentId)
+            throws IOException, JSONException {
         JSONObject body = new JSONObject()
                 .put("content", content)
                 .put("clientMessageId", clientMessageId)
                 .put("type", type != null ? type : "TEXT");
         if (replyTo != null) body.put("replyToMessageId", replyTo);
         if (attachmentId != null) body.put("attachmentId", attachmentId);
-        JSONObject resp = post("/conversations/" + convId + "/messages", body);
-        return MessageDto.from(resp.getJSONObject("data"));
+        Object data = session == null
+                ? zoloApi.authenticated("POST", "/conversations/" + convId + "/messages", body)
+                : zoloApi.authenticated(session, "POST", "/conversations/" + convId + "/messages", body);
+        return MessageDto.from((JSONObject) data);
     }
 
     JSONObject uploadMedia(java.io.File file, String type) throws IOException, JSONException {
+        return uploadMedia(null, file, type);
+    }
+
+    JSONObject uploadMedia(ZoloApi.Session session, java.io.File file, String type)
+            throws IOException, JSONException {
         String mime = file.getName().endsWith(".png") ? "image/png"
                 : file.getName().endsWith(".webp") ? "image/webp" : "application/octet-stream";
         okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse(mime));
@@ -159,7 +172,8 @@ final class ChatApi {
                 .build();
         Request request = new Request.Builder()
                 .url(baseUrl + "/media/upload")
-                .header("Authorization", "Bearer " + zoloApi.getAccessToken())
+                .header("Authorization", "Bearer " + (session == null
+                        ? zoloApi.getAccessToken() : session.accessToken()))
                 .post(requestBody)
                 .build();
         try (Response response = http.newCall(request).execute()) {
