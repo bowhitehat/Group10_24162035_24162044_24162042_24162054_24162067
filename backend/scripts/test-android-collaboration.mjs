@@ -114,6 +114,32 @@ app.post('/__test/shutdown', (req,res) => {
         process.exit(0);
     }, 50);
 });
+// One-shot request barrier for UniSpace lifecycle tests. This file is a disposable fixture only.
+let spaceGate = null;
+app.post('/__test/space-gate', express.json(), (req,res) => {
+    if (spaceGate && !spaceGate.released) return res.sendStatus(409);
+    if (!['GET','POST','PATCH','DELETE'].includes(req.body.method)
+            || !/^\/api\/v1\/spaces(?:\/|$)/.test(req.body.path)) return res.sendStatus(400);
+    let release;
+    const wait = new Promise(resolve => { release = resolve; });
+    spaceGate = {method:req.body.method,path:req.body.path,count:0,released:false,wait,release};
+    res.sendStatus(204);
+});
+app.get('/__test/space-gate', (_req,res) => res.json({
+    count:spaceGate?.count ?? 0,released:spaceGate?.released ?? true,
+}));
+app.post('/__test/space-gate/release', (_req,res) => {
+    if (spaceGate) { spaceGate.released=true; spaceGate.release(); }
+    res.sendStatus(204);
+});
+app.use(async (req,_res,next) => {
+    const gate=spaceGate;
+    if (gate && !gate.released && req.method===gate.method && req.path===gate.path) {
+        gate.count++;
+        await gate.wait;
+    }
+    next();
+});
 app.use(createApp(container));
 const server = createServer(app);
 const io = new Server(server);

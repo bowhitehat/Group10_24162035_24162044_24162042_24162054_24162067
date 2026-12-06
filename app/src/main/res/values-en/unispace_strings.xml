@@ -548,4 +548,6 @@
     <string name="us_tab_admin">Manage</string>
     <string name="us_tab_channels">Chat</string>
     <string name="us_tab_members">People</string>
+    <string name="us_operation_interrupted">The previous operation was interrupted. Data has been reloaded; check the result before trying again.</string>
+    <string name="us_reopen_dialog">The screen was recreated. Reopen the dialog to continue.</string>
 </resources>
