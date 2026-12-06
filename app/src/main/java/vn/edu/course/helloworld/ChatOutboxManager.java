@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Application-scoped, account-bound delivery queue. Never retain an Activity. */
@@ -25,6 +26,9 @@ final class ChatOutboxManager {
     private static boolean running;
     private static boolean requested;
     private static Request latest;
+    private static ScheduledFuture<?> scheduledRetry;
+    private static long scheduledRetryAt = Long.MAX_VALUE;
+    private static Request scheduledRetryRequest;
 
     private ChatOutboxManager() { }
 
@@ -138,19 +142,36 @@ final class ChatOutboxManager {
     }
 
     private static void scheduleNextRetry(Request request) {
-        Long next = request.cache.nextSendableAttemptAt();
+        Long next = request.cache.nextOutboxHeadAttemptAt();
         if (next == null || !request.isCurrent()) return;
-        long delay = Math.max(0L, next - System.currentTimeMillis());
-        if (delay == 0L) return;
-        RETRIES.schedule(() -> {
-            if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
-        }, delay, TimeUnit.MILLISECONDS);
+        scheduleAt(request, Math.max(System.currentTimeMillis(), next));
     }
 
     private static void scheduleOfflineProbe(Request request) {
-        RETRIES.schedule(() -> {
-            if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
-        }, 15, TimeUnit.SECONDS);
+        scheduleAt(request, System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(15));
+    }
+
+    /** Coalesces retry wake-ups; a stale timer can never erase an earlier head retry. */
+    private static void scheduleAt(Request request, long atEpoch) {
+        synchronized (LOCK) {
+            boolean sameSession = scheduledRetryRequest != null
+                    && scheduledRetryRequest.accountId == request.accountId
+                    && scheduledRetryRequest.generation == request.generation;
+            if (scheduledRetry != null && !scheduledRetry.isDone() && sameSession
+                    && scheduledRetryAt <= atEpoch) return;
+            if (scheduledRetry != null) scheduledRetry.cancel(false);
+            scheduledRetryAt = atEpoch;
+            scheduledRetryRequest = request;
+            long delay = Math.max(1L, atEpoch - System.currentTimeMillis());
+            scheduledRetry = RETRIES.schedule(() -> {
+                synchronized (LOCK) {
+                    scheduledRetry = null;
+                    scheduledRetryRequest = null;
+                    scheduledRetryAt = Long.MAX_VALUE;
+                }
+                if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
+            }, delay, TimeUnit.MILLISECONDS);
+        }
     }
 
     private static boolean hasNetwork(Context context) {

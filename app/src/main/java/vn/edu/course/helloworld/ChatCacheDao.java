@@ -54,8 +54,14 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED' ORDER BY conversationId ASC, createdAtEpoch ASC")
     List<PendingMessage> pendingOutboxMessages(long accountId);
 
-    @Query("SELECT MIN(nextAttemptAtEpoch) FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED'")
-    Long nextSendableAttemptAt(long accountId);
+    /** Only the queue head of each conversation may determine its next wake-up. */
+    @Query("SELECT MIN(p.nextAttemptAtEpoch) FROM pending_messages p "
+            + "WHERE p.accountId = :accountId AND p.deliveryState != 'FAILED' "
+            + "AND NOT EXISTS (SELECT 1 FROM pending_messages older "
+            + "WHERE older.accountId = p.accountId AND older.conversationId = p.conversationId "
+            + "AND older.deliveryState != 'FAILED' AND (older.createdAtEpoch < p.createdAtEpoch "
+            + "OR (older.createdAtEpoch = p.createdAtEpoch AND older.clientMessageId < p.clientMessageId)))")
+    Long nextOutboxHeadAttemptAt(long accountId);
 
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND clientMessageId = :clientMessageId LIMIT 1")
     PendingMessage pendingMessage(long accountId, String clientMessageId);
