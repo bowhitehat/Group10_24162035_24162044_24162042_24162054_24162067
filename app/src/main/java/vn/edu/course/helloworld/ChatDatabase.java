@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
-@Database(entities = {CachedConversation.class, CachedMessage.class, PendingMessage.class}, version = 2,
+@Database(entities = {CachedConversation.class, CachedMessage.class, PendingMessage.class}, version = 3,
         exportSchema = true)
 public abstract class ChatDatabase extends RoomDatabase {
     private static volatile ChatDatabase instance;
@@ -21,13 +21,18 @@ public abstract class ChatDatabase extends RoomDatabase {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_messages_accountId_conversationId_createdAtEpoch` ON `pending_messages` (`accountId`, `conversationId`, `createdAtEpoch`)");
         }
     };
+    private static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `pending_messages` ADD COLUMN `nextAttemptAtEpoch` INTEGER NOT NULL DEFAULT 0");
+        }
+    };
 
     public static ChatDatabase get(Context context) {
         if (instance == null) {
             synchronized (ChatDatabase.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(),
-                            ChatDatabase.class, "zolo_chat.db").addMigrations(MIGRATION_1_2).build();
+                            ChatDatabase.class, "zolo_chat.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build();
                 }
             }
         }

@@ -311,7 +311,7 @@ public class ChatActivity extends AppCompatActivity {
                                     this, spaceId, message.id)))
                     .setNegativeButton(R.string.collab_close, null)
                     .show();
-        }, this::deliverSticker);
+        }, this::deliverSticker, this::retryFailedOutbox);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(sourceMessageId <= 0);
         recyclerView.setLayoutManager(layoutManager);
@@ -1700,6 +1700,15 @@ public class ChatActivity extends AppCompatActivity {
         ChatOutboxManager.request(getApplicationContext(), chatCache, zoloApi, chatSessionGeneration);
     }
 
+    /** A user retry preserves the original clientMessageId for server-side idempotency. */
+    private void retryFailedOutbox(ChatApi.MessageDto message) {
+        if (message == null || message.clientMessageId == null
+                || !PendingMessage.STATE_FAILED.equalsIgnoreCase(message.deliveryState)) return;
+        Toast.makeText(this, "Đang thử gửi lại", Toast.LENGTH_SHORT).show();
+        ChatOutboxManager.retry(getApplicationContext(), chatCache, zoloApi,
+                chatSessionGeneration, message.clientMessageId);
+    }
+
     private static long extractUserIdFromToken(String token) {
         if (token == null) return 0;
         try {
@@ -1750,6 +1759,7 @@ public class ChatActivity extends AppCompatActivity {
         private final String apiBaseUrl;
         private final OnMessageAction onMessageAction;
         private final Consumer<ChatApi.MessageDto> retrySticker;
+        private final Consumer<ChatApi.MessageDto> retryOutbox;
         private int themeColor = 0;
         private long highlightedMessageId;
 
@@ -1766,13 +1776,21 @@ public class ChatActivity extends AppCompatActivity {
 
         interface OnMessageAction { void onLongPress(ChatApi.MessageDto message); }
 
+        // Kept for existing UI tests and callers that do not expose the Room outbox retry action.
         MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction,
                        Consumer<ChatApi.MessageDto> retrySticker) {
+            this(context, myUserId, apiBaseUrl, onMessageAction, retrySticker, message -> { });
+        }
+
+        MessageAdapter(Context context, long myUserId, String apiBaseUrl, OnMessageAction onMessageAction,
+                       Consumer<ChatApi.MessageDto> retrySticker,
+                       Consumer<ChatApi.MessageDto> retryOutbox) {
             this.context = context;
             this.myUserId = myUserId;
             this.apiBaseUrl = apiBaseUrl.replaceAll("/api/v1.*$", "");
             this.onMessageAction = onMessageAction;
             this.retrySticker = retrySticker;
+            this.retryOutbox = retryOutbox;
         }
 
         private void applySentBubbleBackground(View container) {
@@ -1886,8 +1904,12 @@ public class ChatActivity extends AppCompatActivity {
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
             boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
-            boolean failedSticker = isSticker && "failed".equals(msg.deliveryState);
-            holder.itemView.setOnClickListener(failedSticker ? view -> retrySticker.accept(msg) : null);
+            boolean failed = PendingMessage.STATE_FAILED.equalsIgnoreCase(msg.deliveryState)
+                    || "failed".equalsIgnoreCase(msg.deliveryState);
+            boolean failedSticker = isSticker && failed;
+            holder.itemView.setOnClickListener(failed ? view -> {
+                if (isSticker) retrySticker.accept(msg); else retryOutbox.accept(msg);
+            } : null);
             float density = context.getResources().getDisplayMetrics().density;
 
             holder.itemView.setOnLongClickListener(view -> {
@@ -1898,8 +1920,10 @@ public class ChatActivity extends AppCompatActivity {
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;
-                h.time.setText(isSticker ? ("pending".equals(msg.deliveryState) ? "Đang gửi"
-                        : failedSticker ? "Thất bại · Chạm để thử lại" : "Đã gửi") : timeStr);
+                h.time.setText(failed ? "Thất bại · Chạm để thử lại"
+                        : ("pending".equalsIgnoreCase(msg.deliveryState)
+                        || PendingMessage.STATE_SENDING.equalsIgnoreCase(msg.deliveryState))
+                        ? "Đang gửi" : (isSticker ? "Đã gửi" : timeStr));
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -2114,10 +2138,19 @@ public class ChatActivity extends AppCompatActivity {
         private String formatTime(String raw) {
             if (raw == null || raw.length() < 16) return "";
             try {
-                String normalized = raw.replace("T", " ");
-                return normalized.substring(11, 16);
+                // Server timestamps are UTC (Z); display them in the device's
+                // local time zone instead of slicing the UTC string.
+                java.time.Instant instant = java.time.Instant.parse(raw);
+                return java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+                        .withZone(java.time.ZoneId.systemDefault()).format(instant);
             } catch (Exception e) {
-                return "";
+                try {
+                    java.text.SimpleDateFormat server = new java.text.SimpleDateFormat(
+                            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                    server.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                    return new java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+                            .format(server.parse(raw));
+                } catch (Exception ignored) { return ""; }
             }
         }
 

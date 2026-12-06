@@ -182,11 +182,27 @@ final class ZoloApi {
             throw new IOException("Phiên đăng nhập đã thay đổi");
         }
         SharedResponse response = executeShared(method, path, body, session.accessToken());
+        if (response.status == 401) {
+            Session refreshed = refreshSession(session);
+            if (refreshed == null) {
+                throw new IOException("Phiên đăng nhập đã thay đổi");
+            }
+            response = executeShared(method, path, body, refreshed.accessToken());
+            if (response.status == 401) clearSessionIfCurrent(refreshed.credentials);
+        }
         if (response.status < 200 || response.status >= 300 || !response.success) {
             throw new CollaborationApi.ApiException(response.status, response.code,
                     response.message, response.validationMessage);
         }
         return response.data;
+    }
+
+    /** Refreshes only the exact account/generation which received a 401. */
+    @Nullable synchronized Session refreshSession(Session session) throws IOException {
+        if (!isSessionCurrent(session) || !refreshSession(session.credentials, session.generation)) {
+            return null;
+        }
+        return sessionFor(session.accountId, session.generation);
     }
 
     private SharedResponse executeShared(String method, String path, @Nullable JSONObject body,

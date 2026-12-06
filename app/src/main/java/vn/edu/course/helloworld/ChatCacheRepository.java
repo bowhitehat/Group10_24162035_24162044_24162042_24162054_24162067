@@ -56,12 +56,14 @@ final class ChatCacheRepository {
 
     void enqueue(PendingMessage message) { if (isAvailable()) dao.upsertPending(message); }
     List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? dao.pendingMessages(accountId, conversationId) : Collections.emptyList(); }
-    List<PendingMessage> sendablePendingMessages() { return isAvailable() ? dao.sendablePendingMessages(accountId) : Collections.emptyList(); }
+    List<PendingMessage> sendablePendingMessages(long nowEpoch) { return isAvailable() ? dao.sendablePendingMessages(accountId, nowEpoch) : Collections.emptyList(); }
+    Long nextSendableAttemptAt() { return isAvailable() ? dao.nextSendableAttemptAt(accountId) : null; }
     void markSending(PendingMessage message) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_SENDING, message.retryCount + 1, null); }
-    void markPending(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_PENDING, message.retryCount + 1, error); }
+    void markPending(PendingMessage message, String error, long nextAttemptAtEpoch) { dao.schedulePending(accountId, message.clientMessageId, message.retryCount + 1, error, nextAttemptAtEpoch); }
     void markFailed(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_FAILED, message.retryCount + 1, error); }
     void markUploaded(PendingMessage message, String content, long attachmentId) { dao.markPendingUploaded(accountId, message.clientMessageId, content, attachmentId); }
     PendingMessage pendingMessage(String clientMessageId) { return isAvailable() ? dao.pendingMessage(accountId, clientMessageId) : null; }
+    void retryPending(String clientMessageId) { if (isAvailable()) dao.retryPending(accountId, clientMessageId); }
     void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
     long accountId() { return accountId; }
 

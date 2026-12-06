@@ -7,13 +7,18 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Application-scoped, account-bound delivery queue. Never retain an Activity. */
 final class ChatOutboxManager {
     private static final Object LOCK = new Object();
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final ScheduledExecutorService RETRIES = Executors.newSingleThreadScheduledExecutor();
     private static boolean running;
     private static boolean requested;
     private static Request latest;
@@ -29,6 +34,15 @@ final class ChatOutboxManager {
             running = true;
         }
         WORKER.execute(ChatOutboxManager::run);
+    }
+
+    static void retry(Context context, ChatCacheRepository cache, ZoloApi api, long generation,
+                      String clientMessageId) {
+        if (cache == null || clientMessageId == null) return;
+        ChatCacheRepository.IO.execute(() -> {
+            cache.retryPending(clientMessageId);
+            request(context, cache, api, generation);
+        });
     }
 
     private static void run() {
@@ -56,7 +70,11 @@ final class ChatOutboxManager {
     private static void drain(Request request) {
         if (request == null || !request.isCurrent()) return;
         ChatApi api = new ChatApi(request.context.getString(R.string.zolo_api_url), request.zoloApi);
-        for (PendingMessage row : request.cache.sendablePendingMessages()) {
+        Set<Long> temporarilyBlockedConversations = new HashSet<>();
+        for (PendingMessage row : request.cache.sendablePendingMessages(System.currentTimeMillis())) {
+            // Keep FIFO within one conversation, but a transient error there must not
+            // starve pending messages from other conversations.
+            if (temporarilyBlockedConversations.contains(row.conversationId)) continue;
             ZoloApi.Session session = request.zoloApi.sessionFor(request.accountId, request.generation);
             if (session == null) return;
             request.cache.markSending(row);
@@ -74,6 +92,10 @@ final class ChatOutboxManager {
                     attachmentId = upload.getLong("id");
                     request.cache.markUploaded(pending, content, attachmentId);
                     if (!file.delete()) file.deleteOnExit();
+                    // upload may have refreshed the same account's token; bind the
+                    // send request to that refreshed snapshot, never a global token.
+                    session = request.zoloApi.sessionFor(request.accountId, request.generation);
+                    if (session == null) return;
                 }
                 if (!request.isCurrent()) return;
                 ChatApi.MessageDto confirmed = api.sendMessage(session, pending.conversationId, content,
@@ -88,10 +110,27 @@ final class ChatOutboxManager {
                     request.cache.markFailed(row, message);
                     continue;
                 }
-                request.cache.markPending(row, message);
-                return; // transient failure: retain FIFO order until reconnect/retry.
+                long retryAt = System.currentTimeMillis() + retryDelayMs(row.retryCount + 1);
+                request.cache.markPending(row, message, retryAt);
+                temporarilyBlockedConversations.add(row.conversationId);
             }
         }
+        scheduleNextRetry(request);
+    }
+
+    private static long retryDelayMs(int attempt) {
+        // 1s, 2s, 4s ... capped at one minute. The value is persisted in Room.
+        return Math.min(60_000L, 1_000L << Math.min(6, Math.max(0, attempt - 1)));
+    }
+
+    private static void scheduleNextRetry(Request request) {
+        Long next = request.cache.nextSendableAttemptAt();
+        if (next == null || !request.isCurrent()) return;
+        long delay = Math.max(0L, next - System.currentTimeMillis());
+        if (delay == 0L) return;
+        RETRIES.schedule(() -> {
+            if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     private static boolean isPermanent(Exception error) {
