@@ -72,25 +72,28 @@ export class ChatService {
       throw new ApiError(400, 'NOT_ENOUGH_MEMBERS', 'Nhóm cần có ít nhất 2 thành viên');
     }
 
-    const [result] = await this.pool.query(
-      `INSERT INTO conversations (type, title, created_by, created_at)
-       VALUES ('GROUP', ?, ?, NOW(3))`,
-      [cleanTitle, myUserId]
-    );
-    const convId = result.insertId;
-
-    for (const uid of allMemberIds) {
-      await this.pool.query(
-        `INSERT INTO conversation_members (conversation_id, user_id, role, joined_at)
-         VALUES (?, ?, ?, NOW(3))`,
-        [convId, uid, uid === myUserId ? 'OWNER' : 'MEMBER']
-      );
-    }
-
-    // A newly created chat group is always a UniSpace channel.  Keeping the
-    // conversation gives the channel a chat timeline, while membership and
-    // administration live in UniSpace from the first moment.
-    return this.promoteGroupToUniSpace(convId, myUserId);
+    const db = await this.pool.getConnection();
+    let convId;
+    try {
+      await db.beginTransaction();
+      const [result] = await db.query(
+        `INSERT INTO conversations (type, title, created_by, created_at)
+         VALUES ('GROUP', ?, ?, NOW(3))`, [cleanTitle, myUserId]);
+      convId = result.insertId;
+      for (const uid of allMemberIds) {
+        await db.query(
+          `INSERT INTO conversation_members (conversation_id, user_id, role, joined_at)
+           VALUES (?, ?, ?, NOW(3))`, [convId, uid, uid === myUserId ? 'OWNER' : 'MEMBER']);
+      }
+      // The group, roles, members and backing channel are committed together.
+      await this._promoteGroupInTransaction(db, convId, myUserId,
+        { title: cleanTitle, is_locked: false });
+      await db.commit();
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally { db.release(); }
+    return this.getConversation(convId, myUserId);
   }
 
   async listConversations(userId, { archived = false } = {}) {
@@ -549,6 +552,46 @@ export class ChatService {
     finally { db.release(); }
 
     return this.getConversation(convId, userId);
+  }
+
+  /** Must be called with a transaction holding the conversation creation/update. */
+  async _promoteGroupInTransaction(db, convId, userId, conv) {
+    const [[existing]] = await db.query(
+      'SELECT space_id FROM channels WHERE conversation_id = ? FOR UPDATE', [convId]);
+    if (existing) return existing.space_id;
+    const [members] = await db.query(
+      'SELECT user_id, role FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL FOR UPDATE', [convId]);
+    const [spaceRes] = await db.query(
+      'INSERT INTO spaces (owner_id, name, description) VALUES (?, ?, ?)',
+      [userId, (conv.title || 'Nhóm UniSpace').slice(0, 120), 'Chuyển từ nhóm trò chuyện']);
+    const spaceId = spaceRes.insertId;
+    const roleIds = {};
+    for (const role of [
+      { name: 'Owner', position: 100, permissions: { manageChannels: true, manageMembers: true, manageRoles: true }, isDefault: false },
+      { name: 'Admin', position: 50, permissions: { manageChannels: true, manageMembers: true, manageRoles: true }, isDefault: false },
+      { name: 'Member', position: 0, permissions: { manageChannels: false, manageMembers: false, manageRoles: false }, isDefault: true },
+    ]) {
+      const [result] = await db.query(
+        'INSERT INTO space_roles (space_id, name, position, permissions, is_default) VALUES (?, ?, ?, ?, ?)',
+        [spaceId, role.name, role.position, JSON.stringify(role.permissions), role.isDefault]);
+      roleIds[role.name.toUpperCase()] = result.insertId;
+    }
+    for (const member of members) {
+      await db.query('INSERT INTO space_members (space_id, user_id, role_id) VALUES (?, ?, ?)',
+        [spaceId, member.user_id, roleIds[member.role] || roleIds.MEMBER]);
+    }
+    const [channel] = await db.query(
+      `INSERT INTO channels (space_id, conversation_id, name, description, created_by, type)
+       VALUES (?, ?, 'chung', ?, ?, 'TEXT')`,
+      [spaceId, convId, 'Kênh trò chuyện chuyển từ nhóm', userId]);
+    if (conv.is_locked) await db.query(
+      "INSERT INTO channel_access_policies (channel_id, default_access) VALUES (?, 'READ')", [channel.insertId]);
+    await db.query('UPDATE conversations SET archived_at = NULL WHERE id = ?', [convId]);
+    await db.query(`INSERT INTO space_audit_logs
+      (space_id, actor_id, actor_name, actor_username, action, target_id, summary, details)
+      SELECT ?, u.id, u.display_name, u.username, 'SPACE_FROM_GROUP', ?, ?, ? FROM users u WHERE u.id = ?`,
+      [spaceId, spaceId, 'Tạo UniSpace từ nhóm trò chuyện', JSON.stringify({ conversationId: convId, channelId: channel.insertId }), userId]);
+    return spaceId;
   }
 
   async sendMessage(convId, userId, input) {
