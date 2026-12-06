@@ -100,7 +100,7 @@ public class UniSpaceSearchIntegrationTest {
 
     private void role(String value) {
         onView(withContentDescription("Lọc thành viên theo vai trò")).perform(scrollTo(), click());
-        onView(withText(value)).inRoot(isDialog()).perform(click());
+        androidx.test.espresso.Espresso.onData(is((Object)value)).inRoot(isDialog()).perform(click());
     }
 
     @Test public void spaceAndChannelSearchPreserveFocusRotationAndChatId() throws Exception {
@@ -147,9 +147,16 @@ public class UniSpaceSearchIntegrationTest {
             onView(withHint("Tìm kênh")).check(matches(allOf(withText("thiet ke"), hasFocus())));
             capture("tv3-search-channels");
             onView(withText("Thiết kế")).perform(scrollTo(), click());
-            onView(withText("ID hội thoại: " + conversationId)).check(matches(isDisplayed()));
+            onView(withSubstring("ID hội thoại: " + conversationId)).check(matches(isDisplayed()));
             onView(withText("Mở trò chuyện")).perform(click());
             onView(withId(R.id.chatInput)).check(matches(isDisplayed()));
+            java.util.concurrent.atomic.AtomicLong openedId=new java.util.concurrent.atomic.AtomicLong(-1);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+                for(android.app.Activity activity:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED))
+                    if(activity instanceof ChatActivity) openedId.set(activity.getIntent().getLongExtra("zolo.chat.conv_id",-1));
+            });
+            assertEquals(conversationId,openedId.get());
             pressBackUnconditionally();
             waitFor("Mở Cộng tác", false);
             onView(withHint("Tìm kênh")).check(matches(withText("thiet ke")));

@@ -8,13 +8,10 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** TV3 adapter over TV1's single encrypted and auto-refreshing Zolo session. */
 final class UniSpaceApi {
     static final UniSpaceApi INSTANCE = new UniSpaceApi();
-    static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
     private volatile ZoloApi zoloApi;
     private volatile Context application;
