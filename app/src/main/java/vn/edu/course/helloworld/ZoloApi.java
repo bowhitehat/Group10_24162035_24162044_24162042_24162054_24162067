@@ -95,6 +95,9 @@ final class ZoloApi {
         return c != null ? c.accessToken : null;
     }
 
+    /** A monotonically changing identity for work that must not cross account/session changes. */
+    synchronized long sessionGeneration() { return sessionEpoch; }
+
     List<SecureSessionStore.Account> savedAccounts() {
         return sessionStore.accounts();
     }

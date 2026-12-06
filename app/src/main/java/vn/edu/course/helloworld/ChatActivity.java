@@ -159,6 +159,10 @@ public class ChatActivity extends AppCompatActivity {
     private boolean isLoadingMore = false;
     private Long oldestMessageId = null;
     private volatile boolean drainingPendingMessages;
+    private final Object outboxLock = new Object();
+    private boolean outboxDrainRequested;
+    private long chatAccountId;
+    private long chatSessionGeneration;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -290,6 +294,8 @@ public class ChatActivity extends AppCompatActivity {
         String baseUrl = getString(R.string.zolo_api_url);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
+        chatAccountId = chatCache.accountId();
+        chatSessionGeneration = zoloApi.sessionGeneration();
 
         connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         networkCallback = new ConnectivityManager.NetworkCallback() {
@@ -1370,7 +1376,7 @@ public class ChatActivity extends AppCompatActivity {
         MEDIA_EXECUTOR.execute(() -> {
             try {
                 String fileName = getFileName(uri);
-                File tempFile = new File(getCacheDir(), "upload_" + System.currentTimeMillis() + "_" + fileName);
+                File tempFile = newOutboxFile("upload_" + System.currentTimeMillis() + "_" + fileName);
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      FileOutputStream out = new FileOutputStream(tempFile)) {
                     byte[] buf = new byte[8192];
@@ -1426,6 +1432,16 @@ public class ChatActivity extends AppCompatActivity {
         return result;
     }
 
+    /** Pending attachments must survive cache eviction and are scoped to the signed-in account. */
+    private File newOutboxFile(String requestedName) throws IOException {
+        long accountId = chatCache == null ? 0 : chatCache.accountId();
+        if (accountId <= 0) throw new IOException("Phiên đăng nhập không hợp lệ");
+        File directory = new File(new File(getFilesDir(), "outbox"), String.valueOf(accountId));
+        if (!directory.exists() && !directory.mkdirs()) throw new IOException("Không thể tạo thư mục tin chờ");
+        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return new File(directory, safeName);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -1452,7 +1468,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private void startVoiceRecording() {
         try {
-            voiceFile = new File(getCacheDir(), "voice_" + System.currentTimeMillis() + ".m4a");
+            voiceFile = newOutboxFile("voice_" + System.currentTimeMillis() + ".m4a");
             mediaRecorder = new MediaRecorder();
             mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
             mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
@@ -1653,8 +1669,14 @@ public class ChatActivity extends AppCompatActivity {
 
     /** Queue first so a process death or a lost connection never loses outgoing text. */
     private void queueMessage(String clientId, String type, String content, String localFilePath) {
+        if (!isCurrentChatSession()) {
+            Toast.makeText(this, "Phiên đăng nhập đã thay đổi", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // A send is an explicit navigation decision: leave Smart Action source mode now.
+        scrollToLatestAfterSend();
         PendingMessage pending = new PendingMessage();
-        pending.accountId = chatCache.accountId();
+        pending.accountId = chatAccountId;
         pending.clientMessageId = clientId;
         pending.conversationId = conversationId;
         pending.senderId = myUserId;
@@ -1665,9 +1687,16 @@ public class ChatActivity extends AppCompatActivity {
         pending.createdAtEpoch = System.currentTimeMillis();
         pending.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
         ChatCacheRepository.IO.execute(() -> {
+            if (!isCurrentChatSession()) return;
             chatCache.enqueue(pending);
-            drainPendingMessages();
+            requestOutboxDrain();
         });
+    }
+
+    private boolean isCurrentChatSession() {
+        return chatCache != null && chatAccountId > 0 && chatCache.accountId() == chatAccountId
+                && zoloApi != null && zoloApi.sessionGeneration() == chatSessionGeneration
+                && extractUserIdFromToken(zoloApi.getAccessToken()) == chatAccountId;
     }
 
     private boolean hasNetwork() {
@@ -1677,12 +1706,21 @@ public class ChatActivity extends AppCompatActivity {
         return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
-    private void drainPendingMessages() {
-        if (drainingPendingMessages || !chatCache.isAvailable() || !hasNetwork()) return;
-        drainingPendingMessages = true;
+    private void drainPendingMessages() { requestOutboxDrain(); }
+
+    /** Coalesces many enqueue/reconnect signals into one serial worker without losing a later signal. */
+    private void requestOutboxDrain() {
+        synchronized (outboxLock) {
+            outboxDrainRequested = true;
+            if (drainingPendingMessages) return;
+            drainingPendingMessages = true;
+            outboxDrainRequested = false;
+        }
         MEDIA_EXECUTOR.execute(() -> {
             try {
+                if (!isCurrentChatSession() || !hasNetwork()) return;
                 for (PendingMessage pending : chatCache.pendingMessages(conversationId)) {
+                    if (!isCurrentChatSession()) return;
                     chatCache.markSending(pending);
                     try {
                         String content = pending.content;
@@ -1691,19 +1729,46 @@ public class ChatActivity extends AppCompatActivity {
                             File file = new File(pending.localFilePath);
                             if (!file.isFile()) throw new IOException("Không tìm thấy tệp đính kèm");
                             JSONObject upload = chatApi.uploadMedia(file, pending.type);
+                            if (!isCurrentChatSession()) return;
                             content = upload.getString("publicUrl"); attachmentId = upload.getLong("id");
+                            chatCache.markUploaded(pending, content, attachmentId);
+                            // Keep the local path only until the upload is durable in Room.
+                            if (!file.delete()) file.deleteOnExit();
                         }
+                        if (!isCurrentChatSession()) return;
                         ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, content,
                                 pending.clientMessageId, pending.replyToMessageId, pending.type, attachmentId);
+                        if (!isCurrentChatSession()) return;
                         persistConfirmedMessage(confirmed);
                         chatCache.removePending(pending.clientMessageId);
                     } catch (Exception error) {
-                        chatCache.markPending(pending, error.getMessage());
-                        break;
+                        if (!isCurrentChatSession()) return;
+                        String message = error.getMessage() == null ? "Gửi tin thất bại" : error.getMessage();
+                        boolean permanent = isPermanentOutboxError(error) || pending.retryCount >= 4;
+                        if (permanent) {
+                            chatCache.markFailed(pending, message);
+                            continue; // A bad item must not block later queued messages.
+                        }
+                        chatCache.markPending(pending, message);
+                        break; // Preserve ordering for transient network/server failures.
                     }
                 }
-            } finally { drainingPendingMessages = false; }
+            } finally {
+                boolean rerun;
+                synchronized (outboxLock) {
+                    rerun = outboxDrainRequested && isCurrentChatSession() && hasNetwork();
+                    outboxDrainRequested = false;
+                    drainingPendingMessages = false;
+                }
+                if (rerun) requestOutboxDrain();
+            }
         });
+    }
+
+    private boolean isPermanentOutboxError(Exception error) {
+        if (!(error instanceof CollaborationApi.ApiException)) return false;
+        int status = ((CollaborationApi.ApiException) error).status;
+        return status >= 400 && status < 500 && status != 408 && status != 429;
     }
 
     private static long extractUserIdFromToken(String token) {

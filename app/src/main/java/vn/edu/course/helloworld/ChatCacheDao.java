@@ -51,6 +51,9 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId ORDER BY createdAtEpoch ASC")
     List<PendingMessage> pendingMessages(long accountId, long conversationId);
 
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND clientMessageId = :clientMessageId LIMIT 1")
+    PendingMessage pendingMessage(long accountId, String clientMessageId);
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void upsertPending(PendingMessage message);
 
@@ -59,4 +62,7 @@ public interface ChatCacheDao {
 
     @Query("UPDATE pending_messages SET deliveryState = :state, retryCount = :retryCount, lastError = :error WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
     void updatePendingState(long accountId, String clientMessageId, String state, int retryCount, String error);
+
+    @Query("UPDATE pending_messages SET content = :content, attachmentId = :attachmentId, localFilePath = NULL WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    void markPendingUploaded(long accountId, String clientMessageId, String content, long attachmentId);
 }

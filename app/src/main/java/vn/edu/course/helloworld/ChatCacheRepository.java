@@ -58,6 +58,9 @@ final class ChatCacheRepository {
     List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? dao.pendingMessages(accountId, conversationId) : Collections.emptyList(); }
     void markSending(PendingMessage message) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_SENDING, message.retryCount + 1, null); }
     void markPending(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_PENDING, message.retryCount + 1, error); }
+    void markFailed(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_FAILED, message.retryCount + 1, error); }
+    void markUploaded(PendingMessage message, String content, long attachmentId) { dao.markPendingUploaded(accountId, message.clientMessageId, content, attachmentId); }
+    PendingMessage pendingMessage(String clientMessageId) { return isAvailable() ? dao.pendingMessage(accountId, clientMessageId) : null; }
     void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
     long accountId() { return accountId; }
 
