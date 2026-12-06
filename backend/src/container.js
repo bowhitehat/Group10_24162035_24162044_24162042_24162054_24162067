@@ -36,6 +36,12 @@ export function createContainer(config, overrides = {}) {
   const mediaService = overrides.mediaService ?? new MediaService(repository.pool, repository);
   const callService = overrides.callService ?? new CallService(repository.pool, repository, chatService);
 
+  const spaceService = new SpaceService(spaceRepository, friendService, spaceIconStore);
+  if (chatService) {
+    chatService.publishSpaceChange = async (change) => {
+      if (spaceRepository.publishChange) await spaceRepository.publishChange(change);
+    };
+  }
   return {
     config,
     repository,
@@ -45,7 +51,7 @@ export function createContainer(config, overrides = {}) {
     friendService,
     notificationService,
     spaceIconStore,
-    spaceService: new SpaceService(spaceRepository, friendService, spaceIconStore),
+    spaceService,
     chatService,
     mediaService,
     callService,

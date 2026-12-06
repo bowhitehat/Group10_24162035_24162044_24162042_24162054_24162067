@@ -1,6 +1,9 @@
 package vn.edu.course.helloworld;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import org.json.JSONObject;
 
@@ -69,12 +72,23 @@ final class ChatOutboxManager {
 
     private static void drain(Request request) {
         if (request == null || !request.isCurrent()) return;
+        // Being offline is not a delivery attempt. Leave retryCount unchanged and
+        // wake later (or immediately via ChatActivity's network callback).
+        if (!hasNetwork(request.context)) {
+            scheduleOfflineProbe(request);
+            return;
+        }
         ChatApi api = new ChatApi(request.context.getString(R.string.zolo_api_url), request.zoloApi);
         Set<Long> temporarilyBlockedConversations = new HashSet<>();
-        for (PendingMessage row : request.cache.sendablePendingMessages(System.currentTimeMillis())) {
+        long now = System.currentTimeMillis();
+        for (PendingMessage row : request.cache.pendingOutboxMessages()) {
             // Keep FIFO within one conversation, but a transient error there must not
             // starve pending messages from other conversations.
             if (temporarilyBlockedConversations.contains(row.conversationId)) continue;
+            if (row.nextAttemptAtEpoch > now) {
+                temporarilyBlockedConversations.add(row.conversationId);
+                continue;
+            }
             ZoloApi.Session session = request.zoloApi.sessionFor(request.accountId, request.generation);
             if (session == null) return;
             request.cache.markSending(row);
@@ -131,6 +145,20 @@ final class ChatOutboxManager {
         RETRIES.schedule(() -> {
             if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
         }, delay, TimeUnit.MILLISECONDS);
+    }
+
+    private static void scheduleOfflineProbe(Request request) {
+        RETRIES.schedule(() -> {
+            if (request.isCurrent()) request(request.context, request.cache, request.zoloApi, request.generation);
+        }, 15, TimeUnit.SECONDS);
+    }
+
+    private static boolean hasNetwork(Context context) {
+        ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) return true;
+        Network network = manager.getActiveNetwork();
+        NetworkCapabilities caps = network == null ? null : manager.getNetworkCapabilities(network);
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     private static boolean isPermanent(Exception error) {

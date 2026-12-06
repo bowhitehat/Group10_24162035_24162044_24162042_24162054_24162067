@@ -51,8 +51,8 @@ public interface ChatCacheDao {
     @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId AND deliveryState != 'FAILED' ORDER BY createdAtEpoch ASC")
     List<PendingMessage> pendingMessages(long accountId, long conversationId);
 
-    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED' AND nextAttemptAtEpoch <= :nowEpoch ORDER BY createdAtEpoch ASC")
-    List<PendingMessage> sendablePendingMessages(long accountId, long nowEpoch);
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED' ORDER BY conversationId ASC, createdAtEpoch ASC")
+    List<PendingMessage> pendingOutboxMessages(long accountId);
 
     @Query("SELECT MIN(nextAttemptAtEpoch) FROM pending_messages WHERE accountId = :accountId AND deliveryState != 'FAILED'")
     Long nextSendableAttemptAt(long accountId);
