@@ -44,7 +44,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-37.0'
       - run: bash gradlew testDebugUnitTest assembleDebugAndroidTest

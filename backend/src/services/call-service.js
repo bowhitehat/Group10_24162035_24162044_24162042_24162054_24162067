@@ -205,8 +205,11 @@ export class CallService {
     try {
       await db.beginTransaction();
       const [[call]] = await db.query(
-        `SELECT c.conversation_id, c.status, c.ended_at, (ch.id IS NOT NULL AND c.type = 'VIDEO') AS is_group
-         FROM calls c LEFT JOIN channels ch ON ch.conversation_id = c.conversation_id
+        `SELECT c.conversation_id, c.status, c.ended_at,
+                (c.type = 'VIDEO' AND EXISTS (
+                  SELECT 1 FROM channels ch WHERE ch.conversation_id = c.conversation_id
+                )) AS is_group
+         FROM calls c
          WHERE c.id = ? FOR UPDATE`, [callId],
       );
       if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
