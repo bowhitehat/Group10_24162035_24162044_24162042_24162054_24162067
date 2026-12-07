@@ -64,7 +64,7 @@ final class ZoloApi {
         sessionStore = new SecureSessionStore(context);
         credentials = sessionStore.load();
         deviceUid = DeviceIds.get(context);
-        String configuredUrl = context.getString(R.string.zolo_api_url);
+        String configuredUrl = UiUtils.apiUrl(context);
         baseUrl = configuredUrl.endsWith("/") ? configuredUrl : configuredUrl + "/";
 
         client = new OkHttpClient.Builder()

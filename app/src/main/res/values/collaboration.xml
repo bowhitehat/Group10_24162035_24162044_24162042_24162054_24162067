@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="collab_back">Quay lại</string>
     <string name="collab_refresh">Làm mới</string>
     <string name="collab_cancel">Hủy</string>

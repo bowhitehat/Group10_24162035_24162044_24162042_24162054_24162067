@@ -20,7 +20,7 @@
     <string name="conversation_empty">No conversations yet</string>
     <string name="chat_title">Chat</string>
     <string name="chat_active">Online</string>
-    <string name="chat_voice_call">Voice call</string>
+    <string name="chat_voice_call">Call</string>
     <string name="chat_video_call">Video call</string>
     <string name="chat_options">Chat options</string>
     <string name="chat_open_bubble">Open chat bubble</string>

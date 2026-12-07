@@ -10,6 +10,48 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendDirectory = Join-Path $projectRoot 'backend'
 
+function Test-LocalTcpPort([int]$LocalPort) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $client.Connect('127.0.0.1', $LocalPort)
+        return $true
+    } catch [System.Net.Sockets.SocketException] {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+if (Test-LocalTcpPort $Port) {
+    $existingBackend = $null
+    try {
+        $existingBackend = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 2
+    } catch {
+        throw "Cổng $Port đã được chương trình khác sử dụng. Hãy dừng chương trình đó hoặc chọn -Port khác."
+    }
+
+    if ($existingBackend.success -ne $true -or $existingBackend.data.status -ne 'ok') {
+        throw "Cổng $Port đã được sử dụng nhưng không phải Zolo backend khỏe mạnh. Hãy kiểm tra tiến trình đang giữ cổng."
+    }
+    if ($Migrate -or $Seed) {
+        throw 'Zolo backend đã chạy. Hãy dừng cửa sổ backend cũ trước khi dùng -Migrate hoặc -Seed.'
+    }
+    if ($Memory -and $existingBackend.data.database -ne 'memory') {
+        throw 'Zolo backend MySQL đã chạy. Hãy dừng cửa sổ backend cũ trước khi đổi sang -Memory.'
+    }
+    if (-not $Memory -and $existingBackend.data.database -ne 'mysql') {
+        throw 'Zolo backend Memory đã chạy. Hãy dừng cửa sổ backend cũ trước khi đổi sang MySQL.'
+    }
+    Write-Host "Zolo backend đã chạy tại http://localhost:$Port (database: $($existingBackend.data.database)). Không cần khởi động thêm."
+    return
+}
+
+$localTurnConfig = Join-Path $projectRoot '.local-runtime\zolo-turn\settings.env'
+if (-not $Memory -and -not $env:ZOLO_TURN_URLS -and -not $env:ZOLO_TURN_SECRET -and
+    (Test-Path -LiteralPath $localTurnConfig) -and (Test-LocalTcpPort 3478)) {
+    throw 'Cổng TURN 3478 đã được sử dụng. Hãy dừng backend/TURN cũ trước khi khởi động bản mới.'
+}
+
 $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
 $nodeExecutable = if ($nodeCommand) {
@@ -103,10 +145,15 @@ try {
 
     Write-Host "Zolo backend: http://localhost:$Port"
     Write-Host "Android Emulator API: http://10.0.2.2:$Port/api/v1"
+    $relayArgs = @()
+    if (-not $Memory -and -not $env:ZOLO_TURN_URLS -and -not $env:ZOLO_TURN_SECRET -and
+        (Test-Path -LiteralPath $localTurnConfig)) {
+        $relayArgs = @('--env-file=../.local-runtime/zolo-turn/settings.env', '--import=./scripts/lan-turn.mjs')
+    }
     if ($Memory) {
         & $nodeExecutable src/server.js
     } else {
-        & $nodeExecutable --watch src/server.js
+        & $nodeExecutable @relayArgs --watch src/server.js
     }
     if ($LASTEXITCODE -ne 0) { throw 'Khởi động backend thất bại.' }
 } finally {

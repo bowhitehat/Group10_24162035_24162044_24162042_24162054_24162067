@@ -82,7 +82,7 @@ final class ChatOutboxManager {
             scheduleOfflineProbe(request);
             return;
         }
-        ChatApi api = new ChatApi(request.context.getString(R.string.zolo_api_url), request.zoloApi);
+        ChatApi api = new ChatApi(UiUtils.apiUrl(request.context), request.zoloApi);
         Set<Long> temporarilyBlockedConversations = new HashSet<>();
         long now = System.currentTimeMillis();
         for (PendingMessage row : request.cache.pendingOutboxMessages()) {

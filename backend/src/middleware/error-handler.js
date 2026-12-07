@@ -5,7 +5,8 @@ export function notFoundHandler(request, _response, next) {
   next(new ApiError(404, 'ROUTE_NOT_FOUND', `Không tìm thấy ${request.method} ${request.path}`));
 }
 
-export function errorHandler(error, _request, response, _next) {
+export function errorHandler(error, _request, response, next) {
+  if (response.headersSent) return next(error);
   let normalized = error;
   if (error instanceof ZodError) {
     normalized = new ApiError(422, 'VALIDATION_ERROR', 'Dữ liệu chưa hợp lệ', error.issues);

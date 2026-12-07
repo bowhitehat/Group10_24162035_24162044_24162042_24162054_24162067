@@ -115,3 +115,29 @@ Test sử dụng repository bộ nhớ nên không cần MySQL.
 4. Dùng `POST /api/v1/auth/refresh` để xoay refresh token.
 
 Danh sách endpoint đầy đủ nằm trong [docs/API.md](docs/API.md).
+
+
+### Demo âm thanh và video qua HTTPS
+
+Đặt `ZOLO_TLS_CERT` và `ZOLO_TLS_KEY` thành đường dẫn tuyệt đối đến chứng chỉ và khóa TLS của máy demo trước khi chạy `run-backend.ps1`. Backend mở HTTPS trên cổng 3443. Chứng chỉ phải khớp tên máy hoặc IP truy cập và được thiết bị tin cậy. Với CA nội bộ cho LAN, cài chứng chỉ CA vào kho chứng chỉ người dùng trên thiết bị thử nghiệm. Bản Android debug hỗ trợ kho này và vẫn xác minh chứng chỉ cùng tên máy. Bản phát hành dùng kho tin cậy hệ thống. Nếu proxy HTTPS kết thúc TLS, cấu hình proxy chuyển tiếp cả `/web`, `/api/v1` và `/socket.io` (bao gồm WebSocket). Dùng URL API HTTPS trong cấu hình Android khi demo qua proxy.
+
+Mở `https://<host>:3443/web/` để đăng nhập bằng tài khoản demo trên trình duyệt. Trên Android debug, địa chỉ HTTP cổng 3000 dùng cùng host ở cổng HTTPS 3443 cho WebView cuộc gọi. Giữ bản sao lưu cả thư mục `private-uploads` (tệp mới) và `uploads` (ảnh công khai và tệp cũ) cùng với MySQL.
+
+Khi chạy demo với hai thiết bị và MySQL, kiểm tra gửi chữ, ảnh và thoại theo hai chiều. Tắt mạng ở một thiết bị, gửi tin, bật lại mạng và kiểm tra trạng thái gửi chờ, socket và tin nhắn trùng. Thử gọi thoại khi camera chưa được cấp, gọi video khi từ chối camera, rồi cấp quyền và gọi lại. Đổi tài khoản và kiểm tra URL tệp của hội thoại cũ bị từ chối nếu tài khoản mới không có quyền.
+
+### HTTPS cho điện thoại trong cùng mạng LAN
+
+Tại thư mục gốc, chạy ` .\setup-lan-tls.ps1 -LanIp 10.0.138.25 ` với IPv4 Wi-Fi hiện tại của máy chạy backend. Script tạo CA riêng cho máy và chứng chỉ máy chủ chứa IP trong SAN. Khi IP đổi, chạy lại script với IP mới và khởi động lại backend. Script dùng lại CA đã tạo.
+
+Khởi động lại backend ở chế độ development. Khi không đặt biến `ZOLO_TLS_CERT` và `ZOLO_TLS_KEY`, backend dùng chứng chỉ LAN trong `backend/certs/local`. Nếu các biến đang trỏ đến chứng chỉ cũ, bỏ chúng trong phiên PowerShell dùng để khởi động backend.
+
+Chép riêng `backend/certs/local/zolo-demo-ca.cer` vào điện thoại và cài ở **Cài đặt → Bảo mật → Cài đặt chứng chỉ → Chứng chỉ CA**. Dùng APK debug, kết nối cùng Wi-Fi và mở `https://10.0.138.25:3443/web/` để xác nhận chứng chỉ trước khi gọi. Chỉ chép tệp `.cer` sang thiết bị thử.
+
+Để thử bằng riêng ứng dụng Android debug mà không cài CA vào Android, chạy ` .\setup-lan-tls.ps1 -LanIp 10.0.138.25 -BundleDebugCa `, khởi động lại backend rồi build và cài lại APK debug. Cách này đưa chứng chỉ CA công khai vào cấu hình debug cho IP LAN, localhost IPv4 và emulator. Chrome vẫn dùng kho chứng chỉ của Android. Thư mục tài nguyên tạo cục bộ nằm trong `.local-runtime` và không đi vào bản release.
+
+
+### Khi hai bên đã nhấc máy nhưng chưa có hình hoặc tiếng
+
+Zolo thử thiết lập lại đường truyền WebRTC một lần khi ICE thất bại. Để có đường relay khi mạng chặn kết nối trực tiếp, có thể cấu hình TURN dùng thông tin đăng nhập có thời hạn. Đặt `ZOLO_TURN_URLS` và `ZOLO_TURN_SECRET` trong môi trường backend giống shared secret của máy chủ TURN. Có thể bật `ZOLO_TURN_RELAY_ONLY=true` để bắt buộc dùng relay trong lúc chẩn đoán.
+
+Để chạy demo Windows trong LAN, dùng `setup-lan-turn.ps1 -LanIp <IP-Wi-Fi-của-PC>` một lần rồi chạy `run-backend.ps1` như bình thường. Relay demo nghe TCP 3478, yêu cầu xác thực và chỉ chuyển tiếp giữa các phiên trên chính relay này. Cả hai thiết bị phải truy cập được IP đó trên cổng 3478. Thiết lập và khóa relay demo được lưu trong `.local-runtime`. Khi IP đổi, cập nhật cấu hình TLS và TURN cho IP mới trước khi khởi động lại backend.

@@ -42,13 +42,26 @@ export function createApp(container) {
   app.use(express.json({ limit: '512kb' }));
 
   const uploadDir = container.spaceIconStore?.directory ?? resolve(process.cwd(), 'uploads');
-  app.use('/uploads', express.static(uploadDir, {
-    fallthrough: false,
-    maxAge: '1h',
-  }));
+  const publicUploads = express.static(uploadDir, { maxAge: '1h' });
+  app.use('/uploads', (request, response, next) => {
+    const publicPath = /^\/(?:\d+-(?:avatar|cover)-[a-f0-9-]{36}\.(?:jpg|png|webp)|space-\d+-icon-[a-f0-9-]{36}\.jpg|stickers\/[a-z0-9_-]+\.(?:png|webp|gif|jpg))$/i;
+    if (publicPath.test(request.path)) return publicUploads(request, response, next);
+    next();
+  });
+  if (mediaService) {
+    app.use('/uploads', createMediaRouter({ mediaService, requireAuth, uploadDir, legacy: true }));
+  }
 
   const publicDir = resolve(process.cwd(), 'public');
-  app.use('/web', express.static(publicDir));
+  app.use('/web', express.static(publicDir, {
+    setHeaders(response, path) {
+      if (!path.endsWith('call.html')) return;
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('Content-Security-Policy',
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+      response.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+    },
+  }));
 
   app.use((request, response, next) => {
     request.id = request.headers['x-request-id'] || randomUUID();

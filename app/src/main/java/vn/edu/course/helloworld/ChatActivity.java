@@ -14,7 +14,6 @@ import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
-import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
@@ -82,7 +81,6 @@ public class ChatActivity extends AppCompatActivity {
     public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
     private static final String STATE_DRAFT = "zolo.chat.draft";
     private static final int REQ_PICK_ATTACHMENT = 201;
-    private static final int REQ_RECORD_AUDIO = 202;
     private static final int REQ_PICK_WALLPAPER = 203;
 
     private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(4);
@@ -123,7 +121,7 @@ public class ChatActivity extends AppCompatActivity {
     private ImageButton attachButton;
     private ImageButton voiceButton;
     private ImageButton voiceCancelButton;
-    private ImageButton audioCallButton;
+    private View audioCallButton;
     private ImageButton videoCallButton;
     private ImageButton moreButton;
     private ImageButton stickerButton;
@@ -134,6 +132,13 @@ public class ChatActivity extends AppCompatActivity {
     private View emojiContainer;
     private boolean isStickerPanelOpen = false;
     private boolean uploadingCustomSticker;
+    private boolean isRecordingVoice;
+    private final ActivityResultLauncher<String> voicePermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted && !isRecordingVoice) startVoiceRecording();
+                else if (!granted) Toast.makeText(this, R.string.voice_permission_denied, Toast.LENGTH_LONG).show();
+            });
+
     private final ActivityResultLauncher<Intent> stickerMaker = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
@@ -165,8 +170,6 @@ public class ChatActivity extends AppCompatActivity {
 
     private MediaRecorder mediaRecorder = null;
     private File voiceFile = null;
-    private boolean isRecordingVoice = false;
-    private static MediaPlayer activeMediaPlayer = null;
 
     private final Runnable typingStopRunnable = () -> {
         if (socketManager != null) socketManager.sendTyping(conversationId, false);
@@ -199,6 +202,7 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CallActivity.listenForIncoming(this);
         setContentView(R.layout.activity_chat);
 
         EdgeToEdge.enable(this);
@@ -280,6 +284,9 @@ public class ChatActivity extends AppCompatActivity {
         if (voiceCancelButton != null) voiceCancelButton.setOnClickListener(v -> cancelVoiceRecording());
         audioCallButton = findViewById(R.id.chatAudioCallButton);
         videoCallButton = findViewById(R.id.chatVideoCallButton);
+        if (spaceId > 0 && videoCallButton != null) {
+            videoCallButton.setContentDescription(getString(R.string.unispace_video_call));
+        }
 
         // Set avatar initial from name
         TextView avatarView = findViewById(R.id.chatAvatarText);
@@ -288,7 +295,7 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         zoloApi = ZoloApi.get(this);
-        String baseUrl = getString(R.string.zolo_api_url);
+        String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
         chatAccountId = chatCache.accountId();
@@ -531,7 +538,9 @@ public class ChatActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     uploadingCustomSticker = false;
                     if (isFinishing() || isDestroyed() || myUserId != LocalStickerStore.currentOwner(this)) return;
-                    if (bitmap != null) BITMAP_CACHE.put(adapter.resolveUrl(publicUrl), bitmap);
+                    if (bitmap != null && adapter.attachmentHeaders(adapter.resolveUrl(publicUrl)).isEmpty()) {
+                        BITMAP_CACHE.put(adapter.resolveUrl(publicUrl), bitmap);
+                    }
                     ChatApi.MessageDto message = new ChatApi.MessageDto();
                     message.id = -System.currentTimeMillis(); message.conversationId = conversationId;
                     message.senderId = myUserId; message.senderName = "Tôi"; message.type = "STICKER";
@@ -780,7 +789,7 @@ public class ChatActivity extends AppCompatActivity {
                 try {
                     zoloApi.updateFriendPreferences(targetUserId,
                             new ZoloApi.FriendPreferencesUpdate(null, null, false));
-                    ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), zoloApi);
+                    ChatApi chatApi = new ChatApi(UiUtils.apiUrl(this), zoloApi);
                     ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                     if (conv != null && !conv.otherMembers.isEmpty()) {
                         String realName = conv.otherMembers.get(0).displayName;
@@ -901,7 +910,7 @@ public class ChatActivity extends AppCompatActivity {
     private void createGroupFromChat(String groupName, java.util.List<Long> memberIds) {
         ZoloApi.IO.execute(() -> {
             try {
-                ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), zoloApi);
+                ChatApi chatApi = new ChatApi(UiUtils.apiUrl(this), zoloApi);
                 ChatApi.ConversationDto conv = chatApi.createGroup(groupName, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -1318,34 +1327,8 @@ public class ChatActivity extends AppCompatActivity {
             }
         }));
 
-        socketManager.setCallListener((call, caller) -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            String callerName = caller != null ? caller.optString("displayName", "Bạn bè") : "Bạn bè";
-            String callType = call != null ? call.optString("type", "AUDIO") : "AUDIO";
-            long callId = call != null ? call.optLong("id", 0) : 0;
-            long callerId = caller != null ? caller.optLong("id", 0) : 0;
-            String signalingRoomId = call != null ? call.optString("signalingRoomId", "") : "";
-            startActivity(CallActivity.newIntent(this, conversationId, callerId, callerName, callType, true, callId, signalingRoomId));
-        }));
-
         socketManager.connect();
         socketManager.joinConversation(this, conversationId);
-    }
-
-    private void showIncomingCallDialog(JSONObject call, JSONObject caller) {
-        String callerName = caller.optString("displayName", "Bạn bè");
-        String callType = call.optString("type", "AUDIO");
-        long callId = call.optLong("id", 0);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Cuộc gọi đến")
-                .setMessage(callerName + " đang gọi " + (callType.equals("VIDEO") ? "Video" : "Thoại") + "...")
-                .setPositiveButton("Trả lời", (dialog, which) -> {
-                    startActivity(CallActivity.newIntent(this, conversationId, caller.optLong("id", 0), callerName, callType, true, callId));
-                })
-                .setNegativeButton("Từ chối", (dialog, which) -> dialog.dismiss())
-                .setCancelable(false)
-                .show();
     }
 
     private void pickAttachment() {
@@ -1439,24 +1422,21 @@ public class ChatActivity extends AppCompatActivity {
         return new File(directory, safeName);
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_RECORD_AUDIO) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startVoiceRecording();
-            } else {
-                Toast.makeText(this, "Cần cấp quyền Micro để ghi âm thoại", Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
     private void toggleVoiceRecording() {
         if (isRecordingVoice) {
             stopAndSendVoice();
         } else {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+                if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)) {
+                    new AlertDialog.Builder(this)
+                            .setMessage(R.string.voice_permission_rationale)
+                            .setPositiveButton(R.string.media_allow,
+                                    (dialog, which) -> voicePermission.launch(Manifest.permission.RECORD_AUDIO))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                } else {
+                    voicePermission.launch(Manifest.permission.RECORD_AUDIO);
+                }
                 return;
             }
             startVoiceRecording();
@@ -1731,15 +1711,15 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        if (adapter != null) adapter.voicePlayer.release();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (activeMediaPlayer != null) {
-            try {
-                activeMediaPlayer.stop();
-                activeMediaPlayer.release();
-            } catch (Exception ignored) {}
-            activeMediaPlayer = null;
-        }
+        if (adapter != null) adapter.voicePlayer.release();
         if (socketManager != null) {
             socketManager.leaveConversation(this, conversationId);
             socketManager.clearChatListeners(this);
@@ -1754,6 +1734,7 @@ public class ChatActivity extends AppCompatActivity {
         private static final int TYPE_SENT = 1;
         private static final int TYPE_RECEIVED = 2;
         private final Context context;
+        private final VoiceMessagePlayer voicePlayer = new VoiceMessagePlayer();
         private final List<ChatApi.MessageDto> messages = new ArrayList<>();
         private final long myUserId;
         private final String apiBaseUrl;
@@ -1896,6 +1877,7 @@ public class ChatActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            voicePlayer.unbind(holder.itemView.findViewById(R.id.msgAudioContainer));
             ChatApi.MessageDto msg = messages.get(position);
             holder.itemView.setActivated(msg.id == highlightedMessageId);
             holder.itemView.setBackgroundColor(msg.id == highlightedMessageId
@@ -1961,7 +1943,8 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.VISIBLE);
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.playBtn.setOnClickListener(v -> playAudio(resolveUrl(msg.content), h.playBtn));
+                    String audio = resolveUrl(msg.content);
+                    voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
                 } else {
                     if (h.bubbleContainer != null) {
                         applySentBubbleBackground(h.bubbleContainer);
@@ -2022,7 +2005,8 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.VISIBLE);
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.playBtn.setOnClickListener(v -> playAudio(resolveUrl(msg.content), h.playBtn));
+                    String audio = resolveUrl(msg.content);
+                    voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
                 } else {
                     if (h.bubbleContainer != null) {
                         h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
@@ -2068,11 +2052,23 @@ public class ChatActivity extends AppCompatActivity {
             return apiBaseUrl + path;
         }
 
+        private java.util.Map<String, String> attachmentHeaders(String url) {
+            String prefix = apiBaseUrl + "/";
+            if (!url.startsWith(prefix)) return java.util.Collections.emptyMap();
+            String path = url.substring(prefix.length());
+            if (!path.matches("(?:api/v1/media/files|uploads)/[0-9]+_[a-fA-F0-9]{12}_[a-zA-Z0-9_.-]+")) {
+                return java.util.Collections.emptyMap();
+            }
+            String token = ZoloApi.get(context).getAccessToken();
+            return java.util.Collections.singletonMap("Authorization", "Bearer " + (token == null ? "" : token));
+        }
+
         private void bindImage(ImageView imageView, String path) {
             String fullUrl = resolveUrl(path);
             imageView.setTag(fullUrl);
 
-            Bitmap cached = BITMAP_CACHE.get(fullUrl);
+            java.util.Map<String, String> headers = attachmentHeaders(fullUrl);
+            Bitmap cached = headers.isEmpty() ? BITMAP_CACHE.get(fullUrl) : null;
             if (cached != null) {
                 imageView.setImageBitmap(cached);
                 return;
@@ -2093,41 +2089,34 @@ public class ChatActivity extends AppCompatActivity {
                     HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                     conn.setConnectTimeout(5000);
                     conn.setReadTimeout(10000);
+                    if (!headers.isEmpty()) {
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setUseCaches(false);
+                        conn.setRequestProperty("Authorization", headers.get("Authorization"));
+                    }
                     conn.setDoInput(true);
                     conn.connect();
                     try (InputStream input = conn.getInputStream()) {
                         Bitmap bitmap = BitmapFactory.decodeStream(input);
                         if (bitmap != null) {
-                            BITMAP_CACHE.put(fullUrl, bitmap);
+                            if (headers.isEmpty()) BITMAP_CACHE.put(fullUrl, bitmap);
                             imageView.post(() -> {
-                                if (fullUrl.equals(imageView.getTag())) {
+                                if (fullUrl.equals(imageView.getTag()) && headers.equals(attachmentHeaders(fullUrl))) {
                                     imageView.setImageBitmap(bitmap);
                                 }
                             });
                         }
+                    } finally {
+                        conn.disconnect();
                     }
                 } catch (Exception ignored) {}
             });
         }
 
-        private void playAudio(String audioUrl, ImageButton playBtn) {
-            try {
-                if (activeMediaPlayer != null) {
-                    activeMediaPlayer.stop();
-                    activeMediaPlayer.release();
-                    activeMediaPlayer = null;
-                }
-                activeMediaPlayer = new MediaPlayer();
-                activeMediaPlayer.setDataSource(audioUrl);
-                activeMediaPlayer.prepareAsync();
-                activeMediaPlayer.setOnPreparedListener(mp -> {
-                    mp.start();
-                    if (playBtn != null) playBtn.setImageResource(R.drawable.ic_pause);
-                });
-                activeMediaPlayer.setOnCompletionListener(mp -> {
-                    if (playBtn != null) playBtn.setImageResource(R.drawable.ic_play);
-                });
-            } catch (Exception ignored) {}
+        @Override
+        public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+            voicePlayer.unbind(holder.itemView.findViewById(R.id.msgAudioContainer));
+            super.onViewRecycled(holder);
         }
 
         @Override

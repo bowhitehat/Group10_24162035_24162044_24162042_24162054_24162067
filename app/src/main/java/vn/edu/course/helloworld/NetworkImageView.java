@@ -27,7 +27,7 @@ public class NetworkImageView extends AppCompatImageView {
 
     public void setImageUrl(@Nullable String value) {
         String resolvedUrl = ImageUrlResolver.resolve(value,
-                getContext().getString(R.string.zolo_api_url));
+                UiUtils.apiUrl(getContext()));
         requestedUrl = resolvedUrl;
         setImageDrawable(null);
         setVisibility(View.INVISIBLE);

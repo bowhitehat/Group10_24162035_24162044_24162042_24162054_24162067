@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="tv1_security_phone_unlinked">☎  Chưa liên kết số điện thoại</string>
     <string name="tv1_security_email_unlinked">✉  Chưa liên kết email</string>
     <string name="tv1_security_no_devices">Không có thiết bị đăng nhập</string>
