@@ -48,6 +48,11 @@ async function socketFor(actor) {
   return socket;
 }
 const ack = (socket, event, payload) => socket.timeout(3000).emitWithAck(event, payload);
+async function successfulAck(socket, event, payload) {
+  const response = await ack(socket, event, payload);
+  if (!response.success) throw new Error(`${event}: ${JSON.stringify(response.error)}`);
+  return response;
+}
 
 describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
   beforeAll(async () => {
@@ -167,8 +172,7 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
       expect((await answered).signal).toEqual(answer);
 
       const ending = event(callee, 'call:ended');
-      expect(await ack(caller, 'call:end', { callId, signalingRoomId }))
-        .toMatchObject({ success: true });
+      await successfulAck(caller, 'call:end', { callId, signalingRoomId });
       expect((await ending).call.status).toBe('ENDED');
     } finally {
       caller.disconnect();
@@ -198,8 +202,7 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     expect(relay.credential).toBe(createHmac('sha1', turnSecret).update(relay.username).digest('base64'));
     await firstInvite;
     expect((await ack(hidden, 'call:accept', { callId: restricted.id })).success).toBe(false);
-    expect(await ack(caller, 'call:end', { callId: restricted.id }))
-      .toMatchObject({ success: true });
+    await successfulAck(caller, 'call:end', { callId: restricted.id });
 
     await send(owner, 'post', '/spaces/' + spaceId + '/members', { username: 'ha.linh' }, 201);
     const invitations = [event(first, 'call:incoming'), event(hidden, 'call:incoming')];
@@ -318,7 +321,7 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
         expect((await relayed)[0]).toMatchObject({signalingRoomId:payload.signalingRoomId,signal});
       }
       const ended = event(b, 'call:ended');
-      expect(await ack(a, 'call:end', payload)).toMatchObject({success:true});
+      await successfulAck(a, 'call:end', payload);
       expect((await ended)[0].call.status).toBe('ENDED');
     }
     a.disconnect(); b.disconnect();
