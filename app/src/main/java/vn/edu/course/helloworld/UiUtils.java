@@ -61,6 +61,37 @@ final class UiUtils {
         }
     }
 
+    static boolean isEmulator() {
+        String fingerprint = Build.FINGERPRINT != null ? Build.FINGERPRINT : "";
+        String model = Build.MODEL != null ? Build.MODEL : "";
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER : "";
+        String brand = Build.BRAND != null ? Build.BRAND : "";
+        String device = Build.DEVICE != null ? Build.DEVICE : "";
+        String product = Build.PRODUCT != null ? Build.PRODUCT : "";
+        String hardware = Build.HARDWARE != null ? Build.HARDWARE : "";
+        return fingerprint.startsWith("generic")
+                || fingerprint.startsWith("unknown")
+                || model.contains("google_sdk")
+                || model.contains("Emulator")
+                || model.contains("Android SDK built for x86")
+                || manufacturer.contains("Genymotion")
+                || (brand.startsWith("generic") && device.startsWith("generic"))
+                || "google_sdk".equals(product)
+                || hardware.contains("goldfish")
+                || hardware.contains("ranchu");
+    }
+
+    static String apiUrl(Context context) {
+        String configured = context.getString(R.string.zolo_api_url);
+        if (configured.contains("10.0.2.2") && !isEmulator()) {
+            String lanUrl = context.getString(R.string.zolo_lan_api_url);
+            if (!lanUrl.trim().isEmpty()) {
+                return lanUrl.trim();
+            }
+        }
+        return configured;
+    }
+
     static String text(CharSequence value) {
         return value == null ? "" : value.toString().trim();
     }

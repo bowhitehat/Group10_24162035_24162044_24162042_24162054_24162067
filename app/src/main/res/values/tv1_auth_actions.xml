@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="tv1_local_network_required">Zolo cần quyền mạng cục bộ để kết nối backend trên máy tính.</string>
     <string name="tv1_name_required">Vui lòng nhập họ tên</string>
     <string name="tv1_username_invalid">Dùng 3–40 ký tự: chữ, số, dấu chấm hoặc gạch dưới</string>

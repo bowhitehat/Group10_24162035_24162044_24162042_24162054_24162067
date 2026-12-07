@@ -482,7 +482,7 @@ public class SettingsActivity extends AppCompatActivity {
         Toast.makeText(this, "Đang sao lưu tin nhắn…", Toast.LENGTH_SHORT).show();
         ZoloApi.IO.execute(() -> {
             try {
-                ChatApi chat = new ChatApi(getString(R.string.zolo_api_url), ZoloApi.get(this));
+                ChatApi chat = new ChatApi(UiUtils.apiUrl(this), ZoloApi.get(this));
                 List<ChatApi.ConversationDto> conversations = chat.listConversations();
                 try (OutputStream stream = getContentResolver().openOutputStream(destination)) {
                     if (stream == null) throw new IOException("Không mở được tệp đã chọn");

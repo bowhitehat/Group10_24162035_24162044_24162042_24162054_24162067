@@ -30,7 +30,8 @@ final class SharedSocketManager {
     private MessageListener messageListener;
     private TypingListener typingListener;
     private ReadListener readListener;
-    private CallListener callListener;
+    private volatile CallListener callListener;
+    private Object callOwner;
     private Long currentConversationId;
     private Object chatOwner;
 
@@ -79,7 +80,7 @@ final class SharedSocketManager {
 
     private SharedSocketManager(Context context) {
         api = ZoloApi.get(context);
-        serverUrl = context.getString(R.string.zolo_api_url)
+        serverUrl = UiUtils.apiUrl(context)
                 .replaceAll("/api/v1.*$", "");
     }
 
@@ -161,7 +162,16 @@ final class SharedSocketManager {
     void setMessageListener(MessageListener listener) { messageListener = listener; }
     void setTypingListener(TypingListener listener) { typingListener = listener; }
     void setReadListener(ReadListener listener) { readListener = listener; }
-    void setCallListener(CallListener listener) { callListener = listener; }
+    void setCallListener(Object owner, CallListener listener) {
+        callOwner = owner;
+        callListener = listener;
+    }
+
+    void clearCallListener(Object owner) {
+        if (callOwner != owner) return;
+        callListener = null;
+        callOwner = null;
+    }
 
     void clearChatListeners(Object owner) {
         if (chatOwner != owner) return;
@@ -169,7 +179,6 @@ final class SharedSocketManager {
         messageListener = null;
         typingListener = null;
         readListener = null;
-        callListener = null;
     }
 
     void joinConversation(Object owner, long conversationId) {

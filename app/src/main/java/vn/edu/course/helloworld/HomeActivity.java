@@ -61,6 +61,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CallActivity.listenForIncoming(this);
         api = ZoloApi.get(this);
         if (!api.hasSession()) {
             openLogin();
@@ -178,7 +179,7 @@ public class HomeActivity extends AppCompatActivity {
                     }
                     ZoloApi.IO.execute(() -> {
                         try {
-                            ChatApi chatApi = new ChatApi(getString(R.string.zolo_api_url), api);
+                            ChatApi chatApi = new ChatApi(UiUtils.apiUrl(HomeActivity.this), api);
                             ChatApi.ConversationDto conv = chatApi.getOrCreateDirect(friend.id);
                             cache.saveConversation(conv);
                             runOnUiThread(() -> {
@@ -600,7 +601,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void runWithLocalNetworkPermission(Runnable action) {
-        if (UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
+        if (UiUtils.requiresLocalNetworkPermission(this, UiUtils.apiUrl(this))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
                 != PackageManager.PERMISSION_GRANTED) {
             pendingNetworkAction = action;

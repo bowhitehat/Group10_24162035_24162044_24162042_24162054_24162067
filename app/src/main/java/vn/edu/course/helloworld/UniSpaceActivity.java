@@ -135,6 +135,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CallActivity.listenForIncoming(this);
         binding = ActivityUniSpaceBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
@@ -1855,6 +1856,10 @@ public class UniSpaceActivity extends AppCompatActivity {
                     startActivity(ChatActivity.newIntent(
                             this, conversationId, "# " + name, state.spaceId)));
         }
+        if (!manage && conversationId > 0 && channel.optBoolean("canSend", true)) {
+            dialog.setNeutralButton(R.string.unispace_video_call, (view, which) ->
+                    startActivity(CallActivity.newIntent(this, conversationId, 0, "# " + name, "VIDEO", false, 0)));
+        }
         if (manage) {
             dialog.setNeutralButton(getString(R.string.us_ui_manage), (view, which) -> {
                 String path = base + "/channels/" + channel.optLong("id");
@@ -2450,7 +2455,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     private void run(UniSpaceCommand command,Result success) { run(command,success,null); }
     private void run(UniSpaceCommand command,Result success,@Nullable Consumer<String> failure) {
         if (model.isBusy() || afterLocalNetworkPermission!=null) return;
-        if (UiUtils.requiresLocalNetworkPermission(this,getString(R.string.zolo_api_url))
+        if (UiUtils.requiresLocalNetworkPermission(this,UiUtils.apiUrl(this))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)!=PackageManager.PERMISSION_GRANTED) {
             // Permission UI is Activity-owned. The command itself already contains a copied form payload.
             afterLocalNetworkPermission=()->run(command,success,failure);

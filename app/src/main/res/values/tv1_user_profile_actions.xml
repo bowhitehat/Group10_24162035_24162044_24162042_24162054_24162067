@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="tv1_profile_chat_failed">Không thể mở hội thoại: %1$s</string>
     <string name="tv1_profile_handle_presence">@%1$s • %2$s</string>
     <string name="tv1_profile_custom_status">%1$s %2$s</string>

@@ -10,15 +10,16 @@ export class MediaService {
   }
 
   async authorizeMessage(messageId, userId, write = false) {
-    if (!this.pool || !messageId) return;
+    if (!messageId) return;
+    if (!this.pool) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
     const [[message]] = await this.pool.query('SELECT conversation_id, sender_id FROM messages WHERE id = ? AND deleted_at IS NULL', [messageId]);
-    if (!message || (write && message.sender_id !== userId)) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
+    if (!message || (write && String(message.sender_id) !== String(userId))) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
     await conversationAccess(this.pool, message.conversation_id, userId, write);
   }
 
   async authorizeAttachment(attachment, userId) {
     if (attachment.messageId) await this.authorizeMessage(attachment.messageId, userId);
-    else if (attachment.uploaderId !== userId) throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Không có quyền xem tệp này');
+    else if (String(attachment.uploaderId) !== String(userId)) throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Không có quyền xem tệp này');
   }
 
   inferType(mimeType) {
@@ -136,14 +137,23 @@ export class MediaService {
     return item || null;
   }
 
+  async getAttachmentByKey(key) {
+    if (!this.pool) return this.inMemoryAttachments.find(a => a.storageKey === key && !a.deletedAt);
+    const [[row]] = await this.pool.query(
+      'SELECT * FROM attachments WHERE storage_key = ? AND deleted_at IS NULL AND status = ?',
+      [key, 'READY'],
+    );
+    return row ? this._formatAttachment(row) : null;
+  }
+
   async linkAttachmentToMessage(attachmentId, messageId, uploaderId) {
     await this.authorizeMessage(messageId, uploaderId, true);
     if (this.pool) {
       await this.pool.query(
         `UPDATE attachments
          SET message_id = ?
-         WHERE id = ? AND (uploader_id = ? OR ? IS NULL)`,
-        [messageId, attachmentId, uploaderId, uploaderId || null]
+         WHERE id = ? AND uploader_id = ? AND deleted_at IS NULL AND (message_id IS NULL OR message_id = ?)`,
+        [messageId, attachmentId, uploaderId, messageId]
       );
       return true;
     }
@@ -165,7 +175,7 @@ export class MediaService {
         FROM attachments a
         INNER JOIN messages m ON m.id = a.message_id
         LEFT JOIN users u ON u.id = a.uploader_id
-        WHERE m.conversation_id = ? AND a.deleted_at IS NULL
+        WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL
       `;
       const params = [conversationId];
 

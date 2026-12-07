@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="collab_ui_vote_sending">Đang gửi bình chọn…</string>
     <string name="collab_ui_vote_retry">Chưa xác nhận được bình chọn. Chạm một lựa chọn để thử lại.</string>
     <plurals name="collab_ui_votes"><item quantity="one">%1$d phiếu</item><item quantity="other">%1$d phiếu</item></plurals>

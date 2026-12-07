@@ -59,11 +59,12 @@ public class ConversationListActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CallActivity.listenForIncoming(this);
         setContentView(R.layout.activity_conversation_list);
         UiUtils.applyEdgeToEdge(this, findViewById(R.id.convListRoot));
 
         zoloApi = ZoloApi.get(this);
-        String baseUrl = getString(R.string.zolo_api_url);
+        String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
 

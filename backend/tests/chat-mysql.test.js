@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createHmac, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import mysql from 'mysql2/promise';
@@ -22,6 +22,8 @@ const testUrl = process.env.ZOLO_TEST_MYSQL_URL;
 const schema = 'zolo_tv4_chat_' + randomUUID().replaceAll('-', '');
 let admin, pool, container, api, server, io, owner, member, outsider, statements;
 const sockets = [];
+const turnUrl = 'turn:127.0.0.1:3478?transport=tcp';
+const turnSecret = 'test-only-turn-secret-at-least-32-characters';
 async function send(actor, method, path, body, status = 200) {
   const pending = api[method]('/api/v1' + path).set('Authorization', 'Bearer ' + actor.accessToken);
   const response = await (body === undefined ? pending : pending.send(body)).expect(status);
@@ -60,7 +62,8 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     pool = createPool({...connection, name:schema, connectionLimit:6});
     const repository = new MySqlRepository(pool);
     await seedDemo(repository);
-    container = createContainer(testConfig({DB_MODE:'mysql', COLLABORATION_UNISPACE_ENABLED:'true'}),
+    container = createContainer(testConfig({DB_MODE:'mysql', COLLABORATION_UNISPACE_ENABLED:'true',
+        ZOLO_TURN_URLS:turnUrl, ZOLO_TURN_SECRET:turnSecret, ZOLO_TURN_RELAY_ONLY:'true'}),
       {repository, otpProvider:new CapturingOtpProvider()});
     const app = createApp(container);
     api = request(app);
@@ -104,6 +107,121 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     await expect(migrateChatSchema({query:async () => {throw new Error('DDL denied');}})).rejects.toThrow('DDL denied');
     await pool.query('DELETE FROM message_blocks');
   });
+
+  it('protects old and new attachment URLs with conversation membership', async () => {
+    const { conversationId } = await group();
+    const upload = await api.post('/api/v1/media/upload')
+      .set('Authorization', 'Bearer ' + owner.accessToken)
+      .attach('file', Buffer.from('voice'), 'sample.mp3').expect(201);
+    const file = upload.body.data;
+    const legacyPath = '/uploads/' + file.storageKey;
+    const privateFile = 'private-uploads/' + file.storageKey;
+    const legacyFile = 'uploads/' + file.storageKey;
+    const get = (path, actor) => api.get(path).set('Authorization', 'Bearer ' + actor.accessToken);
+    try {
+      await api.get(legacyPath).expect(401);
+      await get(file.publicUrl, member).expect(403);
+      const message = await send(owner, 'post', `/conversations/${conversationId}/messages`,
+        { content: file.publicUrl, type: 'AUDIO', attachmentId: file.id }, 201);
+      await get(file.publicUrl, member).expect(200);
+      await mkdir('uploads', { recursive: true });
+      await rename(privateFile, legacyFile);
+      await get(legacyPath, member).set('Range', 'bytes=0-1').expect(206);
+      await get(file.publicUrl, outsider).expect(403);
+      await pool.query('UPDATE messages SET deleted_at = NOW(3) WHERE id = ?', [message.id]);
+      await get(file.publicUrl, member).expect(403);
+    } finally {
+      await rm(privateFile, { force: true });
+      await rm(legacyFile, { force: true });
+    }
+  });
+
+  it.each(['AUDIO', 'VIDEO'])('relays %s call signaling between two users', async (type) => {
+    const caller = await socketFor(owner);
+    const callee = await socketFor(member);
+    const event = (socket, name) => once(socket, name, { signal: AbortSignal.timeout(5000) })
+      .then(([data]) => data);
+    try {
+      const ringing = event(caller, 'call:initiated');
+      const incoming = event(callee, 'call:incoming');
+      caller.emit('call:initiate', { targetUserId: member.user.id, type });
+      const [{ call }, notification] = await Promise.all([ringing, incoming]);
+      expect(notification.call.id).toBe(call.id);
+      expect(call.type).toBe(type);
+
+      const { id: callId, signalingRoomId } = call;
+      const accepting = event(caller, 'call:accepted');
+      callee.emit('call:accept', { callId, signalingRoomId });
+      expect((await accepting).call.status).toBe('ACTIVE');
+
+      const offered = event(callee, 'call:signal');
+      const offer = { type: 'offer', sdp: 'test-offer' };
+      caller.emit('call:signal', { signalingRoomId, signal: offer });
+      expect((await offered).signal).toEqual(offer);
+
+      const answered = event(caller, 'call:signal');
+      const answer = { type: 'answer', sdp: 'test-answer' };
+      callee.emit('call:signal', { signalingRoomId, signal: answer });
+      expect((await answered).signal).toEqual(answer);
+
+      const ending = event(callee, 'call:ended');
+      caller.emit('call:end', { callId, signalingRoomId });
+      expect((await ending).call.status).toBe('ENDED');
+    } finally {
+      caller.disconnect();
+      callee.disconnect();
+    }
+  }, 20000);
+
+  it('invites the full UniSpace channel and relays media only to the selected peer', async () => {
+    const { spaceId, conversationId } = await group();
+    const hidden = await socketFor(outsider);
+    const caller = await socketFor(owner);
+    const first = await socketFor(member);
+    const event = (socket, name) => once(socket, name, { signal: AbortSignal.timeout(5000) })
+      .then(([data]) => data);
+    const firstInvite = event(first, 'call:incoming');
+    const firstReady = event(caller, 'call:ready');
+    expect((await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' })).success).toBe(true);
+    const { call: restricted, iceServers, iceTransportPolicy } = await firstReady;
+    expect(iceTransportPolicy).toBe('relay');
+    expect(iceServers).toHaveLength(1);
+    const [relay] = iceServers;
+    const [expires, userId] = relay.username.split(':');
+    expect(Number(userId)).toBe(owner.user.id);
+    expect(Number(expires)).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    expect(relay.urls).toEqual([turnUrl]);
+    expect(relay.credential).toBe(createHmac('sha1', turnSecret).update(relay.username).digest('base64'));
+    await firstInvite;
+    expect((await ack(hidden, 'call:accept', { callId: restricted.id })).success).toBe(false);
+    await ack(caller, 'call:end', { callId: restricted.id });
+
+    await send(owner, 'post', '/spaces/' + spaceId + '/members', { username: 'ha.linh' }, 201);
+    const invitations = [event(first, 'call:incoming'), event(hidden, 'call:incoming')];
+    expect((await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' })).success).toBe(true);
+    const [{ call }, second] = await Promise.all(invitations);
+    expect(call.isGroup).toBe(true);
+    expect(call.participants).toHaveLength(3);
+    expect(second.call.id).toBe(call.id);
+    expect((await ack(first, 'call:accept', { callId: call.id })).success).toBe(true);
+    expect((await ack(hidden, 'call:accept', { callId: call.id })).success).toBe(true);
+
+    const signal = { type: 'offer', sdp: 'to-one-device' };
+    const anotherPeer = vi.fn();
+    hidden.on('call:signal', anotherPeer);
+    const received = event(first, 'call:signal');
+    await ack(caller, 'call:signal', { callId: call.id, signalingRoomId: call.signalingRoomId,
+      targetUserId: member.user.id, signal });
+    expect((await received).signal).toEqual(signal);
+    expect(anotherPeer).not.toHaveBeenCalled();
+    const left = event(hidden, 'call:peer-left');
+    await ack(first, 'call:end', { callId: call.id });
+    expect((await left).call.status).toBe('ACTIVE');
+    await ack(caller, 'call:end', { callId: call.id });
+    const ended = event(hidden, 'call:ended');
+    await ack(hidden, 'call:end', { callId: call.id });
+    expect((await ended).call.status).toBe('ENDED');
+  }, 20000);
 
   it('applies both directions of DIRECT blocking without blocking GROUP over REST or Socket.IO', async () => {
     const {conversationId} = await group();

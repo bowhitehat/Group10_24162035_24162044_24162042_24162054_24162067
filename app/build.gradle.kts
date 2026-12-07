@@ -1,9 +1,47 @@
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.Properties
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+
 plugins {
     alias(libs.plugins.android.application)
 }
 
+abstract class DetectLanIpv4 : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String {
+        val ignored = listOf("wsl", "vethernet", "vmware", "vmnet", "virtualbox", "vbox",
+            "hyper-v", "docker", "loopback", "tailscale", "zerotier", "tap", "tun", "bluetooth")
+        var bestScore = -1
+        var bestIp = ""
+        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }.getOrNull()
+            ?: return ""
+        for (iface in interfaces) {
+            val up = runCatching { iface.isUp && !iface.isLoopback && !iface.isVirtual }.getOrDefault(false)
+            if (!up) continue
+            val label = "${iface.name} ${iface.displayName}".lowercase()
+            if (ignored.any { label.contains(it) }) continue
+            val score = when {
+                label.contains("wi-fi") || label.contains("wifi")
+                    || label.contains("wlan") || label.contains("wireless") -> 3
+                label.contains("eth") || label.contains("en") || label.contains("lan") -> 2
+                else -> 1
+            }
+            for (addr in iface.inetAddresses) {
+                if (addr is Inet4Address && addr.isSiteLocalAddress && !addr.isLoopbackAddress) {
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestIp = addr.hostAddress ?: ""
+                    }
+                }
+            }
+        }
+        return bestIp
+    }
+}
+
+val localTlsResources = rootProject.file(".local-runtime/android-lan-tls")
 val localSettings = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -11,6 +49,8 @@ val localSettings = Properties().apply {
 fun setting(name: String): String? = (providers.gradleProperty(name).orNull
     ?: localSettings.getProperty(name))?.trim()?.takeIf { it.isNotEmpty() }
 
+val detectedLanIp = providers.of(DetectLanIpv4::class.java) {}.get()
+val zoloLanApiUrl = if (detectedLanIp.isNotEmpty()) "http://$detectedLanIp:3000/api/v1" else ""
 val zoloApiUrl = setting("zoloApiUrl") ?: "http://10.0.2.2:3000/api/v1"
 val releaseApiUrl = setting("zoloReleaseApiUrl")
 val releaseStoreFile = setting("zoloSigningStoreFile")
@@ -40,6 +80,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         resValue("string", "zolo_api_url", zoloApiUrl)
+        resValue("string", "zolo_lan_api_url", zoloLanApiUrl)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         javaCompileOptions {
@@ -59,10 +100,18 @@ android {
             }
         }
     }
+    if (localTlsResources.isDirectory) {
+        sourceSets.getByName("debug").res.srcDir(localTlsResources)
+    }
     buildTypes {
+        debug {
+            manifestPlaceholders["zoloDebugNetworkSecurityConfig"] =
+                if (localTlsResources.isDirectory) "@xml/zolo_lan_tls" else "@xml/debug_network_security_config"
+        }
         release {
             resValue("string", "zolo_api_url",
                 releaseApiUrl ?: "https://invalid.example/api/v1")
+            resValue("string", "zolo_lan_api_url", "")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("zoloRelease")
             optimization {
                 enable = true

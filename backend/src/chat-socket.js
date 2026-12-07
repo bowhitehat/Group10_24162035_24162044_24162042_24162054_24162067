@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { chatId, chatMessageInput } from './utils/chat-input.js';
@@ -5,6 +6,7 @@ import { ApiError } from './utils/api-error.js';
 
 export function setupChatSocket(io, container) {
   const { config, repository, chatService, callService } = container;
+  const pendingCallLeaves = new Map();
 
   async function authenticate(socket) {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
@@ -142,105 +144,137 @@ export function setupChatSocket(io, container) {
       }
     });
 
-    // --- TV5 WebRTC Call Signaling events ---
-    socket.on('call:initiate', async ({ conversationId, targetUserId, type = 'AUDIO' }) => {
-      try {
-        if (!callService) {
-          return socket.emit('call:error', { message: 'Dịch vụ cuộc gọi không khả dụng' });
+    const room = call => `call:${call.signalingRoomId}`;
+    async function participant(callId) {
+      const call = await callService.getCallById(Number(callId), userId);
+      if (!call || call.endedAt || !call.participants.some(p => Number(p.userId) === userId)) {
+        throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn không thể tham gia cuộc gọi này');
+      }
+      return call;
+    }
+    const leaveKey = call => `${call.id}:${userId}`;
+    function cancelPendingLeave(call) {
+      const key = leaveKey(call);
+      clearTimeout(pendingCallLeaves.get(key));
+      pendingCallLeaves.delete(key);
+    }
+    function joinCall(call) {
+      if (socket.data.joinedCall && socket.data.joinedCall.id !== call.id) {
+        throw new ApiError(409, 'CALL_BUSY', 'Bạn đang trong cuộc gọi khác');
+      }
+      cancelPendingLeave(call);
+      socket.data.joinedCall = call;
+      socket.join(room(call));
+      const iceServers = [];
+      if (config.turn) {
+        const username = `${Math.floor(Date.now() / 1000) + 3600}:${userId}`;
+        iceServers.push({ urls: config.turn.urls, username,
+          credential: createHmac('sha1', config.turn.secret).update(username).digest('base64') });
+      }
+      socket.emit('call:ready', { call, userId, iceServers,
+        iceTransportPolicy: config.turn?.relayOnly ? 'relay' : 'all' });
+    }
+    function onCall(event, handler) {
+      socket.on(event, async (payload = {}, ack) => {
+        try {
+          if (!callService || !payload || typeof payload !== 'object') return;
+          await authenticate(socket);
+          await handler(payload);
+          if (typeof ack === 'function') ack({ success: true });
+        } catch (error) {
+          socket.emit('call:error', { code: error.code, message: error.message });
+          if (typeof ack === 'function') ack({ success: false });
         }
-
-        const call = await callService.initiateCall({
-          startedBy: userId,
-          conversationId: conversationId ? Number(conversationId) : null,
-          targetUserId: targetUserId ? Number(targetUserId) : null,
-          type,
-        });
-
-        socket.join(`call:${call.signalingRoomId}`);
-
-        // Notify caller
-        socket.emit('call:initiated', { call });
-
-        // Notify callee in their personal room and conversation room
-        const calleeId = targetUserId || (call.participants && call.participants.find(p => p.userId !== userId)?.userId);
-        const callerInfo = {
-          id: socket.user?.id || userId,
-          displayName: socket.user?.displayName || 'Người dùng',
-          username: socket.user?.username,
-          avatarUrl: socket.user?.avatarUrl,
-        };
-
-        if (calleeId) {
-          io.to(`user:${calleeId}`).emit('call:incoming', {
-            call,
-            caller: callerInfo,
-          });
-        }
-        if (call.conversationId || conversationId) {
-          socket.to(`conversation:${call.conversationId || conversationId}`).emit('call:incoming', {
-            call,
-            caller: callerInfo,
-          });
-        }
-      } catch (err) {
-        socket.emit('call:error', {
-          code: err.code || 'CALL_FAILED',
-          message: err.message || 'Không thể tạo cuộc gọi',
-        });
-      }
-    });
-
-    socket.on('call:ringing', ({ callId, signalingRoomId }) => {
-      if (signalingRoomId) {
-        socket.join(`call:${signalingRoomId}`);
-        socket.to(`call:${signalingRoomId}`).emit('call:ringing', { callId, userId });
-      }
-    });
-
-    socket.on('call:accept', async ({ callId, signalingRoomId }) => {
-      try {
-        if (!callService) return;
-        const call = await callService.acceptCall(Number(callId), userId);
-        const roomId = signalingRoomId || call.signalingRoomId;
-        socket.join(`call:${roomId}`);
-        io.to(`call:${roomId}`).emit('call:accepted', { call, acceptedBy: userId });
-      } catch (err) {
-        socket.emit('call:error', { message: err.message || 'Không thể chấp nhận cuộc gọi' });
-      }
-    });
-
-    socket.on('call:decline', async ({ callId, signalingRoomId, reason }) => {
-      try {
-        if (!callService) return;
-        const call = await callService.declineCall(Number(callId), userId);
-        const roomId = signalingRoomId || call.signalingRoomId;
-        io.to(`call:${roomId}`).emit('call:declined', { callId, reason, declinedBy: userId });
-        socket.leave(`call:${roomId}`);
-      } catch (err) {
-        socket.emit('call:error', { message: err.message || 'Lỗi từ chối cuộc gọi' });
-      }
-    });
-
-    // Relay WebRTC signaling (Offer, Answer, ICE candidates)
-    socket.on('call:signal', ({ signalingRoomId, signal }) => {
-      if (!signalingRoomId || !signal) return;
-      socket.to(`call:${signalingRoomId}`).emit('call:signal', {
-        signalingRoomId,
-        senderId: userId,
-        signal,
       });
+    }
+
+    onCall('call:initiate', async ({ conversationId, targetUserId, type = 'AUDIO' }) => {
+      if (socket.data.joinedCall) throw new ApiError(409, 'CALL_BUSY', 'Bạn đang trong cuộc gọi khác');
+      const call = await callService.initiateCall({
+        startedBy: userId,
+        conversationId: Number(conversationId) || null,
+        targetUserId: Number(targetUserId) || null,
+        type,
+      });
+      joinCall(call);
+      socket.emit('call:initiated', { call });
+      const caller = {
+        id: userId,
+        displayName: socket.user?.displayName || 'Người dùng',
+        username: socket.user?.username,
+        avatarUrl: socket.user?.avatarUrl,
+      };
+      for (const entry of call.participants) {
+        if (entry.status === 'RINGING') io.to(`user:${entry.userId}`).emit('call:incoming', { call, caller });
+      }
     });
 
-    socket.on('call:end', async ({ callId, signalingRoomId }) => {
-      try {
-        if (!callService) return;
-        const call = await callService.endCall(Number(callId), userId);
-        const roomId = signalingRoomId || call.signalingRoomId;
-        io.to(`call:${roomId}`).emit('call:ended', { call, endedBy: userId });
-        socket.leave(`call:${roomId}`);
-      } catch (err) {
-        socket.emit('call:error', { message: err.message || 'Lỗi kết thúc cuộc gọi' });
+    onCall('call:ringing', async ({ callId }) => {
+      const call = await participant(callId);
+      socket.to(room(call)).emit('call:ringing', { callId, userId });
+    });
+
+    onCall('call:accept', async ({ callId }) => {
+      if (socket.data.joinedCall && Number(socket.data.joinedCall.id) !== Number(callId)) {
+        throw new ApiError(409, 'CALL_BUSY', 'Bạn đang trong cuộc gọi khác');
       }
+      await participant(callId);
+      const call = await callService.acceptCall(Number(callId), userId);
+      joinCall(call);
+      socket.to(room(call)).emit('call:peer-joined', { call, userId });
+      if (!call.isGroup) io.to(room(call)).emit('call:accepted', { call, acceptedBy: userId });
+    });
+
+    onCall('call:signal', ({ callId, signalingRoomId, targetUserId, signal }) => {
+      if (!socket.data.joinedCall || signalingRoomId !== socket.data.joinedCall.signalingRoomId
+          || (callId != null && Number(callId) !== Number(socket.data.joinedCall.id)) || !signal) return;
+      if (socket.data.joinedCall.isGroup && !targetUserId) return;
+      const peers = io.sockets.adapter.rooms.get(room(socket.data.joinedCall)) ?? [];
+      for (const id of peers) {
+        const target = io.sockets.sockets.get(id);
+        if (!target || target.userId === userId || (targetUserId && target.userId !== Number(targetUserId))) continue;
+        target.emit('call:signal', { callId: socket.data.joinedCall.id, signalingRoomId, senderId: userId, signal });
+      }
+    });
+
+    async function leaveCall(callId, declined) {
+      await participant(callId);
+      const call = await (declined ? callService.declineCall(Number(callId), userId)
+        : callService.endCall(Number(callId), userId));
+      if (call.endedAt) {
+        io.to(room(call)).emit(declined ? 'call:declined' : 'call:ended', { call, callId });
+        for (const id of io.sockets.adapter.rooms.get(room(call)) ?? []) {
+          const peer = io.sockets.sockets.get(id);
+          if (peer) peer.data.joinedCall = null;
+        }
+        io.in(room(call)).socketsLeave(room(call));
+        // Ringing clients have not yet joined the signaling room.
+        for (const p of call.participants) {
+          if (p.status === 'RINGING') io.to(`user:${p.userId}`).emit('call:ended', { call, callId });
+        }
+      } else {
+        socket.to(room(call)).emit('call:peer-left', { call, userId });
+      }
+      if (socket.data.joinedCall?.id === call.id) socket.data.joinedCall = null;
+      socket.leave(room(call));
+    }
+    onCall('call:decline', ({ callId }) => leaveCall(callId, true));
+    onCall('call:end', ({ callId }) => leaveCall(callId, false));
+    socket.on('disconnecting', () => {
+      const call = socket.data.joinedCall;
+      if (!call?.isGroup) return;
+      const otherDevice = [...(io.sockets.adapter.rooms.get(room(call)) ?? [])]
+        .some(id => id !== socket.id && io.sockets.sockets.get(id)?.userId === userId);
+      if (otherDevice) return;
+      socket.to(room(call)).emit('call:peer-left', { userId });
+      cancelPendingLeave(call);
+      const timeout = setTimeout(async () => {
+        pendingCallLeaves.delete(leaveKey(call));
+        try { await leaveCall(call.id, false); }
+        catch (error) { if (![403, 409, 404].includes(error.status)) console.error(error); }
+      }, 20000);
+      timeout.unref();
+      pendingCallLeaves.set(leaveKey(call), timeout);
     });
   });
 }
