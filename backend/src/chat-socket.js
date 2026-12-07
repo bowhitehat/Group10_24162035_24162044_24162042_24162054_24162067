@@ -182,8 +182,9 @@ export function setupChatSocket(io, container) {
           await handler(payload);
           if (typeof ack === 'function') ack({ success: true });
         } catch (error) {
-          socket.emit('call:error', { code: error.code, message: error.message });
-          if (typeof ack === 'function') ack({ success: false });
+          const failure = { code: error.code || 'CALL_FAILED', message: error.message };
+          socket.emit('call:error', failure);
+          if (typeof ack === 'function') ack({ success: false, error: failure });
         }
       });
     }

@@ -144,14 +144,16 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     try {
       const ringing = event(caller, 'call:initiated');
       const incoming = event(callee, 'call:incoming');
-      caller.emit('call:initiate', { targetUserId: member.user.id, type });
+      expect(await ack(caller, 'call:initiate', { targetUserId: member.user.id, type }))
+        .toMatchObject({ success: true });
       const [{ call }, notification] = await Promise.all([ringing, incoming]);
       expect(notification.call.id).toBe(call.id);
       expect(call.type).toBe(type);
 
       const { id: callId, signalingRoomId } = call;
       const accepting = event(caller, 'call:accepted');
-      callee.emit('call:accept', { callId, signalingRoomId });
+      expect(await ack(callee, 'call:accept', { callId, signalingRoomId }))
+        .toMatchObject({ success: true });
       expect((await accepting).call.status).toBe('ACTIVE');
 
       const offered = event(callee, 'call:signal');
@@ -165,7 +167,8 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
       expect((await answered).signal).toEqual(answer);
 
       const ending = event(callee, 'call:ended');
-      caller.emit('call:end', { callId, signalingRoomId });
+      expect(await ack(caller, 'call:end', { callId, signalingRoomId }))
+        .toMatchObject({ success: true });
       expect((await ending).call.status).toBe('ENDED');
     } finally {
       caller.disconnect();
@@ -182,7 +185,8 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
       .then(([data]) => data);
     const firstInvite = event(first, 'call:incoming');
     const firstReady = event(caller, 'call:ready');
-    expect((await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' })).success).toBe(true);
+    expect(await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' }))
+      .toMatchObject({ success: true });
     const { call: restricted, iceServers, iceTransportPolicy } = await firstReady;
     expect(iceTransportPolicy).toBe('relay');
     expect(iceServers).toHaveLength(1);
@@ -194,11 +198,13 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     expect(relay.credential).toBe(createHmac('sha1', turnSecret).update(relay.username).digest('base64'));
     await firstInvite;
     expect((await ack(hidden, 'call:accept', { callId: restricted.id })).success).toBe(false);
-    await ack(caller, 'call:end', { callId: restricted.id });
+    expect(await ack(caller, 'call:end', { callId: restricted.id }))
+      .toMatchObject({ success: true });
 
     await send(owner, 'post', '/spaces/' + spaceId + '/members', { username: 'ha.linh' }, 201);
     const invitations = [event(first, 'call:incoming'), event(hidden, 'call:incoming')];
-    expect((await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' })).success).toBe(true);
+    expect(await ack(caller, 'call:initiate', { conversationId, type: 'VIDEO' }))
+      .toMatchObject({ success: true });
     const [{ call }, second] = await Promise.all(invitations);
     expect(call.isGroup).toBe(true);
     expect(call.participants).toHaveLength(3);
@@ -293,13 +299,14 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     const event = (socket, name) => once(socket, name, {signal:AbortSignal.timeout(3000)});
     for (const type of ['AUDIO', 'VIDEO']) {
       const initiated = event(a, 'call:initiated'), incoming = event(b, 'call:incoming');
-      a.emit('call:initiate', {conversationId:direct.id,targetUserId:member.user.id,type});
+      expect(await ack(a, 'call:initiate', {conversationId:direct.id,targetUserId:member.user.id,type}))
+        .toMatchObject({success:true});
       const [[started], [notification]] = await Promise.all([initiated, incoming]);
       expect(started.call.type).toBe(type);
       expect(notification.call.id).toBe(started.call.id);
       const accepted = event(a, 'call:accepted');
       const payload = {callId:started.call.id,signalingRoomId:started.call.signalingRoomId};
-      b.emit('call:accept', payload);
+      expect(await ack(b, 'call:accept', payload)).toMatchObject({success:true});
       expect((await accepted)[0].acceptedBy).toBe(member.user.id);
       for (const [sender, receiver, signal] of [
         [a,b,{type:'offer',sdp:'test-offer'}],
@@ -311,7 +318,7 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
         expect((await relayed)[0]).toMatchObject({signalingRoomId:payload.signalingRoomId,signal});
       }
       const ended = event(b, 'call:ended');
-      a.emit('call:end', payload);
+      expect(await ack(a, 'call:end', payload)).toMatchObject({success:true});
       expect((await ended)[0].call.status).toBe('ENDED');
     }
     a.disconnect(); b.disconnect();
