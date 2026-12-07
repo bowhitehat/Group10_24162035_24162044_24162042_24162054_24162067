@@ -87,9 +87,15 @@ export class CallService {
           [resolvedConvId, startedBy, callType, signalingRoomId],
         );
         callId = result.insertId;
+        // Use the database clock for both joined_at and left_at. The API host and
+        // MySQL server may have different clocks (for example in CI or on LAN).
+        await db.query(
+          "INSERT INTO call_participants (call_id, user_id, status, joined_at) VALUES (?, ?, 'JOINED', NOW(3))",
+          [callId, startedBy],
+        );
         await db.query(
           'INSERT INTO call_participants (call_id, user_id, status, joined_at) VALUES ?',
-          [[[callId, startedBy, 'JOINED', new Date()], ...invitees.map(id => [callId, id, 'RINGING', null])]],
+          [invitees.map(id => [callId, id, 'RINGING', null])],
         );
         await db.commit();
       } catch (error) {
