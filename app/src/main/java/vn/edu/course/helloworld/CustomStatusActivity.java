@@ -76,7 +76,7 @@ public class CustomStatusActivity extends AppCompatActivity {
                 api.updateStatus(new ZoloApi.StatusUpdate(text, emoji, presence, expiresAt));
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, clear ? "Đã xóa trạng thái" : "Đã lưu trạng thái",
+                    Toast.makeText(this, clear ? R.string.tv1_status_cleared : R.string.tv1_status_saved,
                             Toast.LENGTH_SHORT).show();
                     finish();
                 });
@@ -116,13 +116,13 @@ public class CustomStatusActivity extends AppCompatActivity {
         if (binding == null) return;
         String text = UiUtils.text(binding.statusTextInput.getText());
         String emoji = UiUtils.text(binding.statusEmojiInput.getText());
-        binding.statusPreviewText.setText(text.isEmpty() ? "Bạn đang làm gì?" : text);
-        binding.statusPreviewEmoji.setText(emoji.isEmpty() ? "💬" : emoji);
+        binding.statusPreviewText.setText(text.isEmpty() ? getString(R.string.tv1_status_prompt) : text);
+        binding.statusPreviewEmoji.setText(emoji.isEmpty() ? getString(R.string.tv1_status_emoji_default) : emoji);
         String presence = selectedPresence();
-        String label = "Đang hoạt động";
-        if ("IDLE".equals(presence)) label = "Đang rảnh";
-        else if ("DO_NOT_DISTURB".equals(presence)) label = "Không làm phiền";
-        else if ("INVISIBLE".equals(presence)) label = "Ẩn trạng thái online";
+        int label = R.string.tv1_status_active;
+        if ("IDLE".equals(presence)) label = R.string.tv1_status_idle;
+        else if ("DO_NOT_DISTURB".equals(presence)) label = R.string.tv1_status_dnd;
+        else if ("INVISIBLE".equals(presence)) label = R.string.tv1_status_invisible;
         binding.statusPreviewPresence.setText(label);
     }
 

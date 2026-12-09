@@ -1,6 +1,7 @@
 package vn.edu.course.helloworld;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -30,7 +31,7 @@ import java.util.List;
 import vn.edu.course.helloworld.databinding.ActivityHomeBinding;
 
 public class HomeActivity extends AppCompatActivity {
-    private static final String[] LABELS = {"Không gắn nhãn", "Gia đình", "Bạn học", "Công việc"};
+    private static final String[] LABELS = {null, "Gia đình", "Bạn học", "Công việc"};
     private static final String STATE_SECTION = "home.selectedSection";
 
     private ActivityHomeBinding binding;
@@ -54,8 +55,7 @@ public class HomeActivity extends AppCompatActivity {
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
                 else if (!granted) Toast.makeText(this,
-                        "Zolo cần quyền mạng cục bộ để đọc danh bạ từ backend.",
-                        Toast.LENGTH_LONG).show();
+                        R.string.tv1_local_network_required, Toast.LENGTH_LONG).show();
             });
 
     @Override
@@ -190,8 +190,9 @@ public class HomeActivity extends AppCompatActivity {
                         } catch (Exception e) {
                             runOnUiThread(() -> {
                                 if (!isUsable()) return;
-                                Toast.makeText(HomeActivity.this, "Không thể mở chat: "
-                                        + e.getMessage(), Toast.LENGTH_SHORT).show();
+                                Toast.makeText(HomeActivity.this, getString(
+                                        R.string.tv1_home_open_chat_failed, e.getMessage()),
+                                        Toast.LENGTH_SHORT).show();
                             });
                         }
                     });
@@ -289,11 +290,11 @@ public class HomeActivity extends AppCompatActivity {
         requestActionInProgress = true;
         ZoloApi.IO.execute(() -> {
             try {
-                api.sendFriendRequest(user.id, "USERNAME", "Mình thấy bạn trong gợi ý của Zolo.");
+                api.sendFriendRequest(user.id, "USERNAME", getString(R.string.tv1_home_suggestion_note));
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, "Đã gửi lời mời tới " + displayName(user),
+                    Toast.makeText(this, getString(R.string.tv1_request_sent_to, displayName(user)),
                             Toast.LENGTH_SHORT).show();
                     loadDashboard();
                 });
@@ -316,10 +317,10 @@ public class HomeActivity extends AppCompatActivity {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
                     String name = request.requester == null
-                            ? "người dùng" : displayName(request.requester);
-                    Toast.makeText(this, accept
-                                    ? "Bạn và " + name + " đã là bạn bè"
-                                    : "Đã từ chối lời mời của " + name,
+                            ? getString(R.string.tv1_home_unknown_user) : displayName(request.requester);
+                    Toast.makeText(this, getString(accept
+                                    ? R.string.tv1_home_friend_accepted
+                                    : R.string.tv1_home_friend_declined, name),
                             Toast.LENGTH_SHORT).show();
                     loadDashboard();
                 });
@@ -332,12 +333,13 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void confirmCancelRequest(ZoloApi.FriendRequestDto request) {
-        String name = request.addressee == null ? "người dùng này" : displayName(request.addressee);
+        String name = request.addressee == null ? getString(R.string.tv1_home_this_user)
+                : displayName(request.addressee);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Thu hồi lời mời?")
-                .setMessage("Lời mời gửi tới " + name + " sẽ bị hủy.")
-                .setNegativeButton("Giữ lại", null)
-                .setPositiveButton("Thu hồi", (dialog, which) -> cancelRequest(request.id))
+                .setTitle(R.string.tv1_home_revoke_title)
+                .setMessage(getString(R.string.tv1_home_revoke_message, name))
+                .setNegativeButton(R.string.tv1_home_keep, null)
+                .setPositiveButton(R.string.tv1_home_revoke, (dialog, which) -> cancelRequest(request.id))
                 .show();
     }
 
@@ -350,7 +352,7 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, "Đã thu hồi lời mời", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.tv1_home_revoked, Toast.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -368,14 +370,15 @@ public class HomeActivity extends AppCompatActivity {
         content.setPadding(padding, 0, padding, 0);
 
         EditText aliasInput = new EditText(this);
-        aliasInput.setHint("Tên gợi nhớ chỉ mình bạn thấy");
+        aliasInput.setHint(R.string.tv1_home_alias_hint);
         aliasInput.setText(friend.alias);
         content.addView(aliasInput, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Spinner labelSpinner = new Spinner(this);
         labelSpinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, LABELS));
+                android.R.layout.simple_spinner_dropdown_item,
+                getResources().getStringArray(R.array.tv1_friend_labels)));
         int selected = 0;
         for (int index = 1; index < LABELS.length; index++) {
             if (LABELS[index].equals(friend.label)) selected = index;
@@ -385,18 +388,17 @@ public class HomeActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         CheckBox favorite = new CheckBox(this);
-        favorite.setText("Đánh dấu bạn bè yêu thích");
+        favorite.setText(R.string.tv1_home_favorite);
         favorite.setChecked(friend.favorite);
         content.addView(favorite);
 
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Quản lý " + displayName(friend))
+                .setTitle(getString(R.string.tv1_home_manage_friend, displayName(friend)))
                 .setView(content)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Lưu", (dialog, which) -> updateFriendPreferences(
+                .setNegativeButton(R.string.tv1_home_cancel, null)
+                .setPositiveButton(R.string.tv1_home_save, (dialog, which) -> updateFriendPreferences(
                         friend.id, nullable(UiUtils.text(aliasInput.getText())),
-                        labelSpinner.getSelectedItemPosition() == 0
-                                ? null : String.valueOf(labelSpinner.getSelectedItem()),
+                        LABELS[labelSpinner.getSelectedItemPosition()],
                         favorite.isChecked()))
                 .show();
     }
@@ -412,7 +414,7 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, "Đã lưu thiết lập bạn bè", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.tv1_home_friend_saved, Toast.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -453,7 +455,8 @@ public class HomeActivity extends AppCompatActivity {
     private void renderOwnProfile() {
         if (myProfile == null) return;
         binding.profileName.setText(myProfile.displayName);
-        binding.profileHandle.setText("@" + myProfile.username + " • " + presenceLabel(myProfile));
+        binding.profileHandle.setText(getString(R.string.tv1_home_handle_presence,
+                myProfile.username, presenceLabel(myProfile)));
         binding.profileAvatar.setText(ProfileFormatter.initials(myProfile.displayName));
         binding.profileAvatarImage.setImageUrl(myProfile.avatarUrl);
         binding.profileCoverImage.setImageUrl(myProfile.coverUrl);
@@ -475,11 +478,12 @@ public class HomeActivity extends AppCompatActivity {
             text.append(notification.readAt == null ? "● " : "• ")
                     .append(notification.title).append("\n   ").append(notification.body);
         }
-        if (text.length() == 0) text.append("Bạn chưa có thông báo mới.");
+        if (text.length() == 0) text.append(getString(R.string.tv1_home_no_notifications));
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Thông báo")
+                .setTitle(R.string.tv1_home_notifications)
                 .setMessage(text.toString())
-                .setPositiveButton("Đã xem", (dialog, which) -> markNotificationsRead())
+                .setPositiveButton(R.string.tv1_home_read_notifications,
+                        (dialog, which) -> markNotificationsRead())
                 .show();
     }
 
@@ -525,8 +529,10 @@ public class HomeActivity extends AppCompatActivity {
                     if (!isUsable()) return;
                     Intent share = new Intent(Intent.ACTION_SEND);
                     share.setType("text/plain");
-                    share.putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Zolo: " + link.url);
-                    startActivity(Intent.createChooser(share, "Mời bạn qua"));
+                    share.putExtra(Intent.EXTRA_TEXT,
+                            getString(R.string.tv1_share_profile_text, link.url));
+                    startActivity(Intent.createChooser(share,
+                            getString(R.string.tv1_home_share_invite)));
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> Toast.makeText(this,
@@ -546,7 +552,7 @@ public class HomeActivity extends AppCompatActivity {
     private String displayName(ZoloApi.UserDto user) {
         if (user.alias != null && !user.alias.trim().isEmpty()) return user.alias;
         if (user.displayName != null && !user.displayName.trim().isEmpty()) return user.displayName;
-        return user.username == null ? "Người dùng Zolo" : user.username;
+        return user.username == null ? getString(R.string.tv1_zolo_user) : user.username;
     }
 
     private String presenceLabel(ZoloApi.UserDto user) {
@@ -583,10 +589,10 @@ public class HomeActivity extends AppCompatActivity {
 
     private void confirmLogout() {
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Đăng xuất khỏi Zolo?")
-                .setMessage("Bạn vẫn có thể đăng nhập lại bằng số điện thoại hoặc email.")
-                .setNegativeButton("Ở lại", null)
-                .setPositiveButton("Đăng xuất", (dialog, which) -> {
+                .setTitle(R.string.tv1_home_logout_title)
+                .setMessage(R.string.tv1_home_logout_message)
+                .setNegativeButton(R.string.tv1_home_stay, null)
+                .setPositiveButton(R.string.tv1_home_logout, (dialog, which) -> {
                     binding.logoutButton.setEnabled(false);
                     ZoloApi.IO.execute(() -> {
                         try { api.logout(); }
@@ -600,6 +606,7 @@ public class HomeActivity extends AppCompatActivity {
                 }).show();
     }
 
+    @SuppressLint("InlinedApi") // Runtime guard is inside requiresLocalNetworkPermission.
     private void runWithLocalNetworkPermission(Runnable action) {
         if (UiUtils.requiresLocalNetworkPermission(this, UiUtils.apiUrl(this))
                 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)

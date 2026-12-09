@@ -17,6 +17,7 @@ public class ZoloApplication extends Application {
         AppCompatDelegate.setDefaultNightMode(nightMode);
         String language = SettingsPreferences.getString(this, SettingsPreferences.LANGUAGE, "vi");
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language));
+        ZoloFirebaseMessagingService.createChannel(this);
 
         // Recover durable outbox rows after process death. The manager verifies
         // the captured account and session again before any network request.

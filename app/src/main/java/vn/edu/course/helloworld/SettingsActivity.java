@@ -102,48 +102,48 @@ public class SettingsActivity extends AppCompatActivity {
 
     private String title() {
         switch (page) {
-            case "storage": return "Dữ liệu trên máy";
-            case "notifications": return "Thông báo";
-            case "messages": return "Tin nhắn";
-            case "quick_replies": return "Tin nhắn nhanh";
-            case "calls": return "Cuộc gọi";
-            case "contacts": return "Danh bạ";
-            case "appearance": return "Giao diện và ngôn ngữ";
-            case "accounts": return "Chuyển tài khoản";
-            case "about": return "Thông tin về Zolo";
-            default: return "Cài đặt";
+            case "storage": return getString(R.string.tv1_settings_label_8);
+            case "notifications": return getString(R.string.tv1_settings_label_12);
+            case "messages": return getString(R.string.tv1_settings_label_14);
+            case "quick_replies": return getString(R.string.tv1_settings_label_85);
+            case "calls": return getString(R.string.tv1_settings_label_16);
+            case "contacts": return getString(R.string.tv1_settings_label_18);
+            case "appearance": return getString(R.string.tv1_settings_label_20);
+            case "accounts": return getString(R.string.tv1_settings_label_25);
+            case "about": return getString(R.string.tv1_settings_label_23);
+            default: return getString(R.string.tv1_settings_label_0);
         }
     }
 
     private void showMain() {
         profileCard();
-        section("Tài khoản của bạn");
+        section(getString(R.string.tv1_settings_label_2));
         LinearLayout account = group();
-        row(account, "Tài khoản và bảo mật", "Mật khẩu, OTP, số điện thoại, thiết bị",
+        row(account, getString(R.string.tv1_settings_label_3), getString(R.string.tv1_settings_label_4),
                 R.drawable.ic_shield_outline, () -> open(SecurityActivity.class));
-        row(account, "Quyền riêng tư", "Ai có thể tìm thấy và liên hệ bạn",
+        row(account, getString(R.string.tv1_settings_label_5), getString(R.string.tv1_settings_label_6),
                 R.drawable.ic_lock_outline, () -> open(PrivacyActivity.class));
-        section("Ứng dụng");
+        section(getString(R.string.tv1_settings_label_7));
         LinearLayout app = group();
-        row(app, "Dữ liệu trên máy", "Xem dung lượng và dọn bộ nhớ đệm",
+        row(app, getString(R.string.tv1_settings_label_8), getString(R.string.tv1_settings_label_9),
                 R.drawable.ic_delete, () -> navigate("storage"));
-        row(app, "Sao lưu tin nhắn văn bản", "Lưu bản sao các tin nhắn lên tệp của bạn",
+        row(app, getString(R.string.tv1_settings_label_10), getString(R.string.tv1_settings_label_11),
                 R.drawable.ic_chat_outline, this::chooseMessageBackupFile);
-        row(app, "Thông báo", "Lời mời kết bạn và cảnh báo đăng nhập",
+        row(app, getString(R.string.tv1_settings_label_12), getString(R.string.tv1_settings_label_13),
                 R.drawable.ic_notifications, () -> navigate("notifications"));
-        row(app, "Tin nhắn", "Tin nhắn nhanh và cách gửi tin",
+        row(app, getString(R.string.tv1_settings_label_14), getString(R.string.tv1_settings_label_15),
                 R.drawable.ic_chat_outline, () -> navigate("messages"));
-        row(app, "Cuộc gọi", "Quyền thiết bị và tài khoản bị chặn",
+        row(app, getString(R.string.tv1_settings_label_16), getString(R.string.tv1_settings_label_17),
                 R.drawable.ic_call, () -> navigate("calls"));
-        row(app, "Danh bạ", "Bạn bè Zolo và nguồn tìm kiếm",
+        row(app, getString(R.string.tv1_settings_label_18), getString(R.string.tv1_settings_label_19),
                 R.drawable.ic_contacts, () -> navigate("contacts"));
-        row(app, "Giao diện và ngôn ngữ", "Cỡ chữ theo điện thoại, tiếng Việt",
+        row(app, getString(R.string.tv1_settings_label_20), getString(R.string.tv1_settings_label_21),
                 R.drawable.ic_palette, () -> navigate("appearance"));
-        section("Thông tin");
+        section(getString(R.string.tv1_settings_label_22));
         LinearLayout info = group();
-        row(info, "Thông tin về Zolo", "Phiên bản và cài đặt ứng dụng",
+        row(info, getString(R.string.tv1_settings_label_23), getString(R.string.tv1_settings_label_24),
                 R.drawable.ic_profile, () -> navigate("about"));
-        row(info, "Chuyển tài khoản", "Chọn tài khoản đã lưu hoặc tài khoản mẫu",
+        row(info, getString(R.string.tv1_settings_label_25), getString(R.string.tv1_settings_label_26),
                 R.drawable.ic_add_person, () -> navigate("accounts"));
     }
 
@@ -171,9 +171,9 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, -2, 1);
         textParams.leftMargin = dp(16);
         row.addView(text, textParams);
-        text.addView(label("Hồ sơ của bạn", 13, false, R.color.zolo_text_secondary));
+        text.addView(label(getString(R.string.tv1_settings_label_47), 13, false, R.color.zolo_text_secondary));
         TextView name = label(getSharedPreferences("zolo_profile", MODE_PRIVATE)
-                .getString("name", "Tài khoản Zolo"), 19, true, R.color.zolo_text);
+                .getString("name", getString(R.string.tv1_settings_label_48)), 19, true, R.color.zolo_text);
         profileNameView = name;
         text.addView(name);
         row.addView(chevron());
@@ -200,23 +200,23 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void showStorage() {
-        TextView usage = label("Đang tính dung lượng…", 26, true, R.color.zolo_text);
+        TextView usage = label(getString(R.string.tv1_settings_label_108), 26, true, R.color.zolo_text);
         content.addView(usage);
-        TextView detail = label("Dữ liệu cục bộ của Zolo trên điện thoại này", 14,
+        TextView detail = label(getString(R.string.tv1_settings_label_109), 14,
                 false, R.color.zolo_text_secondary);
         detail.setPadding(0, dp(5), 0, dp(14));
         content.addView(detail);
-        section("Bộ nhớ đệm");
+        section(getString(R.string.tv1_settings_label_49));
         LinearLayout cache = group();
-        TextView cacheSize = row(cache, "Tệp tạm", "Đang tính…", R.drawable.ic_delete,
+        TextView cacheSize = row(cache, getString(R.string.tv1_settings_label_50), getString(R.string.tv1_settings_label_51), R.drawable.ic_delete,
                 this::confirmClearCache);
-        section("Quản lý dữ liệu");
+        section(getString(R.string.tv1_settings_label_52));
         LinearLayout data = group();
-        row(data, "Mở cài đặt bộ nhớ Android", "Xem dữ liệu và quyền của ứng dụng",
+        row(data, getString(R.string.tv1_settings_label_53), getString(R.string.tv1_settings_label_54),
                 R.drawable.us_ic_settings, this::openSystemAppSettings);
-        row(data, "Sao lưu tin nhắn văn bản", "Xuất nội dung tin nhắn thành tệp .txt",
+        row(data, getString(R.string.tv1_settings_label_10), getString(R.string.tv1_settings_label_55),
                 R.drawable.ic_chat_outline, this::chooseMessageBackupFile);
-        TextView note = label("Dọn bộ nhớ đệm không xóa tài khoản hay tin nhắn trên server.",
+        TextView note = label(getString(R.string.tv1_settings_label_56),
                 13, false, R.color.zolo_text_secondary);
         note.setPadding(dp(4), dp(16), dp(4), 0);
         content.addView(note);
@@ -234,15 +234,15 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void confirmClearCache() {
         new MaterialAlertDialogBuilder(this)
-                .setTitle(SettingsText.get(this, "Dọn bộ nhớ đệm?"))
-                .setMessage(SettingsText.get(this, "Chỉ xóa tệp tạm trên máy. Dữ liệu tài khoản và tin nhắn trên server vẫn được giữ."))
-                .setNegativeButton(SettingsText.get(this, "Hủy"), null)
-                .setPositiveButton(SettingsText.get(this, "Dọn dẹp"), (dialog, which) -> ZoloApi.IO.execute(() -> {
+                .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_111)))
+                .setMessage(SettingsText.get(this, getString(R.string.tv1_settings_label_112)))
+                .setNegativeButton(SettingsText.get(this, getString(R.string.tv1_settings_label_113)), null)
+                .setPositiveButton(SettingsText.get(this, getString(R.string.tv1_settings_label_114)), (dialog, which) -> ZoloApi.IO.execute(() -> {
                     clearChildren(getCacheDir());
                     clearChildren(getExternalCacheDir());
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
-                        Toast.makeText(this, SettingsText.get(this, "Đã dọn bộ nhớ đệm"), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_115)), Toast.LENGTH_SHORT).show();
                         content.removeAllViews();
                         showStorage();
                     });
@@ -250,46 +250,46 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void showNotifications() {
-        section("Kết bạn");
+        section(getString(R.string.tv1_settings_label_57));
         LinearLayout social = group();
-        toggle(social, "Lời mời kết bạn", "Báo khi có lời mời mới",
+        toggle(social, getString(R.string.tv1_settings_label_58), getString(R.string.tv1_settings_label_59),
                 SettingsPreferences.FRIEND_REQUESTS, true);
-        toggle(social, "Đã chấp nhận kết bạn", "Báo khi lời mời được đồng ý",
+        toggle(social, getString(R.string.tv1_settings_label_60), getString(R.string.tv1_settings_label_61),
                 SettingsPreferences.FRIEND_ACCEPTED, true);
-        section("Bảo mật");
+        section(getString(R.string.tv1_settings_label_62));
         LinearLayout security = group();
-        toggle(security, "Cảnh báo đăng nhập", "Thông báo khi tài khoản đăng nhập",
+        toggle(security, getString(R.string.tv1_settings_label_63), getString(R.string.tv1_settings_label_64),
                 SettingsPreferences.LOGIN_ALERTS, true);
-        section("Hiển thị");
+        section(getString(R.string.tv1_settings_label_65));
         LinearLayout display = group();
-        toggle(display, "Xem trước nội dung", "Hiện nội dung trên thông báo của Zolo",
+        toggle(display, getString(R.string.tv1_settings_label_66), getString(R.string.tv1_settings_label_67),
                 SettingsPreferences.NOTIFICATION_PREVIEW, true);
-        row(display, "Quyền thông báo Android", "Mở cài đặt thông báo của điện thoại",
+        row(display, getString(R.string.tv1_settings_label_68), getString(R.string.tv1_settings_label_69),
                 R.drawable.ic_notifications, this::openSystemNotificationSettings);
-        note("Các lựa chọn này áp dụng cho thông báo do Zolo hiển thị trên thiết bị này.");
+        note(getString(R.string.tv1_settings_label_36));
     }
 
     private void showMessages() {
-        section("Bong bóng chat");
+        section(getString(R.string.tv1_settings_label_71));
         LinearLayout bubbles = group();
-        toggle(bubbles, "Dùng bong bóng chat", "Mở cuộc trò chuyện nổi trên ứng dụng khác",
+        toggle(bubbles, getString(R.string.tv1_settings_label_72), getString(R.string.tv1_settings_label_73),
                 SettingsPreferences.BUBBLE_CHAT, true);
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            row(bubbles, "Quyền bong bóng Android", "Cho phép Zolo hiển thị bong bóng trên điện thoại",
+            row(bubbles, getString(R.string.tv1_settings_label_74), getString(R.string.tv1_settings_label_75),
                     R.drawable.ic_chat_outline, () -> ChatBubbleManager.openSystemSettings(this));
         }
-        note("Trong cuộc trò chuyện, mở menu và chọn Mở bong bóng chat.");
-        section("Soạn tin");
+        note(getString(R.string.tv1_settings_label_76));
+        section(getString(R.string.tv1_settings_label_70));
         LinearLayout compose = group();
-        row(compose, "Quản lý tin nhắn nhanh", "Tạo câu trả lời; gõ / trong ô chat để chọn",
+        row(compose, getString(R.string.tv1_settings_label_77), getString(R.string.tv1_settings_label_78),
                 R.drawable.ic_chat_outline, () -> navigate("quick_replies"));
-        toggle(compose, "Gửi khi bấm Enter", "Dùng Enter để gửi, Shift + Enter để xuống dòng",
+        toggle(compose, getString(R.string.tv1_settings_label_79), getString(R.string.tv1_settings_label_80),
                 SettingsPreferences.SEND_WITH_ENTER, false);
-        section("Quyền riêng tư");
+        section(getString(R.string.tv1_settings_label_5));
         LinearLayout privacy = group();
-        row(privacy, "Trạng thái đã xem", "Chọn có cho người khác thấy đã đọc hay không",
+        row(privacy, getString(R.string.tv1_settings_label_81), getString(R.string.tv1_settings_label_82),
                 R.drawable.ic_shield_outline, () -> open(PrivacyActivity.class));
-        row(privacy, "Tài khoản đã chặn", "Xem và bỏ chặn người dùng",
+        row(privacy, getString(R.string.tv1_settings_label_83), getString(R.string.tv1_settings_label_84),
                 R.drawable.ic_lock_outline, () -> open(BlockedUsersActivity.class));
     }
 
@@ -298,14 +298,14 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, dp(54));
         com.google.android.material.button.MaterialButton add =
                 new com.google.android.material.button.MaterialButton(this);
-        add.setText(SettingsText.get(this, "+  Thêm tin nhắn nhanh"));
+        add.setText(SettingsText.get(this, getString(R.string.tv1_settings_label_110)));
         add.setOnClickListener(v -> editQuickReply(-1));
         content.addView(add, buttonParams);
         if (replies.isEmpty()) {
-            note("Chưa có tin nhắn nhanh. Tạo một câu trả lời để dùng trong cuộc trò chuyện.");
+            note(getString(R.string.tv1_settings_label_37));
             return;
         }
-        section("Đã lưu trên điện thoại này");
+        section(getString(R.string.tv1_settings_label_86));
         LinearLayout list = group();
         for (int index = 0; index < replies.size(); index++) {
             final int position = index;
@@ -321,10 +321,10 @@ public class SettingsActivity extends AppCompatActivity {
         fields.setOrientation(LinearLayout.VERTICAL);
         fields.setPadding(dp(22), 0, dp(22), 0);
         EditText shortcut = new EditText(this);
-        shortcut.setHint(SettingsText.get(this, "Lệnh tắt, ví dụ: xinchao"));
+        shortcut.setHint(SettingsText.get(this, getString(R.string.tv1_settings_label_116)));
         shortcut.setSingleLine(true);
         EditText message = new EditText(this);
-        message.setHint(SettingsText.get(this, "Nội dung tin nhắn"));
+        message.setHint(SettingsText.get(this, getString(R.string.tv1_settings_label_117)));
         message.setMinLines(2);
         fields.addView(shortcut);
         fields.addView(message);
@@ -333,11 +333,11 @@ public class SettingsActivity extends AppCompatActivity {
             message.setText(replies.get(index).message);
         }
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(SettingsText.get(this, index < 0 ? "Thêm tin nhắn nhanh" : "Sửa tin nhắn nhanh"))
+                .setTitle(SettingsText.get(this, index < 0 ? getString(R.string.tv1_settings_label_118) : getString(R.string.tv1_settings_label_119)))
                 .setView(fields)
-                .setNegativeButton(SettingsText.get(this, "Hủy"), null)
-                .setPositiveButton(SettingsText.get(this, "Lưu"), null);
-        if (index >= 0) dialog.setNeutralButton(SettingsText.get(this, "Xóa"), (ignored, which) -> {
+                .setNegativeButton(SettingsText.get(this, getString(R.string.tv1_settings_label_113)), null)
+                .setPositiveButton(SettingsText.get(this, getString(R.string.tv1_settings_label_120)), null);
+        if (index >= 0) dialog.setNeutralButton(SettingsText.get(this, getString(R.string.tv1_settings_label_121)), (ignored, which) -> {
             replies.remove(index);
             SettingsPreferences.saveQuickReplies(this, replies);
             content.removeAllViews();
@@ -349,16 +349,16 @@ public class SettingsActivity extends AppCompatActivity {
                     String key = UiUtils.text(shortcut.getText()).replaceFirst("^/", "");
                     String value = UiUtils.text(message.getText());
                     if (!key.matches("[a-zA-Z0-9_]{1,24}")) {
-                        shortcut.setError(SettingsText.get(this, "Chỉ dùng chữ, số hoặc _, tối đa 24 ký tự"));
+                        shortcut.setError(SettingsText.get(this, getString(R.string.tv1_settings_label_122)));
                         return;
                     }
                     if (value.isEmpty()) {
-                        message.setError(SettingsText.get(this, "Nhập nội dung tin nhắn"));
+                        message.setError(SettingsText.get(this, getString(R.string.tv1_settings_label_123)));
                         return;
                     }
                     for (int i = 0; i < replies.size(); i++) {
                         if (i != index && replies.get(i).shortcut.equalsIgnoreCase(key)) {
-                            shortcut.setError(SettingsText.get(this, "Lệnh tắt này đã tồn tại"));
+                            shortcut.setError(SettingsText.get(this, getString(R.string.tv1_settings_label_124)));
                             return;
                         }
                     }
@@ -373,49 +373,49 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void showCalls() {
-        section("Quyền và an toàn");
+        section(getString(R.string.tv1_settings_label_87));
         LinearLayout calls = group();
-        row(calls, "Camera, micro và thông báo", "Quản lý quyền cuộc gọi trong Android",
+        row(calls, getString(R.string.tv1_settings_label_88), getString(R.string.tv1_settings_label_89),
                 R.drawable.ic_call, this::openSystemAppSettings);
-        row(calls, "Người dùng đã chặn", "Quản lý tài khoản không thể liên hệ bạn",
+        row(calls, getString(R.string.tv1_settings_label_90), getString(R.string.tv1_settings_label_91),
                 R.drawable.ic_lock_outline, () -> open(BlockedUsersActivity.class));
-        note("Chất lượng và giao diện cuộc gọi do module Cuộc gọi của nhóm quản lý.");
+        note(getString(R.string.tv1_settings_label_38));
     }
 
     private void showContacts() {
-        section("Bạn bè Zolo");
+        section(getString(R.string.tv1_settings_label_92));
         LinearLayout contacts = group();
-        row(contacts, "Mở danh bạ", "Xem bạn bè, lời mời và gợi ý",
+        row(contacts, getString(R.string.tv1_settings_label_93), getString(R.string.tv1_settings_label_94),
                 R.drawable.ic_contacts, () -> {
                     Intent intent = new Intent(this, HomeActivity.class);
                     intent.putExtra("open_contacts", true);
                     startActivity(intent);
                 });
-        row(contacts, "Nguồn tìm kiếm và kết bạn", "Số điện thoại, email, username và QR",
+        row(contacts, getString(R.string.tv1_settings_label_95), getString(R.string.tv1_settings_label_96),
                 R.drawable.ic_search, () -> open(PrivacyActivity.class));
-        note("Danh bạ Zolo lấy từ server. Quyền đọc danh bạ điện thoại chưa được ứng dụng sử dụng.");
+        note(getString(R.string.tv1_settings_label_39));
     }
 
     private void showAppearance() {
-        section("Giao diện");
+        section(getString(R.string.tv1_settings_label_97));
         LinearLayout display = group();
-        row(display, "Chế độ hiển thị", themeLabel(), R.drawable.ic_palette,
+        row(display, getString(R.string.tv1_settings_label_98), themeLabel(), R.drawable.ic_palette,
                 this::chooseTheme);
-        row(display, "Cỡ chữ trên điện thoại", "Mở cài đặt hiển thị của Android",
+        row(display, getString(R.string.tv1_settings_label_99), getString(R.string.tv1_settings_label_100),
                 R.drawable.ic_palette, () -> startActivity(
                         new Intent(Settings.ACTION_DISPLAY_SETTINGS)));
-        section("Ngôn ngữ");
+        section(getString(R.string.tv1_settings_label_101));
         LinearLayout language = group();
-        row(language, "Ngôn ngữ ứng dụng", languageLabel(),
+        row(language, getString(R.string.tv1_settings_label_102), languageLabel(),
                 R.drawable.ic_chat_outline, this::chooseLanguage);
-        note("Cỡ chữ trong ứng dụng thay đổi theo cài đặt của máy.");
+        note(getString(R.string.tv1_settings_label_103));
     }
 
     private String themeLabel() {
         String mode = SettingsPreferences.getString(this, SettingsPreferences.THEME_MODE, "system");
-        if ("light".equals(mode)) return "Sáng";
-        if ("dark".equals(mode)) return "Tối";
-        return "Theo hệ thống";
+        if ("light".equals(mode)) return getString(R.string.tv1_settings_label_104);
+        if ("dark".equals(mode)) return getString(R.string.tv1_settings_label_105);
+        return getString(R.string.tv1_settings_label_106);
     }
 
     private String languageLabel() {
@@ -425,12 +425,12 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void chooseTheme() {
         String[] values = {"system", "light", "dark"};
-        String[] labels = {SettingsText.get(this, "Theo hệ thống"),
-                SettingsText.get(this, "Sáng"), SettingsText.get(this, "Tối")};
+        String[] labels = {SettingsText.get(this, getString(R.string.tv1_settings_label_106)),
+                SettingsText.get(this, getString(R.string.tv1_settings_label_104)), SettingsText.get(this, getString(R.string.tv1_settings_label_105))};
         String current = SettingsPreferences.getString(this, SettingsPreferences.THEME_MODE, "system");
         int selected = java.util.Arrays.asList(values).indexOf(current);
         new MaterialAlertDialogBuilder(this)
-                .setTitle(SettingsText.get(this, "Chế độ hiển thị"))
+                .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_98)))
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     SettingsPreferences.putString(this, SettingsPreferences.THEME_MODE, values[which]);
                     dialog.dismiss();
@@ -447,7 +447,7 @@ public class SettingsActivity extends AppCompatActivity {
         String current = SettingsPreferences.getString(this, SettingsPreferences.LANGUAGE, "vi");
         int selected = "en".equals(current) ? 1 : 0;
         new MaterialAlertDialogBuilder(this)
-                .setTitle(SettingsText.get(this, "Ngôn ngữ ứng dụng"))
+                .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_102)))
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     SettingsPreferences.putString(this, SettingsPreferences.LANGUAGE, values[which]);
                     dialog.dismiss();
@@ -457,15 +457,15 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void showAbout() {
-        String version = "Không rõ";
+        String version = getString(R.string.tv1_settings_label_107);
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException ignored) { }
-        section("Ứng dụng");
+        section(getString(R.string.tv1_settings_label_7));
         LinearLayout info = group();
-        row(info, "Zolo", "Phiên bản " + version,
+        row(info, "Zolo", getString(R.string.tv1_app_version, version),
                 R.drawable.ic_profile, this::openSystemAppSettings);
-        note("Zolo là ứng dụng của nhóm trong môn Lập trình di động.");
+        note(getString(R.string.tv1_settings_label_40));
     }
 
     private void chooseMessageBackupFile() {
@@ -479,17 +479,20 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void exportMessages(Uri destination) {
-        Toast.makeText(this, "Đang sao lưu tin nhắn…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_41)),
+                Toast.LENGTH_SHORT).show();
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi chat = new ChatApi(UiUtils.apiUrl(this), ZoloApi.get(this));
                 List<ChatApi.ConversationDto> conversations = chat.listConversations();
                 try (OutputStream stream = getContentResolver().openOutputStream(destination)) {
-                    if (stream == null) throw new IOException("Không mở được tệp đã chọn");
+                    if (stream == null) throw new IOException(
+                            SettingsText.get(this, getString(R.string.tv1_settings_label_42)));
                     BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
                             stream, StandardCharsets.UTF_8));
-                    writer.write("BẢN SAO TIN NHẮN VĂN BẢN ZOLO\n");
-                    writer.write("Tin nhắn trong mỗi cuộc trò chuyện được xếp mới đến cũ.\n");
+                    writer.write(SettingsText.get(this, getString(R.string.tv1_settings_label_43)) + "\n");
+                    writer.write(SettingsText.get(this,
+                            getString(R.string.tv1_settings_label_44)) + "\n");
                     for (ChatApi.ConversationDto conversation : conversations) {
                         writer.write("\n=== " + conversation.displayName() + " ===\n");
                         Long before = null;
@@ -511,10 +514,11 @@ public class SettingsActivity extends AppCompatActivity {
                     writer.flush();
                 }
                 runOnUiThread(() -> Toast.makeText(this,
-                        "Đã lưu bản sao tin nhắn", Toast.LENGTH_LONG).show());
+                        SettingsText.get(this, getString(R.string.tv1_settings_label_45)), Toast.LENGTH_LONG).show());
             } catch (Exception error) {
                 runOnUiThread(() -> Toast.makeText(this,
-                        "Sao lưu thất bại: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                        SettingsText.get(this, getString(R.string.tv1_settings_label_46)) + error.getMessage(),
+                        Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -522,9 +526,9 @@ public class SettingsActivity extends AppCompatActivity {
     private String safe(String value) { return value == null ? "" : value; }
 
     private void showAccounts() {
-        section("Tài khoản trên điện thoại này");
+        section(getString(R.string.tv1_settings_label_27));
         LinearLayout list = group();
-        TextView loading = label("Đang tải tài khoản…", 14, false,
+        TextView loading = label(getString(R.string.tv1_settings_label_28), 14, false,
                 R.color.zolo_text_secondary);
         loading.setPadding(dp(18), dp(20), dp(18), dp(20));
         list.addView(loading);
@@ -548,11 +552,11 @@ public class SettingsActivity extends AppCompatActivity {
                         addSavedAccount(list, account);
                     }
                 }
-                row(list, "Thêm tài khoản khác", "Đăng nhập một lần để chuyển nhanh về sau",
+                row(list, getString(R.string.tv1_settings_label_32), getString(R.string.tv1_settings_label_33),
                         R.drawable.ic_add_person, () -> openAddAccount(null));
             });
         });
-        note("Chuyển tài khoản không đăng xuất các tài khoản đã lưu.");
+        note(getString(R.string.tv1_settings_label_34));
     }
 
     private void addDemoAccount(LinearLayout list, List<SecureSessionStore.Account> accounts,
@@ -560,17 +564,18 @@ public class SettingsActivity extends AppCompatActivity {
         for (SecureSessionStore.Account account : accounts) {
             if (username.equals(account.username) && account.active) return;
         }
-        row(list, name, "Tài khoản mẫu · chạm để đăng nhập",
+        row(list, name, getString(R.string.tv1_settings_label_31),
                 R.drawable.ic_profile, () -> quickLogin(email));
     }
 
     private void addSavedAccount(LinearLayout list, SecureSessionStore.Account account) {
         String name = account.displayName.isEmpty()
-                ? account.username.isEmpty() ? "Tài khoản " + account.id : account.username
+                ? account.username.isEmpty() ? getString(R.string.tv1_account_number, account.id)
+                        : account.username
                 : account.displayName;
-        String subtitle = account.active ? "Đang sử dụng"
-                : account.username.isEmpty() ? "Chạm để chuyển"
-                : "@" + account.username + " · " + SettingsText.get(this, "Chạm để chuyển");
+        String subtitle = account.active ? getString(R.string.tv1_settings_label_29)
+                : account.username.isEmpty() ? getString(R.string.tv1_settings_label_30)
+                : "@" + account.username + " · " + SettingsText.get(this, getString(R.string.tv1_settings_label_30));
         row(list, name, subtitle, R.drawable.ic_profile,
                 account.active ? null : () -> switchToSavedAccount(account));
     }
@@ -585,7 +590,7 @@ public class SettingsActivity extends AppCompatActivity {
                 accountActionInProgress = false;
                 if (!switched) {
                     Toast.makeText(this, SettingsText.get(this,
-                            "Không mở được tài khoản đã lưu"), Toast.LENGTH_LONG).show();
+                            getString(R.string.tv1_settings_label_35)), Toast.LENGTH_LONG).show();
                     return;
                 }
                 cacheProfile(account.displayName, account.username);

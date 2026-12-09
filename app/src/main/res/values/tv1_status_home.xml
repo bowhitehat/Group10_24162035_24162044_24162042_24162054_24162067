@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_status_title">Trạng thái cá nhân</string>
+    <string name="tv1_status_emoji_default">💬</string>
+    <string name="tv1_status_prompt">Bạn đang làm gì?</string>
+    <string name="tv1_status_active">Đang hoạt động</string>
+    <string name="tv1_status_idle">Đang rảnh</string>
+    <string name="tv1_status_dnd">Không làm phiền</string>
+    <string name="tv1_status_invisible">Ẩn trạng thái online</string>
+    <string name="tv1_status_text_hint">Trạng thái</string>
+    <string name="tv1_status_emoji_hint">Emoji</string>
+    <string name="tv1_status_presence">Hiện diện</string>
+    <string name="tv1_status_online_option">Online</string>
+    <string name="tv1_status_idle_option">Rảnh</string>
+    <string name="tv1_status_busy_option">Bận</string>
+    <string name="tv1_status_hidden_option">Ẩn</string>
+    <string name="tv1_status_expiry">Tự xóa trạng thái</string>
+    <string name="tv1_status_never">Không</string>
+    <string name="tv1_status_one_hour">1 giờ</string>
+    <string name="tv1_status_four_hours">4 giờ</string>
+    <string name="tv1_status_today">Hôm nay</string>
+    <string name="tv1_status_save">Lưu trạng thái</string>
+    <string name="tv1_status_clear">Xóa trạng thái hiện tại</string>
+    <string name="tv1_status_saved">Đã lưu trạng thái</string>
+    <string name="tv1_status_cleared">Đã xóa trạng thái</string>
+    <string name="tv1_home_open_chat_failed">Không thể mở chat: %1$s</string>
+    <string name="tv1_home_suggestion_note">Mình thấy bạn trong gợi ý của Zolo.</string>
+    <string name="tv1_home_friend_accepted">Bạn và %1$s đã là bạn bè</string>
+    <string name="tv1_home_friend_declined">Đã từ chối lời mời của %1$s</string>
+    <string name="tv1_home_unknown_user">người dùng</string>
+    <string name="tv1_home_this_user">người dùng này</string>
+    <string name="tv1_home_revoke_title">Thu hồi lời mời?</string>
+    <string name="tv1_home_revoke_message">Lời mời gửi tới %1$s sẽ bị hủy.</string>
+    <string name="tv1_home_keep">Giữ lại</string>
+    <string name="tv1_home_revoke">Thu hồi</string>
+    <string name="tv1_home_revoked">Đã thu hồi lời mời</string>
+    <string name="tv1_home_favorite">Đánh dấu bạn bè yêu thích</string>
+    <string name="tv1_home_alias_hint">Tên gợi nhớ chỉ mình bạn thấy</string>
+    <string name="tv1_account_number">Tài khoản %1$s</string>
+    <string-array name="tv1_friend_labels">
+        <item>Không gắn nhãn</item>
+        <item>Gia đình</item>
+        <item>Bạn học</item>
+        <item>Công việc</item>
+    </string-array>
+    <string name="tv1_home_manage_friend">Quản lý %1$s</string>
+    <string name="tv1_home_cancel">Hủy</string>
+    <string name="tv1_home_save">Lưu</string>
+    <string name="tv1_home_friend_saved">Đã lưu thiết lập bạn bè</string>
+    <string name="tv1_home_handle_presence">@%1$s • %2$s</string>
+    <string name="tv1_home_no_notifications">Bạn chưa có thông báo mới.</string>
+    <string name="tv1_home_notifications">Thông báo</string>
+    <string name="tv1_home_read_notifications">Đã xem</string>
+    <string name="tv1_home_share_invite">Mời bạn qua</string>
+    <string name="tv1_home_logout_title">Đăng xuất khỏi Zolo?</string>
+    <string name="tv1_home_logout_message">Bạn vẫn có thể đăng nhập lại bằng số điện thoại hoặc email.</string>
+    <string name="tv1_home_stay">Ở lại</string>
+    <string name="tv1_home_logout">Đăng xuất</string>
+    <string name="tv1_home_cover_description">Ảnh bìa</string>
+    <string name="tv1_home_avatar_description">Ảnh đại diện</string>
+    <string name="tv1_home_settings_description">Cài đặt</string>
+    <string name="tv1_group_name_hint">Tên nhóm</string>
+    <string name="tv1_group_select_members">Chọn thành viên:</string>
+    <string name="tv1_request_avatar_description">Ảnh đại diện người gửi lời mời</string>
+    <string name="tv1_push_default_body">Bạn có thông báo mới</string>
+    <string name="tv1_push_hidden_body">Mở Zolo để xem nội dung</string>
+    <string name="tv1_push_channel">Thông báo Zolo</string>
+    <string name="tv1_request_decline_symbol" translatable="false">×</string>
+    <string name="tv1_request_accept_symbol" translatable="false">✓</string>
+    <string name="tv1_avatar_initial" translatable="false">Z</string>
+    <string name="tv1_zero" translatable="false">0</string>
+</resources>

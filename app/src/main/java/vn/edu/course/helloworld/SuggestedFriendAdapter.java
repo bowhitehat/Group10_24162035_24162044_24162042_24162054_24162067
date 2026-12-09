@@ -44,7 +44,7 @@ final class SuggestedFriendAdapter extends RecyclerView.Adapter<SuggestedFriendA
         holder.binding.avatarText.setText(ProfileFormatter.initials(name));
         holder.binding.avatarImage.setImageUrl(user.avatarUrl);
         holder.binding.reasonText.setText(user.reason == null
-                ? "Có thể bạn biết người này" : user.reason);
+                ? holder.binding.getRoot().getContext().getString(R.string.tv1_suggested_friend) : user.reason);
         holder.binding.addButton.setOnClickListener(view -> listener.onAdd(user));
         holder.binding.profileArea.setOnClickListener(view -> listener.onProfile(user));
     }

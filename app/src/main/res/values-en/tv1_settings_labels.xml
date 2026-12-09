@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_settings_label_0" formatted="false">Settings</string>
+    <string name="tv1_settings_label_1" formatted="false">Back</string>
+    <string name="tv1_settings_label_2" formatted="false">Your account</string>
+    <string name="tv1_settings_label_3" formatted="false">Account and security</string>
+    <string name="tv1_settings_label_4" formatted="false">Password, verification, phone and devices</string>
+    <string name="tv1_settings_label_5" formatted="false">Privacy</string>
+    <string name="tv1_settings_label_6" formatted="false">Who can find and contact you</string>
+    <string name="tv1_settings_label_7" formatted="false">App</string>
+    <string name="tv1_settings_label_8" formatted="false">Device storage</string>
+    <string name="tv1_settings_label_9" formatted="false">View usage and clear cache</string>
+    <string name="tv1_settings_label_10" formatted="false">Back up text messages</string>
+    <string name="tv1_settings_label_11" formatted="false">Save a copy of your messages to a file</string>
+    <string name="tv1_settings_label_12" formatted="false">Notifications</string>
+    <string name="tv1_settings_label_13" formatted="false">Friend requests and login alerts</string>
+    <string name="tv1_settings_label_14" formatted="false">Messages</string>
+    <string name="tv1_settings_label_15" formatted="false">Quick replies and message options</string>
+    <string name="tv1_settings_label_16" formatted="false">Calls</string>
+    <string name="tv1_settings_label_17" formatted="false">Device permissions and blocked accounts</string>
+    <string name="tv1_settings_label_18" formatted="false">Contacts</string>
+    <string name="tv1_settings_label_19" formatted="false">Zolo friends and discovery</string>
+    <string name="tv1_settings_label_20" formatted="false">Appearance and language</string>
+    <string name="tv1_settings_label_21" formatted="false">Display mode, text size and language</string>
+    <string name="tv1_settings_label_22" formatted="false">Information</string>
+    <string name="tv1_settings_label_23" formatted="false">About Zolo</string>
+    <string name="tv1_settings_label_24" formatted="false">Version and app settings</string>
+    <string name="tv1_settings_label_25" formatted="false">Switch account</string>
+    <string name="tv1_settings_label_26" formatted="false">Choose a saved or demo account</string>
+    <string name="tv1_settings_label_27" formatted="false">Accounts on this device</string>
+    <string name="tv1_settings_label_28" formatted="false">Loading accounts…</string>
+    <string name="tv1_settings_label_29" formatted="false">Currently using</string>
+    <string name="tv1_settings_label_30" formatted="false">Tap to switch</string>
+    <string name="tv1_settings_label_31" formatted="false">Demo account · tap to sign in</string>
+    <string name="tv1_settings_label_32" formatted="false">Add another account</string>
+    <string name="tv1_settings_label_33" formatted="false">Sign in once for quick switching later</string>
+    <string name="tv1_settings_label_34" formatted="false">Switching keeps your saved accounts signed in.</string>
+    <string name="tv1_settings_label_35" formatted="false">Could not open the saved account</string>
+    <string name="tv1_settings_label_36" formatted="false">These options apply to notifications Zolo shows on this device.</string>
+    <string name="tv1_settings_label_37" formatted="false">No quick replies yet. Create one to use in chats.</string>
+    <string name="tv1_settings_label_38" formatted="false">The Calls module manages call quality and appearance.</string>
+    <string name="tv1_settings_label_39" formatted="false">Zolo contacts come from the server. This app does not access your phone contacts.</string>
+    <string name="tv1_settings_label_40" formatted="false">Zolo is our Mobile Programming course project.</string>
+    <string name="tv1_settings_label_41" formatted="false">Backing up messages…</string>
+    <string name="tv1_settings_label_42" formatted="false">Could not open the selected file</string>
+    <string name="tv1_settings_label_43" formatted="false">ZOLO TEXT MESSAGE BACKUP</string>
+    <string name="tv1_settings_label_44" formatted="false">Messages in each conversation are ordered newest to oldest.</string>
+    <string name="tv1_settings_label_45" formatted="false">Message backup saved</string>
+    <string name="tv1_settings_label_46" formatted="false">Backup failed: </string>
+    <string name="tv1_settings_label_47" formatted="false">Your profile</string>
+    <string name="tv1_settings_label_48" formatted="false">Zolo account</string>
+    <string name="tv1_settings_label_49" formatted="false">Cache</string>
+    <string name="tv1_settings_label_50" formatted="false">Temporary files</string>
+    <string name="tv1_settings_label_51" formatted="false">Calculating…</string>
+    <string name="tv1_settings_label_52" formatted="false">Manage data</string>
+    <string name="tv1_settings_label_53" formatted="false">Open Android storage settings</string>
+    <string name="tv1_settings_label_54" formatted="false">View app data and permissions</string>
+    <string name="tv1_settings_label_55" formatted="false">Export text messages to a .txt file</string>
+    <string name="tv1_settings_label_56" formatted="false">Clearing cache does not remove your account or server messages.</string>
+    <string name="tv1_settings_label_57" formatted="false">Friends</string>
+    <string name="tv1_settings_label_58" formatted="false">Friend requests</string>
+    <string name="tv1_settings_label_59" formatted="false">Notify me about new requests</string>
+    <string name="tv1_settings_label_60" formatted="false">Accepted friend requests</string>
+    <string name="tv1_settings_label_61" formatted="false">Notify me when a request is accepted</string>
+    <string name="tv1_settings_label_62" formatted="false">Security</string>
+    <string name="tv1_settings_label_63" formatted="false">Login alerts</string>
+    <string name="tv1_settings_label_64" formatted="false">Notify me about account logins</string>
+    <string name="tv1_settings_label_65" formatted="false">Display</string>
+    <string name="tv1_settings_label_66" formatted="false">Message previews</string>
+    <string name="tv1_settings_label_67" formatted="false">Show content in Zolo notifications</string>
+    <string name="tv1_settings_label_68" formatted="false">Android notification permission</string>
+    <string name="tv1_settings_label_69" formatted="false">Open device notification settings</string>
+    <string name="tv1_settings_label_70" formatted="false">Compose</string>
+    <string name="tv1_settings_label_71" formatted="false">Chat bubbles</string>
+    <string name="tv1_settings_label_72" formatted="false">Use chat bubbles</string>
+    <string name="tv1_settings_label_73" formatted="false">Open chats over other apps</string>
+    <string name="tv1_settings_label_74" formatted="false">Android bubble permission</string>
+    <string name="tv1_settings_label_75" formatted="false">Allow Zolo bubbles on this device</string>
+    <string name="tv1_settings_label_76" formatted="false">In a chat, open the menu and choose Open chat bubble.</string>
+    <string name="tv1_settings_label_77" formatted="false">Manage quick replies</string>
+    <string name="tv1_settings_label_78" formatted="false">Create replies; type / in chat to use them</string>
+    <string name="tv1_settings_label_79" formatted="false">Send with Enter</string>
+    <string name="tv1_settings_label_80" formatted="false">Enter sends; Shift + Enter adds a line</string>
+    <string name="tv1_settings_label_81" formatted="false">Read receipts</string>
+    <string name="tv1_settings_label_82" formatted="false">Choose whether others see when you read</string>
+    <string name="tv1_settings_label_83" formatted="false">Blocked accounts</string>
+    <string name="tv1_settings_label_84" formatted="false">View and unblock people</string>
+    <string name="tv1_settings_label_85" formatted="false">Quick replies</string>
+    <string name="tv1_settings_label_86" formatted="false">Saved on this device</string>
+    <string name="tv1_settings_label_87" formatted="false">Permissions and safety</string>
+    <string name="tv1_settings_label_88" formatted="false">Camera, microphone and notifications</string>
+    <string name="tv1_settings_label_89" formatted="false">Manage call permissions in Android</string>
+    <string name="tv1_settings_label_90" formatted="false">Blocked people</string>
+    <string name="tv1_settings_label_91" formatted="false">Manage accounts that cannot contact you</string>
+    <string name="tv1_settings_label_92" formatted="false">Zolo friends</string>
+    <string name="tv1_settings_label_93" formatted="false">Open contacts</string>
+    <string name="tv1_settings_label_94" formatted="false">View friends, requests and suggestions</string>
+    <string name="tv1_settings_label_95" formatted="false">Discovery and friend requests</string>
+    <string name="tv1_settings_label_96" formatted="false">Phone, email, username and QR</string>
+    <string name="tv1_settings_label_97" formatted="false">Appearance</string>
+    <string name="tv1_settings_label_98" formatted="false">Display mode</string>
+    <string name="tv1_settings_label_99" formatted="false">Device text size</string>
+    <string name="tv1_settings_label_100" formatted="false">Open Android display settings</string>
+    <string name="tv1_settings_label_101" formatted="false">Language</string>
+    <string name="tv1_settings_label_102" formatted="false">App language</string>
+    <string name="tv1_settings_label_103" formatted="false">App text size follows your device settings.</string>
+    <string name="tv1_settings_label_104" formatted="false">Light</string>
+    <string name="tv1_settings_label_105" formatted="false">Dark</string>
+    <string name="tv1_settings_label_106" formatted="false">Follow system</string>
+    <string name="tv1_settings_label_107" formatted="false">Unknown</string>
+    <string name="tv1_settings_label_108" formatted="false">Calculating storage…</string>
+    <string name="tv1_settings_label_109" formatted="false">Zolo data on this device</string>
+    <string name="tv1_settings_label_110" formatted="false">+  Add quick reply</string>
+    <string name="tv1_settings_label_111" formatted="false">Clear cache?</string>
+    <string name="tv1_settings_label_112" formatted="false">Only temporary files on this device are removed. Your account and server messages remain available.</string>
+    <string name="tv1_settings_label_113" formatted="false">Cancel</string>
+    <string name="tv1_settings_label_114" formatted="false">Clear</string>
+    <string name="tv1_settings_label_115" formatted="false">Cache cleared</string>
+    <string name="tv1_settings_label_116" formatted="false">Shortcut, for example: hello</string>
+    <string name="tv1_settings_label_117" formatted="false">Message text</string>
+    <string name="tv1_settings_label_118" formatted="false">Add quick reply</string>
+    <string name="tv1_settings_label_119" formatted="false">Edit quick reply</string>
+    <string name="tv1_settings_label_120" formatted="false">Save</string>
+    <string name="tv1_settings_label_121" formatted="false">Delete</string>
+    <string name="tv1_settings_label_122" formatted="false">Use only letters, numbers or _, up to 24 characters</string>
+    <string name="tv1_settings_label_123" formatted="false">Enter message text</string>
+    <string name="tv1_settings_label_124" formatted="false">This shortcut already exists</string>
+    <string name="tv1_settings_label_125" formatted="false">Switch account?</string>
+    <string name="tv1_settings_label_126" formatted="false">You will sign out of this account. You can then sign in to another account.</string>
+    <string name="tv1_settings_label_127" formatted="false">Sign out</string>
+</resources>

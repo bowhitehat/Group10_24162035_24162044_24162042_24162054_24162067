@@ -1,4 +1,5 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { testConfig } from '../src/config.js';
@@ -51,6 +52,19 @@ async function registerUser({
 }
 
 describe('Zolo TV1 API', () => {
+  it('rejects expired access, rotates refresh and invalidates access and refresh after logout', async () => {
+    const session = await registerUser();
+    const claims = jwt.decode(session.accessToken);
+    const expired = jwt.sign({ ...claims, exp: Math.floor(Date.now() / 1000) - 10 }, testConfig().jwt.accessSecret);
+    await request(app).get('/api/v1/me').auth(expired, { type: 'bearer' }).expect(401);
+    const refreshed = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: session.refreshToken }).expect(200);
+    const next = refreshed.body.data;
+    await request(app).get('/api/v1/me').auth(next.accessToken, { type: 'bearer' }).expect(200);
+    await request(app).post('/api/v1/auth/logout').auth(next.accessToken, { type: 'bearer' })
+      .send({ refreshToken: next.refreshToken }).expect(200);
+    await request(app).get('/api/v1/me').auth(next.accessToken, { type: 'bearer' }).expect(401);
+    await request(app).post('/api/v1/auth/refresh').send({ refreshToken: next.refreshToken }).expect(401);
+  });
   it('reports service and database health', async () => {
     const response = await request(app).get('/health').expect(200);
     expect(response.body.success).toBe(true);
@@ -440,6 +454,10 @@ describe('Zolo TV1 API', () => {
     const remainingDevices = await request(app).get('/api/v1/me/devices')
       .set('Authorization', `Bearer ${secondSession.body.data.accessToken}`).expect(200);
     expect(remainingDevices.body.data).toHaveLength(1);
+    await request(app).get('/api/v1/me')
+      .set('Authorization', `Bearer ${minh.accessToken}`).expect(401);
+    await request(app).post('/api/v1/auth/refresh')
+      .send({ refreshToken: minh.refreshToken }).expect(401);
   });
 
   it('rejects malformed and unauthenticated requests', async () => {
