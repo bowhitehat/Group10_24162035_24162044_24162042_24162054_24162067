@@ -73,7 +73,7 @@
                 android:layout_height="48dp"
                 android:background="@drawable/bg_circle_primary"
                 android:src="@drawable/ic_play"
-                app:tint="@color/white"
+                app:tint="@color/zolo_on_primary"
                 android:padding="8dp" />
             <LinearLayout
                 android:layout_width="138dp"

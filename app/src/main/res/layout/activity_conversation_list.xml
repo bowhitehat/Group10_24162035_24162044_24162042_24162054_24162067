@@ -49,7 +49,7 @@
             android:contentDescription="@string/conversation_new_group"
             android:padding="12dp"
             android:src="@drawable/ic_group_add"
-            app:tint="@color/white" />
+            app:tint="@color/zolo_on_primary" />
     </LinearLayout>
     <!-- Search bar -->
     <LinearLayout

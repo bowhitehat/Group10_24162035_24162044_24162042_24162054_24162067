@@ -75,7 +75,7 @@
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_circle_primary"
             android:gravity="center"
-            android:textColor="@color/white"
+            android:textColor="@color/zolo_on_primary"
             android:textSize="10sp"
             android:textStyle="bold"
             android:visibility="gone"
