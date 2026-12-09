@@ -11,7 +11,7 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Tên nhóm"
+        android:hint="@string/tv1_group_name_hint"
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
         android:layout_marginTop="4dp"
@@ -41,8 +41,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="12dp"
+        android:paddingEnd="12dp"
         android:paddingBottom="4dp"
-        android:text="Chọn thành viên:"
+        android:text="@string/tv1_group_select_members"
         android:textColor="@color/zolo_text_secondary"
         android:textSize="13sp" />
 

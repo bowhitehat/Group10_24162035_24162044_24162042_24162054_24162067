@@ -90,7 +90,7 @@ FCM_WEBHOOK_URL=https://example-cloud-function/send-fcm
 FCM_WEBHOOK_TOKEN=shared-secret
 ```
 
-Webhook nhận JSON gồm `tokens` và `notification`. Android cần file `app/google-services.json` của Firebase project.
+Webhook nhận JSON gồm `tokens`, `data` và `android.priority`. Chuyển tiếp `data` (gồm `recipientId`, `type`, `title`, `body`) thành FCM data-only message; không thêm trường FCM `notification`, vì Android phải kiểm tra tài khoản nhận trước khi hiển thị. Webhook dùng hợp đồng cũ cần cập nhật cùng backend. Android cần file `app/google-services.json` của Firebase project.
 
 ## Kiểm thử
 

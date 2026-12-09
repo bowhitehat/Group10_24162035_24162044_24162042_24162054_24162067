@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_status_title">Personal status</string>
+    <string name="tv1_status_emoji_default">💬</string>
+    <string name="tv1_status_prompt">What are you up to?</string>
+    <string name="tv1_status_active">Active</string>
+    <string name="tv1_status_idle">Available</string>
+    <string name="tv1_status_dnd">Do not disturb</string>
+    <string name="tv1_status_invisible">Hide online status</string>
+    <string name="tv1_status_text_hint">Status</string>
+    <string name="tv1_status_emoji_hint">Emoji</string>
+    <string name="tv1_status_presence">Availability</string>
+    <string name="tv1_status_online_option">Online</string>
+    <string name="tv1_status_idle_option">Available</string>
+    <string name="tv1_status_busy_option">Busy</string>
+    <string name="tv1_status_hidden_option">Hidden</string>
+    <string name="tv1_status_expiry">Clear status after</string>
+    <string name="tv1_status_never">Never</string>
+    <string name="tv1_status_one_hour">1 hour</string>
+    <string name="tv1_status_four_hours">4 hours</string>
+    <string name="tv1_status_today">Today</string>
+    <string name="tv1_status_save">Save status</string>
+    <string name="tv1_status_clear">Clear current status</string>
+    <string name="tv1_status_saved">Status saved</string>
+    <string name="tv1_status_cleared">Status cleared</string>
+    <string name="tv1_home_open_chat_failed">Could not open chat: %1$s</string>
+    <string name="tv1_home_suggestion_note">I found you in Zolo friend suggestions.</string>
+    <string name="tv1_home_friend_accepted">You and %1$s are now friends</string>
+    <string name="tv1_home_friend_declined">Declined %1$s’s request</string>
+    <string name="tv1_home_unknown_user">user</string>
+    <string name="tv1_home_this_user">this user</string>
+    <string name="tv1_home_revoke_title">Revoke invitation?</string>
+    <string name="tv1_home_revoke_message">Your invitation to %1$s will be canceled.</string>
+    <string name="tv1_home_keep">Keep</string>
+    <string name="tv1_home_revoke">Revoke</string>
+    <string name="tv1_home_revoked">Invitation revoked</string>
+    <string name="tv1_home_favorite">Mark as favorite friend</string>
+    <string name="tv1_home_alias_hint">Only you can see this name</string>
+    <string name="tv1_account_number">Account %1$s</string>
+    <string-array name="tv1_friend_labels">
+        <item>No label</item>
+        <item>Family</item>
+        <item>School</item>
+        <item>Work</item>
+    </string-array>
+    <string name="tv1_home_manage_friend">Manage %1$s</string>
+    <string name="tv1_home_cancel">Cancel</string>
+    <string name="tv1_home_save">Save</string>
+    <string name="tv1_home_friend_saved">Friend settings saved</string>
+    <string name="tv1_home_handle_presence">@%1$s • %2$s</string>
+    <string name="tv1_home_no_notifications">You have no new notifications.</string>
+    <string name="tv1_home_notifications">Notifications</string>
+    <string name="tv1_home_read_notifications">Seen</string>
+    <string name="tv1_home_share_invite">Share invitation via</string>
+    <string name="tv1_home_logout_title">Log out of Zolo?</string>
+    <string name="tv1_home_logout_message">You can sign in again with your phone number or email.</string>
+    <string name="tv1_home_stay">Stay</string>
+    <string name="tv1_home_logout">Log out</string>
+    <string name="tv1_home_cover_description">Cover photo</string>
+    <string name="tv1_home_avatar_description">Profile photo</string>
+    <string name="tv1_home_settings_description">Settings</string>
+    <string name="tv1_group_name_hint">Group name</string>
+    <string name="tv1_group_select_members">Select members:</string>
+    <string name="tv1_request_avatar_description">Request sender profile photo</string>
+    <string name="tv1_push_default_body">You have a new notification</string>
+    <string name="tv1_push_hidden_body">Open Zolo to view the content</string>
+    <string name="tv1_push_channel">Zolo notifications</string>
+</resources>

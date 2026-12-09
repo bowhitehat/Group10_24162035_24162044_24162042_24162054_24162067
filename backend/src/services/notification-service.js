@@ -11,7 +11,7 @@ export class NotificationService {
       await this.fcmProvider.send(tokens, {
         title: payload.title,
         body: payload.body,
-        data: { notificationId: String(stored.id), type: payload.type, ...(payload.data ?? {}) },
+        data: { notificationId: String(stored.id), type: payload.type, ...(payload.data ?? {}), recipientId: String(userId) },
       });
     } catch (error) {
       console.warn(`FCM delivery failed for notification ${stored.id}: ${error.message}`);

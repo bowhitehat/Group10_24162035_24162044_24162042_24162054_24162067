@@ -79,7 +79,7 @@ final class FriendRequestAdapter extends ListAdapter<ZoloApi.FriendRequestDto,
 
         void bind(ZoloApi.FriendRequestDto request) {
             ZoloApi.UserDto user = request.requester;
-            String name = user == null ? "Người dùng Zolo"
+            String name = user == null ? binding.getRoot().getContext().getString(R.string.tv1_unknown_user)
                     : (user.displayName == null ? user.username : user.displayName);
             binding.requestAvatar.setText(ProfileFormatter.initials(name));
             binding.requestAvatarImage.setImageUrl(user == null ? null : user.avatarUrl);
