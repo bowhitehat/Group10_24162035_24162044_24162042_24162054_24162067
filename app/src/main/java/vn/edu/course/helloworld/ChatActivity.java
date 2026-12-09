@@ -669,8 +669,8 @@ public class ChatActivity extends AppCompatActivity {
             blockMsgIcon.setColorFilter(ContextCompat.getColor(this, R.color.zolo_primary));
         } else {
             blockMsgText.setText("Chặn tin nhắn");
-            blockMsgText.setTextColor(Color.parseColor("#F57C00"));
-            blockMsgIcon.setColorFilter(Color.parseColor("#F57C00"));
+            blockMsgText.setTextColor(getColor(R.color.zolo_warning_text));
+            blockMsgIcon.setColorFilter(getColor(R.color.zolo_warning_text));
         }
 
         profileAction.setOnClickListener(v -> {

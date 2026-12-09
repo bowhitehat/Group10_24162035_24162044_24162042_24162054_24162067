@@ -33,7 +33,7 @@
             android:background="@drawable/bg_circle_primary"
             android:gravity="center"
             android:text="?"
-            android:textColor="@color/white"
+            android:textColor="@color/zolo_on_primary"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -226,7 +226,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/ic_chat_outline"
-            app:tint="#F57C00" />
+            app:tint="@color/zolo_warning_text" />
 
         <TextView
             android:id="@+id/chatBlockMessagesText"
@@ -234,7 +234,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:text="Chặn tin nhắn"
-            android:textColor="#F57C00"
+            android:textColor="@color/zolo_warning_text"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -255,14 +255,14 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:src="@drawable/ic_shield_outline"
-            app:tint="#E53935" />
+            app:tint="@color/zolo_error" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:text="Chặn trang cá nhân"
-            android:textColor="#E53935"
+            android:textColor="@color/zolo_error"
             android:textSize="15sp" />
     </LinearLayout>
 

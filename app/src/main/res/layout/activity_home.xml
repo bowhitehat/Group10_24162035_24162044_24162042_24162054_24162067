@@ -121,7 +121,7 @@
                         android:layout_marginTop="24dp"
                         android:text="@string/home_open_conversations"
                         android:textColor="@color/zolo_primary_dark"
-                        app:backgroundTint="@color/white"
+                        app:backgroundTint="@color/zolo_surface"
                         app:icon="@drawable/ic_chevron_right"
                         app:iconTint="@color/zolo_primary_dark"
                         app:iconGravity="textEnd" />
@@ -882,7 +882,7 @@
                     android:layout_height="52dp"
                     android:layout_marginTop="16dp"
                     android:text="@string/home_logout"
-                    android:textColor="#B3261E" />
+                    android:textColor="@color/zolo_error" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

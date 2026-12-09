@@ -92,7 +92,7 @@
             android:layout_marginStart="4dp"
             android:contentDescription="@string/content_accept_friend"
             android:text="@string/tv1_request_accept_symbol"
-            android:textColor="@color/white"
+            android:textColor="@color/zolo_on_primary"
             android:textSize="18sp"
             app:backgroundTint="@color/zolo_primary"
             app:layout_constraintBottom_toBottomOf="parent"
