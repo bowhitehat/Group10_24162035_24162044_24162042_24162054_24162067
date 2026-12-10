@@ -139,6 +139,12 @@
     <string name="chat_sending">Sending</string>
     <string name="chat_sent">Sent</string>
     <string name="chat_user">User</string>
+    <string name="chat_more_avatar_placeholder">?</string>
+    <string name="chat_more_default_user">User</string>
+    <string name="chat_more_subtitle">Conversation options</string>
+    <string name="chat_more_profile">View profile</string>
+    <string name="chat_more_create_group">Create group with this person</string>
+    <string name="chat_more_change_background">Change chat wallpaper / theme</string>
     <string name="media_allow">Allow</string>
     <string name="voice_permission_rationale">Zolo uses the microphone to record voice messages.</string>
     <string name="voice_permission_denied">Allow microphone access in app settings to record voice messages.</string>
