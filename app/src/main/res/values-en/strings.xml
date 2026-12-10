@@ -139,4 +139,18 @@
     <string name="chat_sending">Sending</string>
     <string name="chat_sent">Sent</string>
     <string name="chat_user">User</string>
+    <string name="media_allow">Allow</string>
+    <string name="voice_permission_rationale">Zolo uses the microphone to record voice messages.</string>
+    <string name="voice_permission_denied">Allow microphone access in app settings to record voice messages.</string>
+    <string name="call_audio_permission">A voice call needs microphone access.</string>
+    <string name="call_video_permissions">A video call needs microphone and camera access.</string>
+    <string name="call_permissions_denied">Could not start the call. Check permissions in app settings.</string>
+    <string name="call_secure_connection_error">Could not connect securely to the call server. Check the HTTPS address and certificate.</string>
+    <string name="call_sign_in_required">Sign in before starting a call.</string>
+    <string name="voice_seek">Seek voice message</string>
+    <string name="voice_play">Play voice message</string>
+    <string name="voice_pause">Pause voice message</string>
+    <string name="unispace_video_call">Group video call</string>
+    <string name="voice_playback_error">Could not play the voice message</string>
+    <string name="voice_start_time">0:00</string>
 </resources>

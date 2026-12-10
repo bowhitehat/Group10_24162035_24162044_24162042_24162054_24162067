@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv1_settings_label_0" formatted="false">Cài đặt</string>
+    <string name="tv1_settings_label_1" formatted="false">Quay lại</string>
+    <string name="tv1_settings_label_2" formatted="false">Tài khoản của bạn</string>
+    <string name="tv1_settings_label_3" formatted="false">Tài khoản và bảo mật</string>
+    <string name="tv1_settings_label_4" formatted="false">Mật khẩu, OTP, số điện thoại, thiết bị</string>
+    <string name="tv1_settings_label_5" formatted="false">Quyền riêng tư</string>
+    <string name="tv1_settings_label_6" formatted="false">Ai có thể tìm thấy và liên hệ bạn</string>
+    <string name="tv1_settings_label_7" formatted="false">Ứng dụng</string>
+    <string name="tv1_settings_label_8" formatted="false">Dữ liệu trên máy</string>
+    <string name="tv1_settings_label_9" formatted="false">Xem dung lượng và dọn bộ nhớ đệm</string>
+    <string name="tv1_settings_label_10" formatted="false">Sao lưu tin nhắn văn bản</string>
+    <string name="tv1_settings_label_11" formatted="false">Lưu bản sao các tin nhắn lên tệp của bạn</string>
+    <string name="tv1_settings_label_12" formatted="false">Thông báo</string>
+    <string name="tv1_settings_label_13" formatted="false">Lời mời kết bạn và cảnh báo đăng nhập</string>
+    <string name="tv1_settings_label_14" formatted="false">Tin nhắn</string>
+    <string name="tv1_settings_label_15" formatted="false">Tin nhắn nhanh và cách gửi tin</string>
+    <string name="tv1_settings_label_16" formatted="false">Cuộc gọi</string>
+    <string name="tv1_settings_label_17" formatted="false">Quyền thiết bị và tài khoản bị chặn</string>
+    <string name="tv1_settings_label_18" formatted="false">Danh bạ</string>
+    <string name="tv1_settings_label_19" formatted="false">Bạn bè Zolo và nguồn tìm kiếm</string>
+    <string name="tv1_settings_label_20" formatted="false">Giao diện và ngôn ngữ</string>
+    <string name="tv1_settings_label_21" formatted="false">Cỡ chữ theo điện thoại, tiếng Việt</string>
+    <string name="tv1_settings_label_22" formatted="false">Thông tin</string>
+    <string name="tv1_settings_label_23" formatted="false">Thông tin về Zolo</string>
+    <string name="tv1_settings_label_24" formatted="false">Phiên bản và cài đặt ứng dụng</string>
+    <string name="tv1_settings_label_25" formatted="false">Chuyển tài khoản</string>
+    <string name="tv1_settings_label_26" formatted="false">Chọn tài khoản đã lưu hoặc tài khoản mẫu</string>
+    <string name="tv1_settings_label_27" formatted="false">Tài khoản trên điện thoại này</string>
+    <string name="tv1_settings_label_28" formatted="false">Đang tải tài khoản…</string>
+    <string name="tv1_settings_label_29" formatted="false">Đang sử dụng</string>
+    <string name="tv1_settings_label_30" formatted="false">Chạm để chuyển</string>
+    <string name="tv1_settings_label_31" formatted="false">Tài khoản mẫu · chạm để đăng nhập</string>
+    <string name="tv1_settings_label_32" formatted="false">Thêm tài khoản khác</string>
+    <string name="tv1_settings_label_33" formatted="false">Đăng nhập một lần để chuyển nhanh về sau</string>
+    <string name="tv1_settings_label_34" formatted="false">Chuyển tài khoản không đăng xuất các tài khoản đã lưu.</string>
+    <string name="tv1_settings_label_35" formatted="false">Không mở được tài khoản đã lưu</string>
+    <string name="tv1_settings_label_36" formatted="false">Các lựa chọn này áp dụng cho thông báo do Zolo hiển thị trên thiết bị này.</string>
+    <string name="tv1_settings_label_37" formatted="false">Chưa có tin nhắn nhanh. Tạo một câu trả lời để dùng trong cuộc trò chuyện.</string>
+    <string name="tv1_settings_label_38" formatted="false">Chất lượng và giao diện cuộc gọi do module Cuộc gọi của nhóm quản lý.</string>
+    <string name="tv1_settings_label_39" formatted="false">Danh bạ Zolo lấy từ server. Quyền đọc danh bạ điện thoại chưa được ứng dụng sử dụng.</string>
+    <string name="tv1_settings_label_40" formatted="false">Zolo là ứng dụng của nhóm trong môn Lập trình di động.</string>
+    <string name="tv1_settings_label_41" formatted="false">Đang sao lưu tin nhắn…</string>
+    <string name="tv1_settings_label_42" formatted="false">Không mở được tệp đã chọn</string>
+    <string name="tv1_settings_label_43" formatted="false">BẢN SAO TIN NHẮN VĂN BẢN ZOLO</string>
+    <string name="tv1_settings_label_44" formatted="false">Tin nhắn trong mỗi cuộc trò chuyện được xếp mới đến cũ.</string>
+    <string name="tv1_settings_label_45" formatted="false">Đã lưu bản sao tin nhắn</string>
+    <string name="tv1_settings_label_46" formatted="false">Sao lưu thất bại: </string>
+    <string name="tv1_settings_label_47" formatted="false">Hồ sơ của bạn</string>
+    <string name="tv1_settings_label_48" formatted="false">Tài khoản Zolo</string>
+    <string name="tv1_settings_label_49" formatted="false">Bộ nhớ đệm</string>
+    <string name="tv1_settings_label_50" formatted="false">Tệp tạm</string>
+    <string name="tv1_settings_label_51" formatted="false">Đang tính…</string>
+    <string name="tv1_settings_label_52" formatted="false">Quản lý dữ liệu</string>
+    <string name="tv1_settings_label_53" formatted="false">Mở cài đặt bộ nhớ Android</string>
+    <string name="tv1_settings_label_54" formatted="false">Xem dữ liệu và quyền của ứng dụng</string>
+    <string name="tv1_settings_label_55" formatted="false">Xuất nội dung tin nhắn thành tệp .txt</string>
+    <string name="tv1_settings_label_56" formatted="false">Dọn bộ nhớ đệm không xóa tài khoản hay tin nhắn trên server.</string>
+    <string name="tv1_settings_label_57" formatted="false">Kết bạn</string>
+    <string name="tv1_settings_label_58" formatted="false">Lời mời kết bạn</string>
+    <string name="tv1_settings_label_59" formatted="false">Báo khi có lời mời mới</string>
+    <string name="tv1_settings_label_60" formatted="false">Đã chấp nhận kết bạn</string>
+    <string name="tv1_settings_label_61" formatted="false">Báo khi lời mời được đồng ý</string>
+    <string name="tv1_settings_label_62" formatted="false">Bảo mật</string>
+    <string name="tv1_settings_label_63" formatted="false">Cảnh báo đăng nhập</string>
+    <string name="tv1_settings_label_64" formatted="false">Thông báo khi tài khoản đăng nhập</string>
+    <string name="tv1_settings_label_65" formatted="false">Hiển thị</string>
+    <string name="tv1_settings_label_66" formatted="false">Xem trước nội dung</string>
+    <string name="tv1_settings_label_67" formatted="false">Hiện nội dung trên thông báo của Zolo</string>
+    <string name="tv1_settings_label_68" formatted="false">Quyền thông báo Android</string>
+    <string name="tv1_settings_label_69" formatted="false">Mở cài đặt thông báo của điện thoại</string>
+    <string name="tv1_settings_label_70" formatted="false">Soạn tin</string>
+    <string name="tv1_settings_label_71" formatted="false">Bong bóng chat</string>
+    <string name="tv1_settings_label_72" formatted="false">Dùng bong bóng chat</string>
+    <string name="tv1_settings_label_73" formatted="false">Mở cuộc trò chuyện nổi trên ứng dụng khác</string>
+    <string name="tv1_settings_label_74" formatted="false">Quyền bong bóng Android</string>
+    <string name="tv1_settings_label_75" formatted="false">Cho phép Zolo hiển thị bong bóng trên điện thoại</string>
+    <string name="tv1_settings_label_76" formatted="false">Trong cuộc trò chuyện, mở menu và chọn Mở bong bóng chat.</string>
+    <string name="tv1_settings_label_77" formatted="false">Quản lý tin nhắn nhanh</string>
+    <string name="tv1_settings_label_78" formatted="false">Tạo câu trả lời; gõ / trong ô chat để chọn</string>
+    <string name="tv1_settings_label_79" formatted="false">Gửi khi bấm Enter</string>
+    <string name="tv1_settings_label_80" formatted="false">Dùng Enter để gửi, Shift + Enter để xuống dòng</string>
+    <string name="tv1_settings_label_81" formatted="false">Trạng thái đã xem</string>
+    <string name="tv1_settings_label_82" formatted="false">Chọn có cho người khác thấy đã đọc hay không</string>
+    <string name="tv1_settings_label_83" formatted="false">Tài khoản đã chặn</string>
+    <string name="tv1_settings_label_84" formatted="false">Xem và bỏ chặn người dùng</string>
+    <string name="tv1_settings_label_85" formatted="false">Tin nhắn nhanh</string>
+    <string name="tv1_settings_label_86" formatted="false">Đã lưu trên điện thoại này</string>
+    <string name="tv1_settings_label_87" formatted="false">Quyền và an toàn</string>
+    <string name="tv1_settings_label_88" formatted="false">Camera, micro và thông báo</string>
+    <string name="tv1_settings_label_89" formatted="false">Quản lý quyền cuộc gọi trong Android</string>
+    <string name="tv1_settings_label_90" formatted="false">Người dùng đã chặn</string>
+    <string name="tv1_settings_label_91" formatted="false">Quản lý tài khoản không thể liên hệ bạn</string>
+    <string name="tv1_settings_label_92" formatted="false">Bạn bè Zolo</string>
+    <string name="tv1_settings_label_93" formatted="false">Mở danh bạ</string>
+    <string name="tv1_settings_label_94" formatted="false">Xem bạn bè, lời mời và gợi ý</string>
+    <string name="tv1_settings_label_95" formatted="false">Nguồn tìm kiếm và kết bạn</string>
+    <string name="tv1_settings_label_96" formatted="false">Số điện thoại, email, username và QR</string>
+    <string name="tv1_settings_label_97" formatted="false">Giao diện</string>
+    <string name="tv1_settings_label_98" formatted="false">Chế độ hiển thị</string>
+    <string name="tv1_settings_label_99" formatted="false">Cỡ chữ trên điện thoại</string>
+    <string name="tv1_settings_label_100" formatted="false">Mở cài đặt hiển thị của Android</string>
+    <string name="tv1_settings_label_101" formatted="false">Ngôn ngữ</string>
+    <string name="tv1_settings_label_102" formatted="false">Ngôn ngữ ứng dụng</string>
+    <string name="tv1_settings_label_103" formatted="false">Cỡ chữ trong ứng dụng thay đổi theo cài đặt của máy.</string>
+    <string name="tv1_settings_label_104" formatted="false">Sáng</string>
+    <string name="tv1_settings_label_105" formatted="false">Tối</string>
+    <string name="tv1_settings_label_106" formatted="false">Theo hệ thống</string>
+    <string name="tv1_settings_label_107" formatted="false">Không rõ</string>
+    <string name="tv1_settings_label_108" formatted="false">Đang tính dung lượng…</string>
+    <string name="tv1_settings_label_109" formatted="false">Dữ liệu cục bộ của Zolo trên điện thoại này</string>
+    <string name="tv1_settings_label_110" formatted="false">+  Thêm tin nhắn nhanh</string>
+    <string name="tv1_settings_label_111" formatted="false">Dọn bộ nhớ đệm?</string>
+    <string name="tv1_settings_label_112" formatted="false">Chỉ xóa tệp tạm trên máy. Dữ liệu tài khoản và tin nhắn trên server vẫn được giữ.</string>
+    <string name="tv1_settings_label_113" formatted="false">Hủy</string>
+    <string name="tv1_settings_label_114" formatted="false">Dọn dẹp</string>
+    <string name="tv1_settings_label_115" formatted="false">Đã dọn bộ nhớ đệm</string>
+    <string name="tv1_settings_label_116" formatted="false">Lệnh tắt, ví dụ: xinchao</string>
+    <string name="tv1_settings_label_117" formatted="false">Nội dung tin nhắn</string>
+    <string name="tv1_settings_label_118" formatted="false">Thêm tin nhắn nhanh</string>
+    <string name="tv1_settings_label_119" formatted="false">Sửa tin nhắn nhanh</string>
+    <string name="tv1_settings_label_120" formatted="false">Lưu</string>
+    <string name="tv1_settings_label_121" formatted="false">Xóa</string>
+    <string name="tv1_settings_label_122" formatted="false">Chỉ dùng chữ, số hoặc _, tối đa 24 ký tự</string>
+    <string name="tv1_settings_label_123" formatted="false">Nhập nội dung tin nhắn</string>
+    <string name="tv1_settings_label_124" formatted="false">Lệnh tắt này đã tồn tại</string>
+    <string name="tv1_settings_label_125" formatted="false">Chuyển tài khoản?</string>
+    <string name="tv1_settings_label_126" formatted="false">Tài khoản hiện tại sẽ đăng xuất. Sau đó bạn có thể đăng nhập tài khoản khác.</string>
+    <string name="tv1_settings_label_127" formatted="false">Đăng xuất</string>
+</resources>

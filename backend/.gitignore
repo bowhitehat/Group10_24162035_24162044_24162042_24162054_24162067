@@ -3,3 +3,7 @@ node_modules/
 coverage/
 *.log
 uploads/
+
+private-uploads/
+/certs/*.pem
+/certs/local/

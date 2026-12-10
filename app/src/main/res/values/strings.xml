@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
     <string name="app_name">Zolo</string>
     <string name="open_chat_list">Mở danh sách hội thoại</string>
     <string name="nav_messages">Tin nhắn</string>
@@ -139,4 +139,18 @@
     <string name="chat_sending">Đang gửi</string>
     <string name="chat_sent">Đã gửi</string>
     <string name="chat_user">Người dùng</string>
+    <string name="media_allow">Cho phép</string>
+    <string name="voice_permission_rationale">Zolo dùng micro để ghi tin nhắn thoại.</string>
+    <string name="voice_permission_denied">Hãy cấp quyền micro trong cài đặt ứng dụng để ghi tin nhắn thoại.</string>
+    <string name="call_audio_permission">Cuộc gọi thoại cần quyền truy cập micro.</string>
+    <string name="call_video_permissions">Cuộc gọi video cần quyền truy cập micro và camera.</string>
+    <string name="call_permissions_denied">Chưa thể bắt đầu cuộc gọi. Hãy kiểm tra quyền trong cài đặt ứng dụng.</string>
+    <string name="call_secure_connection_error">Không thể kết nối an toàn đến máy chủ cuộc gọi. Hãy kiểm tra địa chỉ HTTPS và chứng chỉ.</string>
+    <string name="call_sign_in_required">Hãy đăng nhập trước khi gọi.</string>
+    <string name="voice_seek">Tua tin nhắn thoại</string>
+    <string name="voice_play">Phát tin nhắn thoại</string>
+    <string name="voice_pause">Tạm dừng tin nhắn thoại</string>
+    <string name="unispace_video_call">Gọi video nhóm</string>
+    <string name="voice_playback_error">Không phát được tin nhắn thoại</string>
+    <string name="voice_start_time">0:00</string>
 </resources>

@@ -49,6 +49,7 @@ final class ZoloApi {
     private final String deviceUid;
     private volatile SecureSessionStore.Credentials credentials;
     private long sessionEpoch;
+    private final ThreadLocal<String> requestToken = new ThreadLocal<>();
 
     static ZoloApi get(Context context) {
         if (instance == null) {
@@ -64,15 +65,16 @@ final class ZoloApi {
         sessionStore = new SecureSessionStore(context);
         credentials = sessionStore.load();
         deviceUid = DeviceIds.get(context);
-        String configuredUrl = context.getString(R.string.zolo_api_url);
+        String configuredUrl = UiUtils.apiUrl(context);
         baseUrl = configuredUrl.endsWith("/") ? configuredUrl : configuredUrl + "/";
 
         client = new OkHttpClient.Builder()
                 .addInterceptor(chain -> {
                     SecureSessionStore.Credentials current = credentials;
                     okhttp3.Request.Builder request = chain.request().newBuilder();
-                    if (current != null && chain.request().header("Authorization") == null) {
-                        request.header("Authorization", "Bearer " + current.accessToken);
+                    String captured = requestToken.get();
+                    if (chain.request().header("Authorization") == null && (captured != null || current != null)) {
+                        request.header("Authorization", "Bearer " + (captured != null ? captured : current.accessToken));
                     }
                     return chain.proceed(request.build());
                 })
@@ -140,6 +142,7 @@ final class ZoloApi {
         SecureSessionStore.Credentials selected = sessionStore.activate(id);
         if (selected == null) return false;
         ChatBubbleManager.dismissAll(appContext);
+        ZoloFirebaseMessagingService.dismissAll(appContext);
         sessionEpoch++;
         credentials = selected;
         SharedSocketManager.reset();
@@ -162,11 +165,14 @@ final class ZoloApi {
             sent = credentials;
             epoch = sessionEpoch;
         }
-        SharedResponse response = executeShared(method, path, body, null);
+        requireGeneration(epoch);
+        if (sent == null) throw new IOException("No active session");
+        SharedResponse response = executeShared(method, path, body, sent.accessToken);
         if (response.status == 401 && refreshSession(sent, epoch)) {
-            sent = credentials;
-            response = executeShared(method, path, body, null);
+            synchronized (this) { requireGeneration(epoch); sent = credentials; }
+            response = executeShared(method, path, body, sent.accessToken);
         }
+        requireGeneration(epoch);
         if (response.status == 401) clearSessionIfCurrent(sent);
         if (response.status < 200 || response.status >= 300 || !response.success) {
             throw new CollaborationApi.ApiException(response.status, response.code,
@@ -466,6 +472,7 @@ final class ZoloApi {
 
     synchronized void clearSession() {
         ChatBubbleManager.dismissAll(appContext);
+        ZoloFirebaseMessagingService.dismissAll(appContext);
         sessionEpoch++;
         credentials = null;
         sessionStore.clear();
@@ -504,13 +511,26 @@ final class ZoloApi {
             sent = credentials;
             epoch = sessionEpoch;
         }
-        Response<Envelope<T>> response = factory.get().execute();
+        if (sent == null) throw new IOException("No active session");
+        Response<Envelope<T>> response = executeCaptured(factory, sent.accessToken);
         if (response.code() == 401 && refreshSession(sent, epoch)) {
-            sent = credentials;
-            response = factory.get().execute();
+            synchronized (this) { requireGeneration(epoch); sent = credentials; }
+            response = executeCaptured(factory, sent.accessToken);
         }
+        requireGeneration(epoch);
         if (response.code() == 401) clearSessionIfCurrent(sent);
         return unwrap(response);
+    }
+
+    private synchronized void requireGeneration(long epoch) throws IOException {
+        if (sessionEpoch != epoch) throw new IOException("Session changed");
+    }
+
+    private <T> Response<Envelope<T>> executeCaptured(Supplier<Call<Envelope<T>>> factory, String token)
+            throws IOException {
+        requestToken.set(token);
+        try { return factory.get().execute(); }
+        finally { requestToken.remove(); }
     }
 
     private <T> T execute(Call<Envelope<T>> call) throws IOException {
@@ -565,6 +585,7 @@ final class ZoloApi {
         sessionStore.save(accessToken, refreshToken, user);
         if (!refreshed) {
             ChatBubbleManager.dismissAll(appContext);
+            ZoloFirebaseMessagingService.dismissAll(appContext);
             sessionEpoch++;
             SharedSocketManager.reset();
         }

@@ -2,7 +2,6 @@ import { setupSpaceSocket } from './space-socket.js';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server as SocketIO } from 'socket.io';
 import { loadConfig } from './config.js';
@@ -11,9 +10,6 @@ import { createApp } from './app.js';
 import { seedDemo } from './services/demo-seed.js';
 import { setupChatSocket } from './chat-socket.js';
 import { setupCollaborationSocket } from './collaboration-socket.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 const config = loadConfig();
 const container = createContainer(config);
@@ -24,12 +20,13 @@ if (config.env === 'development' && config.db.mode === 'memory'
 const app = createApp(container);
 const httpServer = createHttpServer(app);
 
-// Check if self-signed SSL certs exist for HTTPS
-const certPath = resolve(__dirname, '..', 'certs', 'cert.pem');
-const keyPath = resolve(__dirname, '..', 'certs', 'key.pem');
+// Use a certificate and private key provisioned for this deployment.
+const localTls = config.env === 'development' && !process.env.ZOLO_TLS_CERT && !process.env.ZOLO_TLS_KEY;
+const certPath = localTls ? fileURLToPath(new URL('../certs/local/server.pem', import.meta.url)) : process.env.ZOLO_TLS_CERT;
+const keyPath = localTls ? fileURLToPath(new URL('../certs/local/server-key.pem', import.meta.url)) : process.env.ZOLO_TLS_KEY;
 let httpsServer = null;
 
-if (existsSync(certPath) && existsSync(keyPath)) {
+if (certPath && keyPath && existsSync(certPath) && existsSync(keyPath)) {
   try {
     httpsServer = createHttpsServer({
       cert: readFileSync(certPath),

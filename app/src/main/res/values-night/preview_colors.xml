@@ -1,0 +1,3 @@
+<resources>
+    <color name="preview_text_muted">@color/zolo_text_secondary</color>
+</resources>

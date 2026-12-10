@@ -47,13 +47,13 @@ final class OutgoingFriendRequestAdapter extends ListAdapter<ZoloApi.FriendReque
 
         void bind(ZoloApi.FriendRequestDto request) {
             ZoloApi.UserDto user = request.addressee;
-            String name = user == null ? "Người dùng Zolo"
+            String name = user == null ? binding.getRoot().getContext().getString(R.string.tv1_unknown_user)
                     : (user.displayName == null ? user.username : user.displayName);
             binding.outgoingAvatar.setText(ProfileFormatter.initials(name));
             binding.outgoingAvatarImage.setImageUrl(user == null ? null : user.avatarUrl);
             binding.outgoingName.setText(name);
             binding.outgoingMessage.setText(request.message == null || request.message.isEmpty()
-                    ? "Đang chờ phản hồi" : request.message);
+                    ? binding.getRoot().getContext().getString(R.string.tv1_awaiting_reply) : request.message);
             binding.cancelRequestButton.setOnClickListener(view -> listener.onCancel(request));
         }
     }

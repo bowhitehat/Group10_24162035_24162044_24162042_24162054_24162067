@@ -31,7 +31,7 @@ def main():
     # Check source tokens, excluding comments and character literals; protocol/user data are untouched.
     source=ROOT/"app/src/main/java/vn/edu/course/helloworld"
     token=re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|\'(?:[^\'\\]|\\.)*\'|"(?:[^"\\]|\\.)*"')
-    for name in ("UniSpaceActivity.java","UniSpaceApi.java","UniSpaceText.java"):
+    for name in ("UniSpaceActivity.java","UniSpaceApi.java","UniSpaceText.java","UniSpaceViews.java","UniSpaceNavigation.java","UniSpaceViewModel.java","UniSpaceCommand.java","UniSpaceRepository.java"):
         for match in token.finditer((source/name).read_text(encoding="utf-8")):
             text=match.group()
             if text.startswith('"'):
@@ -42,7 +42,7 @@ def main():
     handled = set(re.findall(r'case "([A-Z_]+)":', (source/"UniSpaceText.java").read_text(encoding="utf-8")))
     assert backend_codes <= handled, f"Unmapped server errors: {backend_codes-handled}"
     android="{http://schemas.android.com/apk/res/android}"
-    for node in ET.parse(RES/"layout/activity_uni_space.xml").iter():
+    for node in (node for path in [RES/"layout/activity_uni_space.xml", *sorted((RES/"layout").glob("item_us_*.xml"))] for node in ET.parse(path).iter()):
         for attr in ("text","hint","contentDescription"):
             value=node.get(android+attr,"")
             assert not value or value.startswith("@string/"), f"Hardcoded XML {attr}: {value}"

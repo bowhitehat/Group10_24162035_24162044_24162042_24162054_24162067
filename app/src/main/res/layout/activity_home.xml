@@ -55,7 +55,7 @@
             android:padding="13dp"
             android:src="@drawable/us_ic_settings"
             app:tint="@color/zolo_text"
-            android:contentDescription="Cài đặt"
+            android:contentDescription="@string/tv1_home_settings_description"
             android:visibility="gone" />
         <ImageButton
             android:id="@+id/notificationButton"
@@ -121,7 +121,7 @@
                         android:layout_marginTop="24dp"
                         android:text="@string/home_open_conversations"
                         android:textColor="@color/zolo_primary_dark"
-                        app:backgroundTint="@color/white"
+                        app:backgroundTint="@color/zolo_surface"
                         app:icon="@drawable/ic_chevron_right"
                         app:iconTint="@color/zolo_primary_dark"
                         app:iconGravity="textEnd" />
@@ -193,10 +193,11 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:baselineAligned="false"
                         android:gravity="center_vertical"
                         android:paddingHorizontal="4dp">
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:text="@string/home_zero_friends"
                             android:textColor="@color/zolo_text"
@@ -218,6 +219,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:baselineAligned="false"
                         android:layout_marginTop="12dp">
                         <LinearLayout
                             android:id="@+id/quickQrButton"
@@ -317,6 +319,7 @@
                     android:drawableStart="@drawable/ic_search"
                     android:drawablePadding="12dp"
                     android:hint="@string/home_search_hint"
+                    android:importantForAutofill="no"
                     android:inputType="textPersonName"
                     android:maxLines="1"
                     android:singleLine="true"
@@ -336,6 +339,7 @@
                         android:id="@+id/friendLabelFilters"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:paddingStart="0dp"
                         android:paddingEnd="12dp"
                         app:singleSelection="true"
                         app:selectionRequired="true"
@@ -532,7 +536,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent"
                                 android:scaleType="centerCrop"
-                                android:contentDescription="Ảnh bìa" />
+                                android:contentDescription="@string/tv1_home_cover_description" />
                         </FrameLayout>
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -552,7 +556,7 @@
                                     android:layout_height="match_parent"
                                     android:background="@drawable/bg_circle_soft"
                                     android:gravity="center"
-                                    android:text="Z"
+                                    android:text="@string/tv1_avatar_initial"
                                     android:textColor="@color/zolo_primary_dark"
                                     android:textSize="26sp"
                                     android:textStyle="bold" />
@@ -563,7 +567,7 @@
                                     android:background="@drawable/bg_circle_soft"
                                     android:clipToOutline="true"
                                     android:scaleType="centerCrop"
-                                    android:contentDescription="Ảnh đại diện" />
+                                    android:contentDescription="@string/tv1_home_avatar_description" />
                             </FrameLayout>
                             <TextView
                                 android:layout_width="wrap_content"
@@ -615,7 +619,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="0"
+                                        android:text="@string/tv1_zero"
                                         android:textColor="@color/zolo_text"
                                         android:id="@+id/profileFriendCountText"
                                         android:textSize="22sp"
@@ -878,7 +882,7 @@
                     android:layout_height="52dp"
                     android:layout_marginTop="16dp"
                     android:text="@string/home_logout"
-                    android:textColor="#B3261E" />
+                    android:textColor="@color/zolo_error" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

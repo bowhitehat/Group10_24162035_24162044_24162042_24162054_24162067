@@ -1,439 +1,48 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Zolo Call</title>
-  <script src="/socket.io/socket.io.js"></script>
-  <style>
-    :root {
-      --primary: #5856D6;
-      --success: #22A874;
-      --danger: #EF4444;
-      --bg: #0F172A;
-      --surface: #1E293B;
-      --text: #F8FAFC;
-      --muted: #94A3B8;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background-color: var(--bg); color: var(--text); height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-
-    /* Video Viewport */
-    .video-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; display: none; }
-    .video-container.active { display: block; }
-    #remoteVideo { width: 100%; height: 100%; object-fit: cover; background: #000; pointer-events: none; }
-    #localVideo {
-      position: absolute; top: 20px; right: 20px; width: 110px; height: 150px;
-      object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,0.6);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5); z-index: 5; background: #222;
-    }
-
-    video::-webkit-media-controls { display: none !important; }
-    video::-webkit-media-controls-enclosure { display: none !important; }
-    video::-webkit-media-controls-play-button { display: none !important; }
-    video::-webkit-media-controls-start-playback-button { display: none !important; }
-
-    /* Content Overlay */
-    .call-content {
-      position: relative; z-index: 10; display: flex; flex-direction: column;
-      align-items: center; justify-content: space-between; height: 100%;
-      padding: 40px 20px 50px 20px; pointer-events: none;
-    }
-    .call-content > * { pointer-events: auto; }
-
-    .peer-info { text-align: center; margin-top: 20px; }
-    .avatar-large {
-      width: 110px; height: 110px; border-radius: 50%; background: linear-gradient(135deg, #5856D6, #7C3AED);
-      color: white; font-size: 42px; font-weight: 700; display: flex; align-items: center;
-      justify-content: center; margin: 0 auto 18px auto; box-shadow: 0 8px 24px rgba(88, 86, 214, 0.4);
-      animation: pulse 2s infinite ease-in-out;
-    }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); box-shadow: 0 8px 24px rgba(88, 86, 214, 0.4); }
-      50% { transform: scale(1.05); box-shadow: 0 12px 32px rgba(88, 86, 214, 0.6); }
-    }
-    .peer-name { font-size: 1.5rem; font-weight: 700; margin-bottom: 6px; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
-    .call-status { font-size: 0.95rem; color: var(--muted); text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
-
-    /* Action Controls */
-    .controls { display: flex; align-items: center; justify-content: center; gap: 24px; }
-    .btn-circle {
-      width: 64px; height: 64px; border-radius: 50%; border: none; outline: none;
-      display: flex; align-items: center; justify-content: center; font-size: 1.5rem;
-      cursor: pointer; transition: all 0.2s ease; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
-    }
-    .btn-circle:active { transform: scale(0.92); }
-    .btn-accept { background: var(--success); color: white; }
-    .btn-decline { background: var(--danger); color: white; }
-    .btn-control { background: rgba(255,255,255,0.2); color: white; backdrop-filter: blur(10px); }
-    .btn-control.muted { background: rgba(239, 68, 68, 0.8); }
-  </style>
+  <link rel="stylesheet" href="/web/call.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/web/call.js" defer></script>
 </head>
 <body>
-
-  <!-- Video Layers -->
-  <div id="videoContainer" class="video-container">
-    <video id="remoteVideo" autoplay playsinline webkit-playsinline muted></video>
-    <video id="localVideo" autoplay playsinline webkit-playsinline muted></video>
-  </div>
-
-  <!-- Dedicated Audio element for crystal clear WebRTC sound -->
-  <audio id="remoteAudio" autoplay playsinline></audio>
-
-  <!-- Content & Controls Overlay -->
-  <div class="call-content">
-    <div class="peer-info">
-      <div id="peerAvatar" class="avatar-large">👤</div>
-      <div id="peerName" class="peer-name">Đang kết nối...</div>
-      <div id="callStatusText" class="call-status">Khởi tạo cuộc gọi...</div>
-    </div>
-
-    <!-- Buttons -->
-    <div class="controls">
-      <!-- Incoming actions -->
-      <div id="incomingControls" style="display: none; gap: 32px;">
-        <button class="btn-circle btn-decline" onclick="declineCall()" title="Từ chối">✕</button>
-        <button class="btn-circle btn-accept" onclick="acceptCall()" title="Trả lời">📞</button>
+  <main class="call-shell">
+    <header class="call-header">
+      <span class="brand" aria-hidden="true">Z</span>
+      <div class="call-heading">
+        <h1 id="peerName">Zolo</h1>
+        <p id="callStatusText" role="status">Đang kết nối…</p>
       </div>
+      <time id="timer" hidden>00:00</time>
+    </header>
 
-      <!-- Active call actions -->
-      <div id="activeControls" style="display: none; gap: 20px;">
-        <button id="toggleMicBtn" class="btn-circle btn-control" onclick="toggleMic()" title="Mic">🎤</button>
-        <button id="toggleCamBtn" class="btn-circle btn-control" onclick="toggleCam()" title="Camera">📷</button>
-        <button class="btn-circle btn-decline" onclick="endCall()" title="Kết thúc">🔴</button>
+    <section class="stage" id="stage" aria-label="Người tham gia">
+      <div class="waiting" id="waiting">
+        <span id="peerAvatar" class="avatar" aria-hidden="true"></span>
+        <p id="waitingText">Đang chuẩn bị cuộc gọi</p>
       </div>
-    </div>
-  </div>
+      <div class="tiles" id="tiles" hidden></div>
+      <figure class="self-preview" id="selfPreview" hidden>
+        <video id="localVideo" autoplay playsinline muted></video>
+        <figcaption>Bạn</figcaption>
+      </figure>
+      <button id="enableSound" class="sound-button" type="button" hidden>Bật âm thanh</button>
+    </section>
 
-  <script>
-    const urlParams = new URLSearchParams(window.location.search);
-    const token = urlParams.get('token');
-    const targetUserId = urlParams.get('targetUserId');
-    const conversationId = urlParams.get('convId');
-    const callType = (urlParams.get('type') || 'AUDIO').toUpperCase();
-    const isIncoming = urlParams.get('isIncoming') === 'true';
-    const initialCallId = urlParams.get('callId');
-    const signalingRoomIdParam = urlParams.get('signalingRoomId');
-    const peerNameParam = urlParams.get('peerName') || 'Bạn bè';
-
-    document.getElementById('peerName').textContent = decodeURIComponent(peerNameParam);
-    document.getElementById('peerAvatar').textContent = decodeURIComponent(peerNameParam).charAt(0).toUpperCase();
-
-    if (callType === 'VIDEO') {
-      document.getElementById('videoContainer').classList.add('active');
-    }
-
-    const ICE_SERVERS = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    };
-
-    let socket = null;
-    let peerConnection = null;
-    let localStream = null;
-    let currentCall = initialCallId ? { id: initialCallId, signalingRoomId: signalingRoomIdParam } : null;
-    let timerInterval = null;
-    let callSeconds = 0;
-    let pendingCandidates = [];
-
-    // Connect Socket.IO
-    socket = io({
-      auth: { token },
-      transports: ['websocket', 'polling']
-    });
-
-    socket.on('connect', async () => {
-      console.log('Socket connected for WebRTC Call');
-      if (isIncoming) {
-        document.getElementById('callStatusText').textContent = `Cuộc gọi ${callType === 'VIDEO' ? 'Video' : 'Thoại'} đến...`;
-        document.getElementById('incomingControls').style.display = 'flex';
-      } else {
-        document.getElementById('callStatusText').textContent = 'Đang gọi...';
-        document.getElementById('activeControls').style.display = 'flex';
-        await startOutgoingCall();
-      }
-    });
-
-    socket.on('call:ringing', () => {
-      document.getElementById('callStatusText').textContent = 'Đang đổ chuông bên người nhận...';
-    });
-
-    socket.on('call:accepted', async ({ call }) => {
-      if (call) currentCall = call;
-      document.getElementById('callStatusText').textContent = 'Đã kết nối';
-      if (callType === 'VIDEO') {
-        const peerAvatar = document.getElementById('peerAvatar');
-        if (peerAvatar) peerAvatar.style.display = 'none';
-      }
-      startTimer();
-
-      // If caller, now initiate the WebRTC Offer because callee is confirmed in the room!
-      if (!isIncoming && peerConnection) {
-        createAndSendOffer();
-      }
-    });
-
-    socket.on('call:declined', () => {
-      alert('Đối phương đã từ chối cuộc gọi');
-      finishAndClose();
-    });
-
-    socket.on('call:ended', () => {
-      finishAndClose();
-    });
-
-    socket.on('call:signal', async ({ signal }) => {
-      if (!peerConnection) return;
-      if (signal.type === 'offer') {
-        try {
-          await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
-          // Flush pending candidates
-          while (pendingCandidates.length > 0) {
-            const c = pendingCandidates.shift();
-            try { await peerConnection.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-          }
-          const answer = await peerConnection.createAnswer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: callType === 'VIDEO'
-          });
-          await peerConnection.setLocalDescription(answer);
-          const roomId = currentCall && currentCall.signalingRoomId ? currentCall.signalingRoomId : signalingRoomIdParam;
-          socket.emit('call:signal', {
-            signalingRoomId: roomId,
-            signal: peerConnection.localDescription
-          });
-          document.getElementById('callStatusText').textContent = 'Đã kết nối';
-          if (callType === 'VIDEO') {
-            const peerAvatar = document.getElementById('peerAvatar');
-            if (peerAvatar) peerAvatar.style.display = 'none';
-          }
-          startTimer();
-        } catch (err) {
-          console.error('Error handling offer:', err);
-        }
-      } else if (signal.type === 'answer') {
-        try {
-          await peerConnection.setRemoteDescription(new RTCSessionDescription(signal));
-          while (pendingCandidates.length > 0) {
-            const c = pendingCandidates.shift();
-            try { await peerConnection.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-          }
-          startTimer();
-        } catch (err) {
-          console.error('Error handling answer:', err);
-        }
-      } else if (signal.candidate) {
-        if (peerConnection.remoteDescription) {
-          try {
-            await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
-          } catch (e) {
-            console.warn('Error adding candidate:', e);
-          }
-        } else {
-          pendingCandidates.push(signal.candidate);
-        }
-      }
-    });
-
-    async function startOutgoingCall() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Trình duyệt yêu cầu kết nối bảo mật HTTPS để mở Camera/Micro.');
-        finishAndClose();
-        return;
-      }
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: callType === 'VIDEO' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false
-        });
-
-        if (callType === 'VIDEO') {
-          document.getElementById('localVideo').srcObject = localStream;
-        }
-
-        // Prime audio to unlock autoplay
-        const remoteAudio = document.getElementById('remoteAudio');
-        if (remoteAudio) remoteAudio.play().catch(() => {});
-
-        socket.emit('call:initiate', {
-          conversationId: conversationId ? Number(conversationId) : null,
-          targetUserId: targetUserId ? Number(targetUserId) : null,
-          type: callType
-        });
-
-        socket.once('call:initiated', async ({ call }) => {
-          currentCall = call;
-          initPeerConnection();
-        });
-      } catch (err) {
-        alert('Không thể mở Mic/Camera: ' + err.message);
-        finishAndClose();
-      }
-    }
-
-    async function acceptCall() {
-      document.getElementById('incomingControls').style.display = 'none';
-      document.getElementById('activeControls').style.display = 'flex';
-      document.getElementById('callStatusText').textContent = 'Đang kết nối...';
-
-      // Unlock autoplay
-      const remoteAudio = document.getElementById('remoteAudio');
-      if (remoteAudio) remoteAudio.play().catch(() => {});
-
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Trình duyệt yêu cầu kết nối bảo mật HTTPS để mở Camera/Micro.');
-        declineCall();
-        return;
-      }
-
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: callType === 'VIDEO' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false
-        });
-
-        if (callType === 'VIDEO') {
-          document.getElementById('localVideo').srcObject = localStream;
-        }
-
-        initPeerConnection();
-
-        const roomId = currentCall && currentCall.signalingRoomId ? currentCall.signalingRoomId : signalingRoomIdParam;
-        socket.emit('call:accept', {
-          callId: currentCall ? currentCall.id : initialCallId,
-          signalingRoomId: roomId
-        });
-      } catch (err) {
-        alert('Không thể mở Mic/Camera: ' + err.message);
-        declineCall();
-      }
-    }
-
-    function initPeerConnection() {
-      if (peerConnection) return;
-      peerConnection = new RTCPeerConnection(ICE_SERVERS);
-
-      if (localStream) {
-        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
-      }
-
-      peerConnection.ontrack = event => {
-        const stream = event.streams[0];
-        const remoteVideo = document.getElementById('remoteVideo');
-        const remoteAudio = document.getElementById('remoteAudio');
-
-        if (remoteVideo && callType === 'VIDEO') {
-          remoteVideo.srcObject = stream;
-          remoteVideo.muted = true;
-          remoteVideo.play().catch(e => console.warn('remoteVideo play:', e));
-          const peerAvatar = document.getElementById('peerAvatar');
-          if (peerAvatar) peerAvatar.style.display = 'none';
-        }
-        if (remoteAudio) {
-          remoteAudio.srcObject = stream;
-          remoteAudio.muted = false;
-          remoteAudio.play().catch(e => console.warn('remoteAudio play:', e));
-        }
-      };
-
-      peerConnection.onicecandidate = event => {
-        if (event.candidate && currentCall) {
-          const roomId = currentCall.signalingRoomId || signalingRoomIdParam;
-          socket.emit('call:signal', {
-            signalingRoomId: roomId,
-            signal: { type: 'candidate', candidate: event.candidate }
-          });
-        }
-      };
-    }
-
-    async function createAndSendOffer() {
-      if (!peerConnection) return;
-      try {
-        const offer = await peerConnection.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: callType === 'VIDEO'
-        });
-        await peerConnection.setLocalDescription(offer);
-        const roomId = currentCall && currentCall.signalingRoomId ? currentCall.signalingRoomId : signalingRoomIdParam;
-        socket.emit('call:signal', {
-          signalingRoomId: roomId,
-          signal: peerConnection.localDescription
-        });
-      } catch (err) {
-        console.error('Error creating offer:', err);
-      }
-    }
-
-    function declineCall() {
-      if (currentCall) {
-        const roomId = currentCall.signalingRoomId || signalingRoomIdParam;
-        socket.emit('call:decline', { callId: currentCall.id, signalingRoomId: roomId });
-      }
-      finishAndClose();
-    }
-
-    function endCall() {
-      if (currentCall) {
-        const roomId = currentCall.signalingRoomId || signalingRoomIdParam;
-        socket.emit('call:end', { callId: currentCall.id, signalingRoomId: roomId });
-      }
-      finishAndClose();
-    }
-
-    function toggleMic() {
-      if (!localStream) return;
-      const t = localStream.getAudioTracks()[0];
-      if (t) {
-        t.enabled = !t.enabled;
-        document.getElementById('toggleMicBtn').classList.toggle('muted', !t.enabled);
-      }
-    }
-
-    function toggleCam() {
-      if (!localStream) return;
-      const t = localStream.getVideoTracks()[0];
-      if (t) {
-        t.enabled = !t.enabled;
-        document.getElementById('toggleCamBtn').classList.toggle('muted', !t.enabled);
-      }
-    }
-
-    function startTimer() {
-      if (timerInterval) return;
-      callSeconds = 0;
-      timerInterval = setInterval(() => {
-        callSeconds++;
-        const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
-        const s = String(callSeconds % 60).padStart(2, '0');
-        document.getElementById('callStatusText').textContent = `Đàm thoại: ${m}:${s}`;
-      }, 1000);
-    }
-
-    function finishAndClose() {
-      clearInterval(timerInterval);
-      timerInterval = null;
-      if (localStream) {
-        localStream.getTracks().forEach(t => t.stop());
-      }
-      if (peerConnection) {
-        peerConnection.close();
-      }
-      if (socket) {
-        socket.disconnect();
-      }
-      if (window.AndroidBridge && window.AndroidBridge.finishCall) {
-        window.AndroidBridge.finishCall();
-      } else {
-        if (window.opener) {
-          window.close();
-        } else if (window.history.length > 1) {
-          window.history.back();
-        }
-      }
-    }
-  </script>
+    <footer class="dock">
+      <div class="controls" id="incomingControls" hidden>
+        <button class="control danger" id="declineCallBtn" type="button"><span aria-hidden="true">×</span>Từ chối</button>
+        <button class="control accept" id="acceptCallBtn" type="button"><span aria-hidden="true">☎</span>Tham gia</button>
+      </div>
+      <div class="controls" id="activeControls">
+        <button class="control" id="toggleMicBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">🎙</span>Micro</button>
+        <button class="control" id="toggleCamBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">▣</span><span class="control-label" id="cameraLabel">Bật video</span></button>
+        <button class="control danger" id="endCallBtn" type="button"><span aria-hidden="true">×</span>Rời cuộc gọi</button>
+      </div>
+    </footer>
+  </main>
 </body>
 </html>

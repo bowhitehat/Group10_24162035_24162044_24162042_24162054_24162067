@@ -55,39 +55,54 @@ export class CallService {
     const signalingRoomId = `call_${randomUUID().replace(/-/g, '')}`;
 
     if (this.pool) {
-      if (!targetUserId && resolvedConvId) {
+      const [[channel]] = await this.pool.query(
+        'SELECT id FROM channels WHERE conversation_id = ?', [resolvedConvId],
+      );
+      const group = Boolean(channel) && callType === 'VIDEO';
+      const [members] = await this.pool.query(
+        `SELECT user_id FROM conversation_members
+         WHERE conversation_id = ? AND user_id != ? AND left_at IS NULL ORDER BY user_id`,
+        [resolvedConvId, startedBy],
+      );
+      const invitees = [];
+      for (const { user_id: id } of members) {
+        if (!group && targetUserId && Number(id) !== Number(targetUserId)) continue;
         try {
-          const [members] = await this.pool.query(
-            'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? AND left_at IS NULL LIMIT 1',
-            [resolvedConvId, startedBy]
-          );
-          if (members && members.length > 0) {
-            targetUserId = members[0].user_id;
-          }
-        } catch (e) {
-          // ignore
+          await conversationAccess(this.pool, resolvedConvId, id);
+          invitees.push(id);
+        } catch (error) {
+          if (error.status !== 403) throw error;
         }
+        if (!group && invitees.length) break;
       }
+      if (!invitees.length) throw new ApiError(422, 'NO_CALL_PARTICIPANTS', 'Không có thành viên có thể nhận cuộc gọi');
 
-      const [result] = await this.pool.query(
-        `INSERT INTO calls (conversation_id, started_by, type, status, signaling_room_id, started_at)
-         VALUES (?, ?, ?, 'RINGING', ?, NOW(3))`,
-        [resolvedConvId, startedBy, callType, signalingRoomId]
-      );
-      const callId = result.insertId;
-
-      await this.pool.query(
-        `INSERT INTO call_participants (call_id, user_id, status, joined_at)
-         VALUES (?, ?, 'JOINED', NOW(3))`,
-        [callId, startedBy]
-      );
-
-      if (targetUserId && targetUserId !== startedBy) {
-        await this.pool.query(
-          `INSERT INTO call_participants (call_id, user_id, status)
-           VALUES (?, ?, 'RINGING')`,
-          [callId, targetUserId]
+      const db = await this.pool.getConnection();
+      let callId;
+      try {
+        await db.beginTransaction();
+        const [result] = await db.query(
+          `INSERT INTO calls (conversation_id, started_by, type, status, signaling_room_id, started_at)
+           VALUES (?, ?, ?, 'RINGING', ?, NOW(3))`,
+          [resolvedConvId, startedBy, callType, signalingRoomId],
         );
+        callId = result.insertId;
+        // Use the database clock for both joined_at and left_at. The API host and
+        // MySQL server may have different clocks (for example in CI or on LAN).
+        await db.query(
+          "INSERT INTO call_participants (call_id, user_id, status, joined_at) VALUES (?, ?, 'JOINED', NOW(3))",
+          [callId, startedBy],
+        );
+        await db.query(
+          'INSERT INTO call_participants (call_id, user_id, status, joined_at) VALUES ?',
+          [invitees.map(id => [callId, id, 'RINGING', null])],
+        );
+        await db.commit();
+      } catch (error) {
+        await db.rollback();
+        throw error;
+      } finally {
+        db.release();
       }
 
       return this.getCallById(callId, startedBy);
@@ -117,9 +132,10 @@ export class CallService {
   async getCallById(callId, userId = null) {
     if (this.pool) {
       const [[call]] = await this.pool.query(
-        `SELECT c.*,
+        `SELECT c.*, (ch.id IS NOT NULL AND c.type = 'VIDEO') AS is_group,
                 u.display_name AS starter_name, u.avatar_url AS starter_avatar, u.username AS starter_username
          FROM calls c
+         LEFT JOIN channels ch ON ch.conversation_id = c.conversation_id
          LEFT JOIN users u ON u.id = c.started_by
          WHERE c.id = ?`,
         [callId]
@@ -143,24 +159,7 @@ export class CallService {
   }
 
   async acceptCall(callId, userId) {
-    if (this.pool) {
-      const [[call]] = await this.pool.query('SELECT conversation_id FROM calls WHERE id = ?', [callId]);
-      if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
-      await conversationAccess(this.pool, call.conversation_id, userId, true);
-      await this.pool.query(
-        `UPDATE calls
-         SET status = 'ACTIVE', answered_at = IFNULL(answered_at, NOW(3))
-         WHERE id = ?`,
-        [callId]
-      );
-      await this.pool.query(
-        `UPDATE call_participants
-         SET status = 'JOINED', joined_at = NOW(3)
-         WHERE call_id = ? AND user_id = ?`,
-        [callId, userId]
-      );
-      return this.getCallById(callId, userId);
-    }
+    if (this.pool) return this.updateParticipant(callId, userId, 'JOINED');
 
     const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
     if (call) {
@@ -176,21 +175,7 @@ export class CallService {
   }
 
   async declineCall(callId, userId) {
-    if (this.pool) {
-      await this.pool.query(
-        `UPDATE calls
-         SET status = 'DECLINED', ended_at = NOW(3)
-         WHERE id = ? AND status = 'RINGING'`,
-        [callId]
-      );
-      await this.pool.query(
-        `UPDATE call_participants
-         SET status = 'DECLINED', left_at = NOW(3)
-         WHERE call_id = ? AND user_id = ?`,
-        [callId, userId]
-      );
-      return this.getCallById(callId, userId);
-    }
+    if (this.pool) return this.updateParticipant(callId, userId, 'DECLINED');
 
     const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
     if (call) {
@@ -206,24 +191,7 @@ export class CallService {
   }
 
   async endCall(callId, userId) {
-    if (this.pool) {
-      const [[current]] = await this.pool.query('SELECT status, answered_at FROM calls WHERE id = ?', [callId]);
-      const nextStatus = current?.status === 'RINGING' ? 'MISSED' : 'ENDED';
-
-      await this.pool.query(
-        `UPDATE calls
-         SET status = ?, ended_at = NOW(3)
-         WHERE id = ? AND ended_at IS NULL`,
-        [nextStatus, callId]
-      );
-      await this.pool.query(
-        `UPDATE call_participants
-         SET status = 'LEFT', left_at = NOW(3)
-         WHERE call_id = ? AND user_id = ?`,
-        [callId, userId]
-      );
-      return this.getCallById(callId, userId);
-    }
+    if (this.pool) return this.updateParticipant(callId, userId, 'LEFT');
 
     const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
     if (call) {
@@ -236,6 +204,61 @@ export class CallService {
       }
     }
     return call;
+  }
+
+  async updateParticipant(callId, userId, status) {
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      const [[call]] = await db.query(
+        `SELECT c.conversation_id, c.status, c.ended_at,
+                (c.type = 'VIDEO' AND EXISTS (
+                  SELECT 1 FROM channels ch WHERE ch.conversation_id = c.conversation_id
+                )) AS is_group
+         FROM calls c
+         WHERE c.id = ? FOR UPDATE`, [callId],
+      );
+      if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
+      await conversationAccess(db, call.conversation_id, userId);
+      const [[participant]] = await db.query(
+        'SELECT status FROM call_participants WHERE call_id = ? AND user_id = ?', [callId, userId],
+      );
+      if (!participant) throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn chưa được mời vào cuộc gọi');
+      if (call.ended_at) throw new ApiError(409, 'CALL_CLOSED', 'Cuộc gọi đã kết thúc');
+      const [[count]] = await db.query(
+        "SELECT COUNT(*) AS joined FROM call_participants WHERE call_id = ? AND status = 'JOINED'", [callId],
+      );
+      if (status === 'JOINED') {
+        if (!['INVITED', 'RINGING', 'JOINED'].includes(participant.status)) {
+          throw new ApiError(409, 'CALL_CLOSED', 'Bạn đã rời cuộc gọi');
+        }
+        if (participant.status !== 'JOINED') {
+          if (count.joined >= 8) throw new ApiError(409, 'CALL_FULL', 'Cuộc gọi đã đủ 8 người');
+          await db.query(
+            "UPDATE call_participants SET status = 'JOINED', joined_at = NOW(3) WHERE call_id = ? AND user_id = ?",
+            [callId, userId],
+          );
+          await db.query("UPDATE calls SET status = 'ACTIVE', answered_at = IFNULL(answered_at, NOW(3)) WHERE id = ?", [callId]);
+        }
+      } else if (['INVITED', 'RINGING', 'JOINED'].includes(participant.status)) {
+        await db.query(
+          'UPDATE call_participants SET status = ?, left_at = NOW(3) WHERE call_id = ? AND user_id = ?',
+          [status, callId, userId],
+        );
+        const remaining = count.joined - (participant.status === 'JOINED' ? 1 : 0);
+        if (!call.is_group || remaining === 0) {
+          const finalStatus = call.status === 'ACTIVE' ? 'ENDED' : status === 'DECLINED' ? 'DECLINED' : 'MISSED';
+          await db.query('UPDATE calls SET status = ?, ended_at = NOW(3) WHERE id = ?', [finalStatus, callId]);
+        }
+      }
+      await db.commit();
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally {
+      db.release();
+    }
+    return this.getCallById(callId, userId);
   }
 
   async listCallHistory(userId, { limit = 30 } = {}) {
@@ -315,6 +338,7 @@ export class CallService {
       type: call.type,
       status: call.status,
       signalingRoomId: call.signaling_room_id,
+      isGroup: Boolean(call.is_group),
       startedAt: call.started_at,
       answeredAt: call.answered_at,
       endedAt: call.ended_at,

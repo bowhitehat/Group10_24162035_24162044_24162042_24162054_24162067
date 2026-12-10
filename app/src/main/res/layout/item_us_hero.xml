@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <TextView android:id="@+id/heroEyebrow" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="10sp" android:textColor="@color/us_accent_text" android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12" android:paddingTop="24dp" android:paddingBottom="10dp"/>
+    <TextView android:id="@+id/heroTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="26sp" android:textColor="@color/us_text" android:fontFamily="sans-serif-medium" android:lineSpacingExtra="2dp"/>
+    <TextView android:id="@+id/heroSummary" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="13sp" android:textColor="@color/us_muted" android:lineSpacingExtra="3dp"
+        android:paddingTop="10dp" android:paddingBottom="18dp"/>
+</LinearLayout>

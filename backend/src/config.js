@@ -37,6 +37,15 @@ const environmentSchema = z.object({
   FCM_WEBHOOK_URL: z.string().default(''),
   FCM_WEBHOOK_TOKEN: z.string().default(''),
   CORS_ORIGINS: z.string().default('*'),
+  ZOLO_TURN_URLS: z.string().default(''),
+  ZOLO_TURN_SECRET: z.string().default(''),
+  ZOLO_TURN_RELAY_ONLY: booleanFromEnv.default(false),
+}).superRefine(({ ZOLO_TURN_URLS: urls, ZOLO_TURN_SECRET: secret, ZOLO_TURN_RELAY_ONLY: relayOnly }, context) => {
+  if (!urls && !secret && !relayOnly) return;
+  if (secret.length < 32 || !urls.split(',').every(url => /^turns?:[^\s,]+$/i.test(url.trim()))) {
+    context.addIssue({ code: 'custom', path: ['ZOLO_TURN_URLS'],
+      message: 'Configure one or more TURN URLs and a shared secret of at least 32 characters.' });
+  }
 });
 
 export function loadConfig(overrides = {}) {
@@ -44,6 +53,11 @@ export function loadConfig(overrides = {}) {
   const isProduction = parsed.NODE_ENV === 'production';
   return {
     env: parsed.NODE_ENV,
+    turn: parsed.ZOLO_TURN_URLS ? {
+      urls: parsed.ZOLO_TURN_URLS.split(',').map(url => url.trim()),
+      secret: parsed.ZOLO_TURN_SECRET,
+      relayOnly: parsed.ZOLO_TURN_RELAY_ONLY,
+    } : null,
     host: parsed.HOST,
     port: parsed.PORT,
     collaboration: {

@@ -69,7 +69,7 @@ public class UniSpaceBulkInvitationIntegrationTest {
     }
     private void selectBoth(){
         onView(withContentDescription("Bạn bè @bao.tran")).perform(scrollTo(),click());
-        onView(withHint("Tìm tên hoặc @username")).perform(replaceText("HA LINH"),closeSoftKeyboard());
+        onView(withHint("Tìm tên hoặc @username")).perform(scrollTo(),replaceText("HA LINH"),closeSoftKeyboard());
         onView(withContentDescription("Bạn bè @ha.linh")).perform(scrollTo(),click());
         onView(withText("Gửi lời mời (2)")).check(matches(isEnabled()));
     }
@@ -85,10 +85,10 @@ public class UniSpaceBulkInvitationIntegrationTest {
             picker();
             onView(withText("Gửi lời mời (0)")).check(matches(not(isEnabled())));
             selectBoth();
-            onView(withHint("Tìm tên hoặc @username")).perform(replaceText("khongcoxyz"),closeSoftKeyboard());
+            onView(withHint("Tìm tên hoặc @username")).perform(scrollTo(),replaceText("khongcoxyz"),closeSoftKeyboard());
             onView(withText("Không tìm thấy bạn bè")).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText("Gửi lời mời (2)")).check(matches(isEnabled()));
-            onView(withHint("Tìm tên hoặc @username")).perform(replaceText(""),closeSoftKeyboard());
+            onView(withHint("Tìm tên hoặc @username")).perform(scrollTo(),replaceText(""),closeSoftKeyboard());
             onView(withContentDescription("Chọn @bao.tran")).check(matches(isChecked()));
             onView(withContentDescription("Chọn @ha.linh")).check(matches(isChecked()));
             sendTwo();

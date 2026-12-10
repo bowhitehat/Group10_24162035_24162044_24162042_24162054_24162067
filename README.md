@@ -127,3 +127,5 @@ Build release sẽ dừng nếu thiếu HTTPS hoặc keystore, để tránh tạ
 backend HTTP của máy phát triển. Bản debug vẫn nhận `zoloApiUrl` để thử trên emulator hay điện thoại cùng Wi-Fi.
 TV1 và các module Cộng tác/UniSpace dùng chung backend và token đăng nhập.
 Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).
+
+Chi tiết kiến trúc và kiểm thử hồi quy UniSpace: [TV3_ARCHITECTURE.md](docs/TV3_ARCHITECTURE.md).

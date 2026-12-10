@@ -42,18 +42,16 @@ public class UniSpaceActivity extends AppCompatActivity {
     private static final String EXTRA_SPACE_ID = "zolo.unispace.space_id";
     private final UniSpaceApi api = UniSpaceApi.INSTANCE;
     private ActivityUniSpaceBinding binding;
-    private long spaceId;
-    private long iconEditSpaceId;
-    private String pendingIconUri;
+    private UniSpaceViewModel model;
+    private UniSpaceNavigation state;
     private final ActivityResultLauncher<String> spaceIconPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) { pendingIconUri = uri.toString(); drainIconPick(); }
+                if (uri != null) { state.pendingIconUri = uri.toString(); drainIconPick(); }
             });
     private final android.os.Handler realtimeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private UniSpaceRealtime realtime;
     private final java.util.Set<androidx.appcompat.app.AlertDialog> spaceDialogs = new java.util.HashSet<>();
     private String renderedRailKey;
-    private String renderedData;
     private int realtimeScroll = -1;
     private String realtimeScreen;
     private String realtimeSearchHint;
@@ -101,36 +99,13 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (height > 0 && scroll.getMinimumHeight() != height) scroll.setMinimumHeight(height);
     }
 
-    private long accessRevision;
-    private long viewRevision;
+    private UniSpaceViews views;
+    private final java.util.Map<Long,UiCallbacks> callbacks = new java.util.HashMap<>();
     private boolean startingRealtimeRead;
-    private boolean backgroundLoading;
-    private static final class RequestState {
-        final boolean background;
-        final long access, view;
-        final String screen;
-        RequestState(boolean background, long access, long view, String screen) {
-            this.background = background; this.access = access; this.view = view; this.screen = screen;
-        }
-    }
-    private boolean busy;
-    private boolean viewingAudit;
-    private boolean viewingJoinRequests;
-    private long joinReviewSpaceId;
-    private long joinRequestsBefore;
-    private boolean joinRequestsAll;
-    private boolean viewingMemberInvitations;
-    private long memberInvitationsBefore;
-    private int selectedTab;
-    private String spaceQuery = "";
-    private String channelQuery = "";
-    private String memberQuery = "";
-    private long memberRoleId;
     private String currentDisplayName = "";
-    private String pendingInvite;
 
-    public static android.content.Intent newIntent(android.content.Context context, long spaceId) {
-        return new android.content.Intent(context, UniSpaceActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
+    public static android.content.Intent newIntent(android.content.Context context, long requestedId) {
+        return new android.content.Intent(context, UniSpaceActivity.class).putExtra(EXTRA_SPACE_ID, requestedId);
     }
     private final ActivityResultLauncher<com.journeyapps.barcodescanner.ScanOptions> inviteScanner =
             registerForActivityResult(new com.journeyapps.barcodescanner.ScanContract(), result -> {
@@ -160,41 +135,46 @@ public class UniSpaceActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CallActivity.listenForIncoming(this);
         binding = ActivityUniSpaceBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api.configure(this);
+        model = new androidx.lifecycle.ViewModelProvider(this,UniSpaceViewModel.factory(UniSpaceRepository.create(this)))
+                .get(UniSpaceViewModel.class);
+        state = model.navigation;
+        views = new UniSpaceViews(this,model::isBusy);
         long requestedSpaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
-        pendingInvite = SpaceInviteLink.tokenFrom(getIntent().getStringExtra("invite_token"));
-        if (savedInstanceState != null) {
-            spaceId = savedInstanceState.getLong("spaceId");
-            iconEditSpaceId = savedInstanceState.getLong("iconEditSpaceId");
-            pendingIconUri = savedInstanceState.getString("pendingIconUri");
-            viewingAudit = savedInstanceState.getBoolean("viewingAudit");
-            viewingJoinRequests = savedInstanceState.getBoolean("viewingJoinRequests");
-            joinReviewSpaceId = savedInstanceState.getLong("joinReviewSpaceId");
-            joinRequestsBefore = savedInstanceState.getLong("joinRequestsBefore");
-            joinRequestsAll = savedInstanceState.getBoolean("joinRequestsAll");
-            viewingMemberInvitations = savedInstanceState.getBoolean("viewingMemberInvitations");
-            memberInvitationsBefore = savedInstanceState.getLong("memberInvitationsBefore");
-            selectedTab = savedInstanceState.getInt("selectedTab");
-            spaceQuery = savedInstanceState.getString("spaceQuery", "");
-            channelQuery = savedInstanceState.getString("channelQuery", "");
-            memberQuery = savedInstanceState.getString("memberQuery", "");
-            memberRoleId = savedInstanceState.getLong("memberRoleId");
-            pendingInvite = savedInstanceState.getString("pendingInvite", pendingInvite);
+        if (!model.initialized()) state.pendingInvite = SpaceInviteLink.tokenFrom(getIntent().getStringExtra("invite_token"));
+        if (savedInstanceState != null && !model.initialized()) {
+            state.spaceId = savedInstanceState.getLong("spaceId");
+            state.iconEditSpaceId = savedInstanceState.getLong("iconEditSpaceId");
+            state.pendingIconUri = savedInstanceState.getString("pendingIconUri");
+            state.viewingAudit = savedInstanceState.getBoolean("viewingAudit");
+            state.viewingJoinRequests = savedInstanceState.getBoolean("viewingJoinRequests");
+            state.joinReviewSpaceId = savedInstanceState.getLong("joinReviewSpaceId");
+            state.joinRequestsBefore = savedInstanceState.getLong("joinRequestsBefore");
+            state.joinRequestsAll = savedInstanceState.getBoolean("joinRequestsAll");
+            state.viewingMemberInvitations = savedInstanceState.getBoolean("viewingMemberInvitations");
+            state.memberInvitationsBefore = savedInstanceState.getLong("memberInvitationsBefore");
+            state.selectedTab = savedInstanceState.getInt("selectedTab");
+            state.spaceQuery = savedInstanceState.getString("spaceQuery", "");
+            state.channelQuery = savedInstanceState.getString("channelQuery", "");
+            state.memberQuery = savedInstanceState.getString("memberQuery", "");
+            state.memberRoleId = savedInstanceState.getLong("memberRoleId");
+            state.pendingInvite = savedInstanceState.getString("pendingInvite", state.pendingInvite);
         }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (viewingJoinRequests) {
-                    if (joinReviewSpaceId == 0) loadList();
-                    else loadSpace(joinReviewSpaceId);
-                } else if (viewingMemberInvitations) {
+                if (state.viewingJoinRequests) {
+                    if (state.joinReviewSpaceId == 0) loadList();
+                    else loadSpace(state.joinReviewSpaceId);
+                } else if (state.viewingMemberInvitations) {
                     loadList();
-                } else if (viewingAudit) {
-                    loadSpace(spaceId);
-                } else if (spaceId == 0) {
+                } else if (state.viewingAudit) {
+                    loadSpace(state.spaceId);
+                } else if (state.spaceId == 0) {
                     finish();
                 } else {
                     loadList();
@@ -204,12 +184,28 @@ public class UniSpaceActivity extends AppCompatActivity {
         binding.spaceBack.setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.spaceRefresh.setOnClickListener(view -> reload());
         binding.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(realtimeLayout);
-        if (requestedSpaceId > 0 && savedInstanceState == null) loadSpace(requestedSpaceId);
-        else reload();
+        model.loading().observe(this,loading -> {
+            binding.spaceRefresh.setEnabled(!loading);
+            binding.spaceProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
+        });
+        model.completions().observe(this,this::acceptCompletion);
+        UniSpaceViewModel.Screen cached=model.screen();
+        if (!api.isSignedIn()) { model.invalidateAccess(); renderLogin(); }
+        else if (cached!=null) renderRoot(cached.command,cached.data());
+        if (api.isSignedIn() && !model.hasWorkOrResult() && cached==null) {
+            if (requestedSpaceId > 0 && savedInstanceState == null) loadSpace(requestedSpaceId);
+            else reload();
+        }
+        restoreStatusFailure();
+        if (model.consumeInterrupted()) Toast.makeText(this,getString(R.string.us_operation_interrupted),Toast.LENGTH_LONG).show();
     }
 
     @Override protected void onStart() {
         super.onStart();
+        if (model.syncSession()) {
+            knownSpaces=new JSONArray(); dismissSpaceDialogs(); resetContent(getString(R.string.us_title)); renderRail();
+            if (api.isSignedIn()) loadList(); else renderLogin();
+        }
         if (!api.isSignedIn()) return;
         SharedSocketManager manager = SharedSocketManager.get(this);
         io.socket.client.Socket socket = manager.connect();
@@ -232,6 +228,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (realtime != null) { realtime.stop(); realtime = null; }
         binding.getRoot().getViewTreeObserver().removeOnGlobalLayoutListener(realtimeLayout);
         dismissSpaceDialogs();
+        callbacks.clear();
         realtimeHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -270,15 +267,12 @@ public class UniSpaceActivity extends AppCompatActivity {
         boolean typing = getCurrentFocus() instanceof EditText
                 && ((insets != null && insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()))
                 || android.os.SystemClock.uptimeMillis() - lastSearchEdit < 900);
-        return !busy && !backgroundLoading && afterLocalNetworkPermission == null && spaceDialogs.isEmpty()
+        return !model.isBusy() && !model.backgroundLoading() && afterLocalNetworkPermission == null && spaceDialogs.isEmpty()
                 && binding.getRoot().hasWindowFocus() && !typing
                 && !touchInProgress && android.os.SystemClock.uptimeMillis() - lastTouchEvent >= 400;
     }
 
-    private String realtimeScreenKey() {
-        return spaceId + ":" + selectedTab + ":" + viewingAudit + ":" + viewingMemberInvitations
-                + ":" + viewingJoinRequests + ":" + joinReviewSpaceId;
-    }
+    private String realtimeScreenKey() { return state.key(); }
 
     private void captureRealtimePosition() {
         realtimeScroll = binding.spaceScroll.getScrollY();
@@ -322,13 +316,13 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void realtimeAccessChanged(long id) {
-        if (spaceId != id) return;
-        accessRevision++;
+        if (state.spaceId != id) return;
+        model.invalidateAccess();
         dismissSpaceDialogs();
         realtimeScroll = -1;
         // Clear protected content immediately, even if an obsolete REST request is still finishing.
-        spaceId = 0; viewingAudit = false; viewingJoinRequests = false; viewingMemberInvitations = false;
-        pendingInvite = null;
+        state.spaceId = 0; state.viewingAudit = false; state.viewingJoinRequests = false; state.viewingMemberInvitations = false;
+        state.pendingInvite = null;
         for (int i = knownSpaces.length() - 1; i >= 0; i--)
             if (knownSpaces.optJSONObject(i).optLong("id") == id) knownSpaces.remove(i);
         resetContent(getString(R.string.us_title));
@@ -340,50 +334,51 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        model.saveNavigation();
         super.onSaveInstanceState(outState);
-        outState.putLong("spaceId", spaceId);
-        outState.putLong("iconEditSpaceId", iconEditSpaceId);
-        outState.putString("pendingIconUri", pendingIconUri);
-        outState.putBoolean("viewingAudit", viewingAudit);
-        outState.putBoolean("viewingJoinRequests", viewingJoinRequests);
-        outState.putLong("joinReviewSpaceId", joinReviewSpaceId);
-        outState.putLong("joinRequestsBefore", joinRequestsBefore);
-        outState.putBoolean("joinRequestsAll", joinRequestsAll);
-        outState.putBoolean("viewingMemberInvitations", viewingMemberInvitations);
-        outState.putLong("memberInvitationsBefore", memberInvitationsBefore);
-        outState.putInt("selectedTab", selectedTab);
-        outState.putString("spaceQuery", spaceQuery);
-        outState.putString("channelQuery", channelQuery);
-        outState.putString("memberQuery", memberQuery);
-        outState.putLong("memberRoleId", memberRoleId);
-        outState.putString("pendingInvite", pendingInvite);
+        outState.putLong("spaceId", state.spaceId);
+        outState.putLong("iconEditSpaceId", state.iconEditSpaceId);
+        outState.putString("pendingIconUri", state.pendingIconUri);
+        outState.putBoolean("viewingAudit", state.viewingAudit);
+        outState.putBoolean("viewingJoinRequests", state.viewingJoinRequests);
+        outState.putLong("joinReviewSpaceId", state.joinReviewSpaceId);
+        outState.putLong("joinRequestsBefore", state.joinRequestsBefore);
+        outState.putBoolean("joinRequestsAll", state.joinRequestsAll);
+        outState.putBoolean("viewingMemberInvitations", state.viewingMemberInvitations);
+        outState.putLong("memberInvitationsBefore", state.memberInvitationsBefore);
+        outState.putInt("selectedTab", state.selectedTab);
+        outState.putString("spaceQuery", state.spaceQuery);
+        outState.putString("channelQuery", state.channelQuery);
+        outState.putString("memberQuery", state.memberQuery);
+        outState.putLong("memberRoleId", state.memberRoleId);
+        outState.putString("pendingInvite", state.pendingInvite);
     }
 
     private void reload() {
         if (!api.isSignedIn()) {
             renderLogin();
-        } else if (pendingInvite != null) {
-            previewInvite(pendingInvite);
-        } else if (viewingJoinRequests) {
-            loadJoinRequests(joinReviewSpaceId, joinRequestsBefore, joinRequestsAll);
-        } else if (viewingMemberInvitations) {
-            loadMemberInvitationInbox(memberInvitationsBefore);
-        } else if (spaceId == 0) {
+        } else if (state.pendingInvite != null) {
+            previewInvite(state.pendingInvite);
+        } else if (state.viewingJoinRequests) {
+            loadJoinRequests(state.joinReviewSpaceId, state.joinRequestsBefore, state.joinRequestsAll);
+        } else if (state.viewingMemberInvitations) {
+            loadMemberInvitationInbox(state.memberInvitationsBefore);
+        } else if (state.spaceId == 0) {
             loadList();
-        } else if (viewingAudit) {
-            loadAudit(spaceId, 0);
+        } else if (state.viewingAudit) {
+            loadAudit(state.spaceId, 0);
         } else {
-            loadSpace(spaceId);
+            loadSpace(state.spaceId);
         }
     }
 
     private void renderLogin() {
-        if (pendingInvite != null) getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
-                .putString("pending_space_invite", pendingInvite).apply();
-        viewingAudit = false;
-        viewingMemberInvitations = false;
-            viewingJoinRequests = false;
-        spaceId = 0;
+        if (state.pendingInvite != null) getSharedPreferences("zolo_deep_links", MODE_PRIVATE).edit()
+                .putString("pending_space_invite", state.pendingInvite).apply();
+        state.viewingAudit = false;
+        state.viewingMemberInvitations = false;
+            state.viewingJoinRequests = false;
+        state.spaceId = 0;
         resetContent(getString(R.string.us_title));
         renderRail();
         profile(getString(R.string.us_ui_session_expired));
@@ -398,16 +393,17 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadList() {
-        run(() -> new JSONObject().put("spaces", api.spaces("GET", "", null))
-                .put("invitations", api.spaces("GET", "/member-invitations", null))
-                .put("displayName", ZoloApi.get(this).me().displayName), result -> {
+        run(UniSpaceCommand.list());
+    }
+
+    private void renderList(Object result) {
             JSONObject data = (JSONObject) result;
             currentDisplayName = data.optString("displayName", api.displayName(this));
-            spaceId = 0;
-            selectedTab = 0;
-            viewingAudit = false;
-            viewingMemberInvitations = false;
-            viewingJoinRequests = false;
+            state.spaceId = 0;
+            state.selectedTab = 0;
+            state.viewingAudit = false;
+            state.viewingMemberInvitations = false;
+            state.viewingJoinRequests = false;
             knownSpaces = data.optJSONArray("spaces");
             resetContent(getString(R.string.us_title));
             binding.spaceSubtitle.setText(getString(R.string.us_ui_your_spaces));
@@ -426,7 +422,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             TextView count = resultCount();
             LinearLayout results = resultList();
             Runnable update = () -> {
-                JSONArray matches = UniSpaceSearch.spaces(knownSpaces, spaceQuery);
+                JSONArray matches = UniSpaceSearch.spaces(knownSpaces, state.spaceQuery);
                 count.setText(resultTitle(getString(R.string.us_ui_joined_unispaces), matches.length(), knownSpaces.length()));
                 results.removeAllViews();
                 if (matches.length() == 0) empty(results,
@@ -440,9 +436,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                             ? getString(R.string.us_ui_open_your_group_s_space) : space.optString("description"), () -> loadSpace(id));
                 }
             };
-            searchField(getString(R.string.us_ui_search_unispaces), spaceQuery, value -> { spaceQuery = value; update.run(); }, count);
+            searchField(getString(R.string.us_ui_search_unispaces), state.spaceQuery, value -> { state.spaceQuery = value; update.run(); }, count);
             update.run();
-        });
     }
 
     private String templateScope() { return getString(R.string.us_ui_copy_categories_active_channels_colors_hierarchy_and_role_permiss)
@@ -454,7 +449,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadTemplatePicker() {
-        run(() -> api.spaces("GET", "/templates", null), result -> {
+        run(UniSpaceCommand.request("GET", "/templates", null), result -> {
             JSONArray items = (JSONArray) result;
             String[] choices = new String[items.length() + 1];
             choices[0] = getString(R.string.us_ui_no_template_create_an_empty_space);
@@ -472,7 +467,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void previewTemplate(String key) {
-        run(() -> api.spaces("GET", "/templates/" + key, null), result -> {
+        run(UniSpaceCommand.request("GET", "/templates/" + key, null), result -> {
             JSONObject item = (JSONObject) result;
             LinearLayout fields = form();
             fields.addView(text(UniSpaceText.templateName(this, item), 20, R.color.us_text, true));
@@ -508,7 +503,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             final androidx.appcompat.app.AlertDialog[] preview = new androidx.appcompat.app.AlertDialog[1];
             if (!item.optBoolean("builtIn")) button(fields, getString(R.string.us_ui_delete_saved_template), () -> confirm(
                     getString(R.string.us_ui_delete_this_template), getString(R.string.us_ui_unispaces_already_created_from_this_template_will_be_kept),
-                    () -> run(() -> api.spaces("DELETE", "/templates/" + key, null), ignored -> {
+                    () -> run(UniSpaceCommand.request("DELETE", "/templates/" + key, null), ignored -> {
                         if (preview[0] != null) preview[0].dismiss();
                         loadTemplatePicker();
                     })));
@@ -558,7 +553,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         EditText description = field(fields, getString(R.string.us_ui_template_description), space.optString("description"), 500,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         fields.addView(text(templateScope(), 12, R.color.us_muted, false));
-        mutationDialog(getString(R.string.us_ui_save_unispace_as_a_template), getString(R.string.us_ui_save_template), fields, "POST", "/" + spaceId + "/templates", () -> {
+        mutationDialog(getString(R.string.us_ui_save_unispace_as_a_template), getString(R.string.us_ui_save_template), fields, "POST", "/" + state.spaceId + "/templates", () -> {
             String value = requireName(name);
             if (value.isEmpty()) return null;
             return new JSONObject().put("name", value).put("description", UiUtils.text(description.getText()));
@@ -569,23 +564,23 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadSpace(long id) {
-        run(() -> new JSONObject()
-                .put("space", api.spaces("GET", "/" + id, null))
-                .put("list", api.spaces("GET", "", null)), result -> {
-            if (spaceId != id) {
-                selectedTab = 0;
-                channelQuery = "";
-                memberQuery = "";
-                memberRoleId = 0;
+        run(UniSpaceCommand.detail(id));
+    }
+
+    private void renderDetail(long id, Object result) {
+            if (state.spaceId != id) {
+                state.selectedTab = 0;
+                state.channelQuery = "";
+                state.memberQuery = "";
+                state.memberRoleId = 0;
             }
-            spaceId = id;
-            viewingAudit = false;
+            state.spaceId = id;
+            state.viewingAudit = false;
             JSONObject data = (JSONObject) result;
-            viewingMemberInvitations = false;
-            viewingJoinRequests = false;
+            state.viewingMemberInvitations = false;
+            state.viewingJoinRequests = false;
             knownSpaces = data.optJSONArray("list");
             renderSpace(data.optJSONObject("space"));
-        });
     }
 
     private void renderSpace(JSONObject space) {
@@ -612,21 +607,21 @@ public class UniSpaceActivity extends AppCompatActivity {
         JSONArray channels = space.optJSONArray("channels");
         binding.spaceSubtitle.setText(getString(R.string.us_space_counts, members.length(), channels.length()));
         renderTabs(space);
-        String base = "/" + spaceId;
-        Runnable refresh = () -> loadSpace(spaceId);
-        if (selectedTab == 0) {
+        String base = "/" + state.spaceId;
+        Runnable refresh = () -> loadSpace(state.spaceId);
+        if (state.selectedTab == 0) {
             hero(getString(R.string.us_ui_workspace), space.optString("name"),
                     space.optString("description", "").isEmpty()
                             ? getString(R.string.us_ui_a_place_for_your_group_to_chat_and_work_together)
                             : space.optString("description"));
             button(binding.spaceContent, getString(R.string.us_ui_open_collaboration), () ->
-                    startActivity(CollaborationActivity.forSpace(this, spaceId)));
+                    startActivity(CollaborationActivity.forSpace(this, state.spaceId)));
             TextView count = resultCount();
             LinearLayout results = resultList();
             JSONArray categories = space.optJSONArray("categories") == null ? new JSONArray() : space.optJSONArray("categories");
             Runnable[] update = new Runnable[1];
             update[0] = () -> {
-                JSONArray matches = UniSpaceSearch.channels(channels, channelQuery);
+                JSONArray matches = UniSpaceSearch.channels(channels, state.channelQuery);
                 count.setText(resultTitle(getString(R.string.us_ui_chat_channels), matches.length(), channels.length()));
                 results.removeAllViews();
                 if (matches.length() == 0) empty(results,
@@ -635,7 +630,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                                 : getString(R.string.us_ui_try_another_name_or_description_or_clear_the_search));
                 renderChannelGroups(results, categories, matches, channels, base, manageChannels, refresh, update[0]);
             };
-            searchField(getString(R.string.us_ui_search_channels), channelQuery, value -> { channelQuery = value; update[0].run(); }, count);
+            searchField(getString(R.string.us_ui_search_channels), state.channelQuery, value -> { state.channelQuery = value; update[0].run(); }, count);
             update[0].run();
             if (manageChannels) {
                 button(binding.spaceContent, getString(R.string.us_ui_create_channel), () -> createChannelDialog(base, refresh, categories, 0));
@@ -647,7 +642,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 button(binding.spaceContent, getString(R.string.us_archived_count, archivedCount),
                         () -> archivedChannels(archived, base, refresh));
             }
-        } else if (selectedTab == 1) {
+        } else if (state.selectedTab == 1) {
             hero(getString(R.string.us_ui_connect_with_others), getString(R.string.us_ui_members_cd264c),
                     getString(R.string.us_member_explanation, members.length()));
             if (manageMembers) {
@@ -655,14 +650,14 @@ public class UniSpaceActivity extends AppCompatActivity {
                 button(binding.spaceContent, getString(R.string.us_ui_sent_invitations), () -> sentMemberInvitations(base, 0));
                 button(binding.spaceContent, getString(R.string.us_ui_invitation_links_and_qr), () -> manageInvites(base, null));
                 button(binding.spaceContent, getString(R.string.us_requests_count, space.optInt("joinRequestsPending")),
-                        () -> loadJoinRequests(spaceId, 0, false));
+                        () -> loadJoinRequests(state.spaceId, 0, false));
             }
             // A deleted/replaced role must not leave an invisible, stale filter after refresh.
-            if (memberRoleId != 0 && findRole(roles, memberRoleId) == null) memberRoleId = 0;
+            if (state.memberRoleId != 0 && findRole(roles, state.memberRoleId) == null) state.memberRoleId = 0;
             TextView count = resultCount();
             LinearLayout results = resultList();
             Runnable update = () -> {
-                JSONArray matches = UniSpaceSearch.members(members, memberQuery, memberRoleId);
+                JSONArray matches = UniSpaceSearch.members(members, state.memberQuery, state.memberRoleId);
                 count.setText(resultTitle(getString(R.string.us_ui_everyone), matches.length(), members.length()));
                 results.removeAllViews();
                 if (matches.length() == 0) empty(results, getString(R.string.us_ui_no_members_found),
@@ -677,11 +672,11 @@ public class UniSpaceActivity extends AppCompatActivity {
                                     ? () -> memberActions(member, roles, base, canChange, canRemove, refresh) : null);
                 }
             };
-            searchField(getString(R.string.us_ui_search_members_or_username), memberQuery,
-                    value -> { memberQuery = value; update.run(); }, count);
+            searchField(getString(R.string.us_ui_search_members_or_username), state.memberQuery,
+                    value -> { state.memberQuery = value; update.run(); }, count);
             roleFilter(roles, count, update);
             update.run();
-        } else if (selectedTab == 2) {
+        } else if (state.selectedTab == 2) {
             hero(getString(R.string.us_ui_clear_permissions), getString(R.string.us_ui_roles_295353), getString(R.string.us_ui_everyone_has_a_role_in_building_the_community));
             if (owner) {
                 button(binding.spaceContent, getString(R.string.us_ui_create_role), () -> editRole(null, base, refresh));
@@ -708,7 +703,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             hero(getString(R.string.us_ui_space_settings), getString(R.string.us_ui_administration), getString(R.string.us_current_role, roleTitle));
             if (manageChannels || manageMembers) {
                 label(getString(R.string.us_ui_activity), true);
-                button(binding.spaceContent, getString(R.string.us_ui_audit_log), () -> loadAudit(spaceId, 0));
+                button(binding.spaceContent, getString(R.string.us_ui_audit_log), () -> loadAudit(state.spaceId, 0));
             }
             if (owner) {
                 label(getString(R.string.us_ui_manage_unispace), true);
@@ -808,21 +803,21 @@ public class UniSpaceActivity extends AppCompatActivity {
         filter.setTextColor(getColor(R.color.us_text));
         filter.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.us_raised)));
         filter.setContentDescription(getString(R.string.us_ui_filter_members_by_role));
-        JSONObject selected = findRole(roles, memberRoleId);
+        JSONObject selected = findRole(roles, state.memberRoleId);
         filter.setText(getString(R.string.us_ui_role) + (selected == null ? getString(R.string.us_ui_all) : selected.optString("name")));
         filter.setOnClickListener(view -> {
-            if (busy) return;
+            if (model.isBusy()) return;
             String[] choices = new String[roles.length() + 1];
             choices[0] = getString(R.string.us_ui_all_roles);
             int checked = 0;
             for (int i = 0; i < roles.length(); i++) {
                 JSONObject role = roles.optJSONObject(i);
                 choices[i + 1] = role.optString("name");
-                if (role.optLong("id") == memberRoleId) checked = i + 1;
+                if (role.optLong("id") == state.memberRoleId) checked = i + 1;
             }
             new SpaceDialogBuilder().setTitle(getString(R.string.us_ui_filter_members_by_role))
                     .setSingleChoiceItems(choices, checked, (dialog, which) -> {
-                        memberRoleId = which == 0 ? 0 : roles.optJSONObject(which - 1).optLong("id");
+                        state.memberRoleId = which == 0 ? 0 : roles.optJSONObject(which - 1).optLong("id");
                         filter.setText(getString(R.string.us_ui_role) + (which == 0 ? getString(R.string.us_ui_all) : choices[which]));
                         dialog.dismiss();
                         update.run();
@@ -857,14 +852,14 @@ public class UniSpaceActivity extends AppCompatActivity {
             choice.setIconSize(dp(16));
             choice.setIconPadding(dp(5));
             choice.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
-            int text = getColor(tab == selectedTab ? R.color.us_on_accent : R.color.us_muted);
+            int text = getColor(tab == state.selectedTab ? R.color.us_on_accent : R.color.us_muted);
             choice.setTextColor(text);
             choice.setIconTint(android.content.res.ColorStateList.valueOf(text));
             choice.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    getColor(tab == selectedTab ? R.color.us_accent : R.color.us_surface)));
+                    getColor(tab == state.selectedTab ? R.color.us_accent : R.color.us_surface)));
             choice.setContentDescription(getString(R.string.us_ui_tab_prefix) + names[i]);
-            choice.setSelected(tab == selectedTab);
-            choice.setOnClickListener(view -> { if (!busy) { selectedTab = tab; renderSpace(space); } });
+            choice.setSelected(tab == state.selectedTab);
+            choice.setOnClickListener(view -> { if (!model.isBusy()) { state.selectedTab = tab; renderSpace(space); } });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
             params.setMarginEnd(dp(4));
             binding.spaceTabs.addView(choice, params);
@@ -879,14 +874,14 @@ public class UniSpaceActivity extends AppCompatActivity {
             entries.put(new JSONArray().put(item.optLong("id")).put(item.optString("name"))
                     .put(item.optString("iconUrl")));
         }
-        String key = spaceId + ":" + entries;
+        String key = state.spaceId + ":" + entries;
         // Keep live touch targets and the rail scroll when only group contents changed.
         if (key.equals(renderedRailKey) && binding.spaceRail.getChildCount() > 0) return;
         renderedRailKey = key;
         android.widget.ScrollView rail = (android.widget.ScrollView) binding.spaceRail.getParent();
         int scroll = rail.getScrollY();
         binding.spaceRail.removeAllViews();
-        railButton("⌂", getString(R.string.us_ui_unispace_list), spaceId == 0, this::loadList);
+        railButton("⌂", getString(R.string.us_ui_unispace_list), state.spaceId == 0, this::loadList);
         View divider = new View(this);
         divider.setBackgroundColor(getColor(R.color.us_outline));
         LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(dp(26), dp(1));
@@ -896,7 +891,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             JSONObject space = knownSpaces.optJSONObject(i);
             long id = space.optLong("id");
             railButton(initials(space.optString("name")), getString(R.string.us_open_space_name, space.optString("name")),
-                    id == spaceId, space.isNull("iconUrl") ? null : space.optString("iconUrl"), () -> loadSpace(id));
+                    id == state.spaceId, space.isNull("iconUrl") ? null : space.optString("iconUrl"), () -> loadSpace(id));
         }
         railButton("+", getString(R.string.us_ui_create_unispace_44fdbc), false, this::loadTemplatePicker);
         rail.post(() -> rail.scrollTo(0, scroll));
@@ -907,29 +902,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void railButton(String title, String description, boolean active, @Nullable String url, Runnable action) {
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
-        frame.setBackground(shape(active ? R.color.us_accent : R.color.us_surface, active ? 16 : 24));
-        frame.setClipToOutline(true);
-        TextView icon = text(title, 16, active ? R.color.us_on_accent : R.color.us_text, true);
-        icon.setGravity(android.view.Gravity.CENTER);
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        frame.addView(icon, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        NetworkImageView image = new NetworkImageView(this);
-        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        image.setBackground(shape(R.color.us_panel, active ? 14 : 22));
-        image.setClipToOutline(true);
-        android.widget.FrameLayout.LayoutParams photo = new android.widget.FrameLayout.LayoutParams(-1, -1);
-        photo.setMargins(dp(2), dp(2), dp(2), dp(2));
-        frame.addView(image, photo);
-        image.setImageUrl(url);
-        frame.setContentDescription(description);
-        frame.setFocusable(true);
-        frame.setSelected(active);
-        frame.setOnClickListener(view -> { if (!busy) action.run(); });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(48));
-        params.bottomMargin = dp(10);
-        binding.spaceRail.addView(frame, params);
+        views.rail(binding.spaceRail,title,description,active,url,action);
     }
 
     private void editSpaceIcon(JSONObject space) {
@@ -939,7 +912,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         new SpaceDialogBuilder().setTitle(getString(R.string.us_ui_unispace_icon))
                 .setItems(actions, (dialog, index) -> {
                     if (index == 0) {
-                        iconEditSpaceId = targetId;
+                        state.iconEditSpaceId = targetId;
                         spaceIconPicker.launch("image/*");
                     } else {
                         confirm(getString(R.string.us_ui_remove_unispace_icon), getString(R.string.us_ui_the_space_rail_will_show_initials_instead),
@@ -949,19 +922,16 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void drainIconPick() {
-        if (binding == null || busy || pendingIconUri == null || iconEditSpaceId == 0
+        if (binding == null || model.isBusy() || state.pendingIconUri == null || state.iconEditSpaceId == 0
                 || isFinishing() || isDestroyed()) return;
-        android.net.Uri uri = android.net.Uri.parse(pendingIconUri);
-        long targetId = iconEditSpaceId;
-        pendingIconUri = null;
-        run(() -> {
-            try { return new JSONObject().put("dataUrl", SpaceIconImage.encode(this, uri)); }
-            catch (IOException | RuntimeException error) {
-                return new JSONObject().put("imageError", getString(R.string.us_ui_cannot_read_the_selected_image_please_choose_another_one));
-            }
-        }, result -> {
-            JSONObject data = (JSONObject) result;
-            if (data.has("imageError")) { showError(data.optString("imageError")); return; }
+        android.net.Uri uri = android.net.Uri.parse(state.pendingIconUri);
+        long targetId = state.iconEditSpaceId;
+        state.pendingIconUri = null;
+        run(UniSpaceCommand.icon(targetId,uri.toString()), result -> showIconPreview(targetId,(JSONObject)result));
+    }
+
+    private void showIconPreview(long targetId,JSONObject data) {
+
             String encoded = data.optString("dataUrl");
             byte[] bytes = android.util.Base64.decode(encoded.substring(encoded.indexOf(',') + 1), android.util.Base64.DEFAULT);
             android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
@@ -977,7 +947,6 @@ public class UniSpaceActivity extends AppCompatActivity {
             fields.addView(preview, params);
             mutationDialog(getString(R.string.us_ui_unispace_icon_preview), getString(R.string.us_ui_save_image), fields, "POST", "/" + targetId + "/icon",
                     () -> new JSONObject().put("dataUrl", encoded), () -> loadSpace(targetId));
-        });
     }
 
     private void profile(String role) {
@@ -989,25 +958,11 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private String initials(String name) {
-        String[] words = name.trim().split("\\s+");
-        if (words.length == 0 || words[0].isEmpty()) return "U";
-        String value = words[0].substring(0, 1);
-        if (words.length > 1) value += words[words.length - 1].substring(0, 1);
-        return value.toUpperCase(java.util.Locale.ROOT);
+        return UniSpaceViews.initials(name);
     }
 
     private void hero(String eyebrow, String title, String summary) {
-        TextView overline = text(eyebrow, 10, R.color.us_accent_text, true);
-        overline.setLetterSpacing(0.12f);
-        overline.setPadding(0, dp(24), 0, dp(10));
-        binding.spaceContent.addView(overline);
-        TextView heading = text(title, 26, R.color.us_text, true);
-        heading.setLineSpacing(dp(2), 1);
-        binding.spaceContent.addView(heading);
-        TextView description = text(summary, 13, R.color.us_muted, false);
-        description.setLineSpacing(dp(3), 1);
-        description.setPadding(0, dp(10), 0, dp(18));
-        binding.spaceContent.addView(description);
+        views.hero(binding.spaceContent,eyebrow,title,summary);
     }
 
     private void empty(String title, String summary) {
@@ -1025,7 +980,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void inviteFromFriends(String base) {
-        run(() -> api.spaces("GET", base + "/invite-friends", null), result -> {
+        run(UniSpaceCommand.request("GET", base + "/invite-friends", null), result -> {
             JSONArray friends = (JSONArray) result;
             java.util.Set<Long> selected = new java.util.LinkedHashSet<>();
             LinearLayout fields = form();
@@ -1066,20 +1021,19 @@ public class UniSpaceActivity extends AppCompatActivity {
                     String state = "MEMBER".equals(friend.optString("status")) ? getString(R.string.us_ui_already_a_member)
                             : available ? getString(R.string.us_ui_select_to_invite) : getString(R.string.us_ui_awaiting_response);
                     Runnable toggle = () -> {
-                        if (busy) return;
+                        if (model.isBusy()) return;
                         if (selected.contains(id)) selected.remove(id);
                         else if (selected.size() < 50) selected.add(id);
                         else Toast.makeText(this, getString(R.string.us_ui_you_can_select_up_to_50_friends_at_a_time), Toast.LENGTH_SHORT).show();
                         refreshFriendChoices(picker, query);
                     };
                     LinearLayout row = friendChoice(rows, friend, alias.isEmpty() ? name : alias,
-                            "@" + friend.optString("username") + " · " + state, available && !busy, toggle);
-                    android.widget.CheckBox check = new android.widget.CheckBox(this);
+                            "@" + friend.optString("username") + " · " + state, available && !model.isBusy(), toggle);
+                    android.widget.CheckBox check = row.findViewById(R.id.friendSelected);
                     check.setContentDescription(getString(R.string.us_ui_select) + friend.optString("username"));
                     check.setChecked(selected.contains(id));
-                    check.setEnabled(available && !busy);
+                    check.setEnabled(available && !model.isBusy());
                     check.setOnClickListener(v -> toggle.run());
-                    row.addView(check);
                 }
                 count.setText(getString(R.string.us_ui_friends) + found + "/" + friends.length() + getString(R.string.us_ui_selected) + selected.size());
                 if (found == 0) empty(rows, friends.length() == 0 ? getString(R.string.us_ui_no_friends_to_invite_yet) : getString(R.string.us_ui_no_friends_found),
@@ -1088,11 +1042,11 @@ public class UniSpaceActivity extends AppCompatActivity {
                 if (picker.isShowing()) {
                     android.widget.Button send = picker.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
                     send.setText(getString(R.string.us_send_count, selected.size()));
-                    send.setEnabled(!busy && !selected.isEmpty());
-                    picker.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(!busy);
-                    picker.setCancelable(!busy);
+                    send.setEnabled(!model.isBusy() && !selected.isEmpty());
+                    picker.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(!model.isBusy());
+                    picker.setCancelable(!model.isBusy());
                 }
-                query.setEnabled(!busy);
+                query.setEnabled(!model.isBusy());
             };
             query.setTag(update);
             query.addTextChangedListener(new TextWatcher() {
@@ -1111,7 +1065,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 action.setPadding(dp(6), 0, dp(6), 0);
             }
             picker.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                if (busy || selected.isEmpty()) return;
+                if (model.isBusy() || selected.isEmpty()) return;
                 JSONArray ids = new JSONArray();
                 StringBuilder names = new StringBuilder();
                 for (int i = 0; i < friends.length(); i++) {
@@ -1122,7 +1076,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 }
                 confirm(getString(R.string.us_ui_invite) + ids.length() + getString(R.string.us_ui_friends_to_unispace), names
                         + getString(R.string.us_ui_recipients_can_accept_or_decline), () -> {
-                    run(() -> api.spaces("POST", base + "/member-invitations/batch", new JSONObject().put("recipientIds", ids)),
+                    run(UniSpaceCommand.request("POST", base + "/member-invitations/batch", UniSpaceCommand.payload(() -> new JSONObject().put("recipientIds", ids))),
                             response -> {
                                 JSONObject data = (JSONObject) response;
                                 JSONObject totals = data.optJSONObject("counts");
@@ -1175,55 +1129,21 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private LinearLayout friendChoice(LinearLayout parent, JSONObject friend, String name, String detail,
                               boolean available, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(12), dp(10), dp(12));
-        row.setBackground(shape(R.color.us_panel, 10));
-        row.setContentDescription(getString(R.string.us_ui_friend) + friend.optString("username"));
-        android.widget.FrameLayout avatar = new android.widget.FrameLayout(this);
-        avatar.setBackground(shape(R.color.us_raised, 12));
-        avatar.setClipToOutline(true);
-        TextView fallback = text(initials(name), 14, R.color.us_accent_text, true);
-        fallback.setGravity(android.view.Gravity.CENTER);
-        avatar.addView(fallback, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        NetworkImageView image = new NetworkImageView(this);
-        image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        avatar.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        image.setImageUrl(friend.isNull("avatarUrl") ? null : friend.optString("avatarUrl"));
-        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(44), dp(44));
-        avatarParams.setMarginEnd(dp(12));
-        row.addView(avatar, avatarParams);
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        copy.addView(text(name, 14, R.color.us_text, true));
-        TextView sub = text(detail, 12, R.color.us_muted, false);
-        sub.setPadding(0, dp(4), 0, 0);
-        copy.addView(sub);
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        row.setEnabled(available);
-        if (available) {
-            row.setFocusable(true);
-            row.setForeground(getDrawable(android.R.drawable.list_selector_background));
-            row.setOnClickListener(view -> { if (!busy) action.run(); });
-        }
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(8);
-        parent.addView(row, params);
-        return row;
+        return views.friend(parent,friend,name,detail,available,action);
     }
 
     private void loadMemberInvitationInbox(long before) {
-        run(() -> new JSONObject().put("page", api.spaces("GET",
-                "/member-invitations" + (before == 0 ? "" : "?before=" + before), null))
-                .put("displayName", ZoloApi.get(this).me().displayName), result -> {
+        run(UniSpaceCommand.inbox(before));
+    }
+
+    private void renderInvitationInbox(long before, Object result) {
             JSONObject data = (JSONObject) result;
             JSONObject page = data.optJSONObject("page");
             currentDisplayName = data.optString("displayName", getString(R.string.us_ui_you));
-            spaceId = 0;
-            viewingAudit = false;
-            viewingMemberInvitations = true;
-            memberInvitationsBefore = before;
+            state.spaceId = 0;
+            state.viewingAudit = false;
+            state.viewingMemberInvitations = true;
+            state.memberInvitationsBefore = before;
             resetContent(getString(R.string.us_ui_unispace_invitations));
             binding.spaceSubtitle.setText(getString(R.string.us_ui_accept_or_decline_before_joining));
             renderRail();
@@ -1240,7 +1160,6 @@ public class UniSpaceActivity extends AppCompatActivity {
                     () -> loadMemberInvitationInbox(page.optLong("nextBefore")));
             if (before != 0) button(binding.spaceContent, getString(R.string.us_ui_latest_invitations), () -> loadMemberInvitationInbox(0));
             button(binding.spaceContent, getString(R.string.us_ui_back_to_unispace_list), this::loadList);
-        });
     }
 
     private void respondMemberInvitation(JSONObject item) {
@@ -1258,8 +1177,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void submitMemberInvitationResponse(JSONObject item, String action) {
-        run(() -> api.spaces("POST", "/member-invitations/" + item.optLong("id") + "/respond",
-                new JSONObject().put("action", action)), result -> {
+        run(UniSpaceCommand.request("POST", "/member-invitations/" + item.optLong("id") + "/respond", UniSpaceCommand.payload(() -> new JSONObject().put("action", action))), result -> {
             JSONObject answer = (JSONObject) result;
             if (answer.optBoolean("joined")) loadSpace(answer.optLong("spaceId"));
             else {
@@ -1275,7 +1193,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void sentMemberInvitations(String base, long before) {
-        run(() -> api.spaces("GET", base + "/member-invitations" + (before == 0 ? "" : "?before=" + before), null), result -> {
+        run(UniSpaceCommand.request("GET", base + "/member-invitations" + (before == 0 ? "" : "?before=" + before), null), result -> {
             JSONObject page = (JSONObject) result;
             JSONArray items = page.optJSONArray("items");
             java.util.List<String> choices = new java.util.ArrayList<>();
@@ -1328,12 +1246,12 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void clearInvite() {
-        pendingInvite = null;
+        state.pendingInvite = null;
         getIntent().removeExtra("invite_token");
     }
 
     private void joinPolicyDialog(String base, Runnable refresh) {
-        run(() -> api.spaces("GET", base + "/join-policy", null), result -> {
+        run(UniSpaceCommand.request("GET", base + "/join-policy", null), result -> {
             JSONObject policy = (JSONObject) result;
             LinearLayout fields = form();
             CheckBox enabled = new CheckBox(this);
@@ -1382,19 +1300,18 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadJoinRequests(long reviewSpaceId, long before, boolean all) {
-        String path = reviewSpaceId == 0 ? "/join-requests/mine" : "/" + reviewSpaceId + "/join-requests";
-        path += reviewSpaceId == 0 ? "?" : "?status=" + (all ? "ALL" : "PENDING") + "&";
-        if (before > 0) path += "before=" + before;
-        String requestPath = path;
-        run(() -> api.spaces("GET", requestPath, null), result -> {
+        run(UniSpaceCommand.joinRequests(reviewSpaceId,before,all));
+    }
+
+    private void renderJoinRequests(long reviewSpaceId, long before, boolean all, Object result) {
             JSONObject page = (JSONObject) result;
-            viewingAudit = false;
-            viewingMemberInvitations = false;
-            viewingJoinRequests = true;
-            joinReviewSpaceId = reviewSpaceId;
-            joinRequestsBefore = before;
-            joinRequestsAll = all;
-            spaceId = reviewSpaceId;
+            state.viewingAudit = false;
+            state.viewingMemberInvitations = false;
+            state.viewingJoinRequests = true;
+            state.joinReviewSpaceId = reviewSpaceId;
+            state.joinRequestsBefore = before;
+            state.joinRequestsAll = all;
+            state.spaceId = reviewSpaceId;
             resetContent(reviewSpaceId == 0 ? getString(R.string.us_ui_my_applications) : getString(R.string.us_ui_join_requests_7b208e));
             binding.spaceSubtitle.setText(reviewSpaceId == 0 ? getString(R.string.us_ui_track_your_application_results) : getString(R.string.us_ui_review_new_members));
             renderRail();
@@ -1417,7 +1334,6 @@ public class UniSpaceActivity extends AppCompatActivity {
             long next = page.optLong("nextBefore");
             if (next > 0) button(binding.spaceContent, getString(R.string.us_ui_older_applications), () -> loadJoinRequests(reviewSpaceId, next, all));
             if (before > 0) button(binding.spaceContent, getString(R.string.us_ui_latest_applications), () -> loadJoinRequests(reviewSpaceId, 0, all));
-        });
     }
 
     private void showJoinRequest(JSONObject item, boolean mine) {
@@ -1469,9 +1385,9 @@ public class UniSpaceActivity extends AppCompatActivity {
         EditText note = field(fields, getString(R.string.us_ui_note_to_applicant), "", 500,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         mutationDialog(approve ? getString(R.string.us_ui_approve_this_request) : getString(R.string.us_ui_decline_this_request), approve ? getString(R.string.us_ui_accept) : getString(R.string.us_ui_decline),
-                fields, "POST", "/" + joinReviewSpaceId + "/join-requests/" + item.optLong("id") + "/review",
+                fields, "POST", "/" + state.joinReviewSpaceId + "/join-requests/" + item.optLong("id") + "/review",
                 () -> new JSONObject().put("action", approve ? "APPROVE" : "REJECT").put("note", UiUtils.text(note.getText())),
-                () -> loadJoinRequests(joinReviewSpaceId, 0, joinRequestsAll));
+                () -> loadJoinRequests(state.joinReviewSpaceId, 0, state.joinRequestsAll));
     }
 
     private void joinApplicationForm(String token, JSONObject invitation) {
@@ -1514,7 +1430,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void previewInvite(String token) {
-        pendingInvite = token;
+        state.pendingInvite = token;
         if (knownSpaces.length() == 0) {
             resetContent(getString(R.string.us_join_space));
             renderRail();
@@ -1522,7 +1438,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             hero(getString(R.string.us_ui_unispace_invitation), getString(R.string.us_ui_connect_with_your_group_ab1929), getString(R.string.us_ui_review_the_details_and_confirm_before_joining));
             button(binding.spaceContent, getString(R.string.us_ui_enter_another_invitation), () -> { clearInvite(); enterInvite(); });
         }
-        run(() -> api.spaces("POST", "/invites/preview", new JSONObject().put("token", token)), result -> {
+        run(UniSpaceCommand.request("POST", "/invites/preview", UniSpaceCommand.payload(() -> new JSONObject().put("token", token))), result -> {
             JSONObject invitation = (JSONObject) result;
             JSONObject policy = invitation.optJSONObject("joinPolicy");
             JSONObject request = invitation.optJSONObject("joinRequest");
@@ -1552,10 +1468,10 @@ public class UniSpaceActivity extends AppCompatActivity {
                                     clearInvite();
                                     loadSpace(invitation.optLong("spaceId"));
                                 } else {
-                                    run(() -> api.spaces("POST", "/invites/accept", new JSONObject().put("token", token)),
+                                    run(UniSpaceCommand.request("POST", "/invites/accept", UniSpaceCommand.payload(() -> new JSONObject().put("token", token))),
                                             accepted -> {
                                                 clearInvite();
-                                                selectedTab = 0;
+                                                state.selectedTab = 0;
                                                 loadSpace(((JSONObject) accepted).optLong("spaceId"));
                                             });
                                 }
@@ -1564,7 +1480,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void manageInvites(String base, @Nullable Long before) {
-        run(() -> api.spaces("GET", base + "/invites" + (before == null ? "" : "?before=" + before), null), result -> {
+        run(UniSpaceCommand.request("GET", base + "/invites" + (before == null ? "" : "?before=" + before), null), result -> {
             JSONObject page = (JSONObject) result;
             JSONArray items = page.optJSONArray("items");
             java.util.List<String> titles = new java.util.ArrayList<>();
@@ -1615,8 +1531,8 @@ public class UniSpaceActivity extends AppCompatActivity {
             if (limit < 1 || limit > 1000) { uses.setError(getString(R.string.us_ui_enter_a_number_of_uses_from_1_to_1000)); return false; }
             final int maxUses = limit;
             final int expiryHours = hours[duration.getSelectedItemPosition()];
-            run(() -> api.spaces("POST", base + "/invites", new JSONObject()
-                            .put("expiresInHours", expiryHours).put("maxUses", maxUses)),
+            run(UniSpaceCommand.request("POST", base + "/invites", UniSpaceCommand.payload(() -> new JSONObject()
+                            .put("expiresInHours", expiryHours).put("maxUses", maxUses))),
                     result -> showCreatedInvite((JSONObject) result));
             return true;
         });
@@ -1681,10 +1597,12 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void loadAudit(long id, long before) {
-        String path = "/" + id + "/audit?limit=20" + (before > 0 ? "&before=" + before : "");
-        run(() -> api.spaces("GET", path, null), result -> {
-            viewingAudit = true;
-            spaceId = id;
+        run(UniSpaceCommand.audit(id,before));
+    }
+
+    private void renderAudit(long id, long before, Object result) {
+            state.viewingAudit = true;
+            state.spaceId = id;
             resetContent(getString(R.string.us_ui_audit_log));
             JSONObject page = (JSONObject) result;
             JSONArray items = page.optJSONArray("items");
@@ -1706,7 +1624,6 @@ public class UniSpaceActivity extends AppCompatActivity {
             if (before > 0) {
                 button(binding.spaceContent, getString(R.string.us_ui_latest_activity), () -> loadAudit(id, 0));
             }
-        });
     }
 
     private String auditTime(String value) {
@@ -1748,7 +1665,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         for (int i = 0; i < categories.length(); i++) {
             JSONObject category = categories.optJSONObject(i);
             JSONArray items = channelsInCategory(matches, category.optLong("id"));
-            if (items.length() == 0 && (!manage || !channelQuery.trim().isEmpty())) continue;
+            if (items.length() == 0 && (!manage || !state.channelQuery.trim().isEmpty())) continue;
             renderCategorySection(parent, category, items, allChannels, categories, base, manage, refresh, redraw);
         }
     }
@@ -1769,45 +1686,31 @@ public class UniSpaceActivity extends AppCompatActivity {
                                        Runnable refresh, Runnable redraw) {
         long id = category == null ? 0 : category.optLong("id");
         String name = category == null ? getString(R.string.us_ui_uncategorized) : category.optString("name");
-        String preferenceKey = api.userId() + ":" + spaceId + ":" + id;
+        String preferenceKey = api.userId() + ":" + state.spaceId + ":" + id;
         android.content.SharedPreferences preferences = getSharedPreferences("unispace_category_collapsed", MODE_PRIVATE);
-        boolean searching = !channelQuery.trim().isEmpty();
+        boolean searching = !state.channelQuery.trim().isEmpty();
         boolean collapsed = !searching && preferences.getBoolean(preferenceKey, false);
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, -2);
-        headerParams.topMargin = dp(10);
-        headerParams.bottomMargin = dp(6);
-        parent.addView(header, headerParams);
-        MaterialButton toggle = new MaterialButton(this);
+        vn.edu.course.helloworld.databinding.ItemUsCategoryBinding headerBinding =
+                vn.edu.course.helloworld.databinding.ItemUsCategoryBinding.inflate(getLayoutInflater(),parent,false);
+        parent.addView(headerBinding.getRoot());
+        MaterialButton toggle = headerBinding.categoryToggle;
         toggle.setText((collapsed ? "▸ " : "▾ ") + name + " · " + channels.length());
-        toggle.setAllCaps(false);
-        toggle.setTextSize(13);
-        toggle.setMaxLines(3);
-        toggle.setMinWidth(0); toggle.setMinimumWidth(0);
-        toggle.setPadding(dp(8), dp(4), dp(8), dp(4));
-        toggle.setCornerRadius(dp(10));
-        toggle.setTextColor(getColor(R.color.us_text));
-        toggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.us_raised)));
         toggle.setContentDescription((collapsed ? getString(R.string.us_ui_expand_category) : getString(R.string.us_ui_collapse_category)) + name);
         toggle.setEnabled(!searching);
         toggle.setOnClickListener(view -> {
-            if (busy) return;
+            if (model.isBusy()) return;
             int scrollY = binding.spaceScroll.getScrollY();
             preferences.edit().putBoolean(preferenceKey, !collapsed).apply();
             redraw.run();
             binding.spaceScroll.post(() -> binding.spaceScroll.scrollTo(0, scrollY));
         });
-        header.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
         if (manage) {
-            MaterialButton more = new MaterialButton(this);
-            more.setText("⋮");
-            more.setTextSize(20);
-            more.setMinWidth(0); more.setMinimumWidth(0);
-            more.setPadding(0, 0, 0, 0);
+            MaterialButton more = headerBinding.categoryMore;
+            more.setVisibility(View.VISIBLE);
+            more.setText("⋯");
             more.setContentDescription(getString(R.string.us_ui_manage_category) + name);
             more.setOnClickListener(view -> {
-                if (busy) return;
+                if (model.isBusy()) return;
                 String[] actions = category == null
                         ? new String[]{getString(R.string.us_ui_create_channel_here), getString(R.string.us_ui_reorder_channels)}
                         : new String[]{getString(R.string.us_ui_create_channel_here), getString(R.string.us_ui_reorder_channels), getString(R.string.us_ui_rename_category), getString(R.string.us_ui_delete_category)};
@@ -1820,7 +1723,6 @@ public class UniSpaceActivity extends AppCompatActivity {
                             () -> mutate("DELETE", base + "/categories/" + id, null, refresh));
                 }).setNegativeButton(getString(R.string.us_ui_close), null).show();
             });
-            header.addView(more, new LinearLayout.LayoutParams(dp(44), dp(48)));
         }
         if (!collapsed) {
             if (channels.length() == 0) parent.addView(text(getString(R.string.us_ui_no_channels_in_this_category_yet), 12, R.color.us_muted, false));
@@ -1952,7 +1854,11 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (conversationId > 0) {
             dialog.setPositiveButton(getString(R.string.us_ui_open_chat), (view, which) ->
                     startActivity(ChatActivity.newIntent(
-                            this, conversationId, "# " + name, spaceId)));
+                            this, conversationId, "# " + name, state.spaceId)));
+        }
+        if (!manage && conversationId > 0 && channel.optBoolean("canSend", true)) {
+            dialog.setNeutralButton(R.string.unispace_video_call, (view, which) ->
+                    startActivity(CallActivity.newIntent(this, conversationId, 0, "# " + name, "VIDEO", false, 0)));
         }
         if (manage) {
             dialog.setNeutralButton(getString(R.string.us_ui_manage), (view, which) -> {
@@ -2000,8 +1906,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void channelPermissions(String base, long channelId, Runnable refresh) {
         String path = base + "/channels/" + channelId + "/access";
-        run(() -> new JSONObject().put("space", api.spaces("GET", base, null))
-                .put("policy", api.spaces("GET", path, null)), result -> {
+        run(UniSpaceCommand.channelPolicy(Long.parseLong(base.substring(1)),channelId), result -> {
             JSONObject data = (JSONObject) result;
             JSONObject space = data.optJSONObject("space");
             JSONObject policy = data.optJSONObject("policy");
@@ -2130,7 +2035,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         if (ids.isEmpty()) { showError(getString(R.string.us_ui_no_lower_role_is_available_to_assign)); return; }
         new SpaceDialogBuilder().setTitle(getString(R.string.us_ui_choose_role))
                 .setItems(names.toArray(new String[0]), (dialog, index) -> run(
-                        () -> api.spaces("PATCH", path, new JSONObject().put("roleId", ids.get(index))),
+                        UniSpaceCommand.request("PATCH", path, UniSpaceCommand.payload(() -> new JSONObject().put("roleId", ids.get(index)))),
                         ignored -> refresh.run())).show();
     }
 
@@ -2311,7 +2216,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private androidx.appcompat.app.AlertDialog mutationDialog(String title, String action, LinearLayout fields,
                                 String method, String path, MutationPayload payload, Runnable refresh) {
-        if (busy) return null;
+        if (model.isBusy()) return null;
         TextView error = new TextView(this);
         error.setTextColor(getColor(R.color.us_danger));
         error.setVisibility(View.GONE);
@@ -2322,7 +2227,7 @@ public class UniSpaceActivity extends AppCompatActivity {
         android.widget.Button save = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
         android.widget.Button cancel = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE);
         save.setOnClickListener(view -> {
-            if (busy || afterLocalNetworkPermission != null) return;
+            if (model.isBusy() || afterLocalNetworkPermission != null) return;
             JSONObject body;
             try {
                 body = payload.read();
@@ -2337,7 +2242,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             cancel.setEnabled(false);
             dialog.setCancelable(false);
             hideKeyboard();
-            run(() -> api.spaces(method, path, body), ignored -> {
+            run(UniSpaceCommand.request(method, path, body), ignored -> {
                 dialog.dismiss();
                 refresh.run();
             }, message -> {
@@ -2366,7 +2271,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             String value = requireName(name);
             if (value.isEmpty()) return false;
             String summary = UiUtils.text(description.getText());
-            run(() -> api.spaces(method, path, new JSONObject().put("name", value).put("description", summary)),
+            run(UniSpaceCommand.request(method, path, UniSpaceCommand.payload(() -> new JSONObject().put("name", value).put("description", summary))),
                     ignored -> done.run());
             return true;
         });
@@ -2379,7 +2284,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void mutate(String method, String path, JSONObject body, Runnable done) {
-        run(() -> api.spaces(method, path, body), ignored -> done.run());
+        run(UniSpaceCommand.request(method, path, body), ignored -> done.run());
     }
 
     private void confirm(String title, String message, Runnable action) {
@@ -2389,7 +2294,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void submitDialog(String title, LinearLayout fields, FormSubmit submit) {
-        if (busy) return;
+        if (model.isBusy()) return;
         androidx.appcompat.app.AlertDialog dialog = new SpaceDialogBuilder()
                 .setTitle(title).setView(scrollForm(fields)).setNegativeButton(getString(R.string.us_ui_cancel), null)
                 .setPositiveButton(getString(R.string.us_ui_save), null).show();
@@ -2401,7 +2306,7 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void resetContent(String title) {
         binding.spaceTitle.setText(title);
-        binding.spaceSubtitle.setText(viewingAudit ? getString(R.string.us_ui_group_activity_history) : getString(R.string.us_ui_your_spaces));
+        binding.spaceSubtitle.setText(state.viewingAudit ? getString(R.string.us_ui_group_activity_history) : getString(R.string.us_ui_your_spaces));
         binding.spaceContent.removeAllViews();
         binding.spaceContent.setFocusableInTouchMode(true);
         binding.spaceContent.requestFocus();
@@ -2441,45 +2346,7 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private LinearLayout card(LinearLayout parent, String title, String subtitle, @Nullable Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setBackground(shape(R.color.us_panel, 12));
-        row.setPadding(dp(12), dp(14), dp(12), dp(14));
-        row.setMinimumHeight(dp(72));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(8);
-        parent.addView(row, params);
-        boolean channel = title.startsWith("# ");
-        boolean privateChannel = title.startsWith("🔒 ");
-        TextView badge = text(privateChannel ? "🔒" : channel ? "#" : initials(title), channel || privateChannel ? 26 : 13,
-                R.color.us_accent_text, true);
-        badge.setGravity(android.view.Gravity.CENTER);
-        badge.setBackground(shape(R.color.us_raised, 12));
-        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(dp(38), dp(38));
-        badgeParams.setMarginEnd(dp(12));
-        row.addView(badge, badgeParams);
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView main = text(channel ? title.substring(2) : title, 15, R.color.us_text, true);
-        copy.addView(main);
-        if (!subtitle.isEmpty()) {
-            TextView sub = text(subtitle, 12, R.color.us_muted, false);
-            sub.setPadding(0, dp(5), 0, 0);
-            sub.setLineSpacing(dp(2), 1);
-            copy.addView(sub);
-        }
-        if (action != null) {
-            android.widget.ImageView arrow = new android.widget.ImageView(this);
-            arrow.setImageResource(R.drawable.us_ic_chevron);
-            arrow.setImageTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.us_muted)));
-            row.addView(arrow, new LinearLayout.LayoutParams(dp(16), dp(20)));
-            row.setFocusable(true);
-            row.setForeground(getDrawable(android.R.drawable.list_selector_background));
-            row.setOnClickListener(view -> { if (!busy) action.run(); });
-        }
-        return row;
+        return views.card(parent,title,subtitle,action);
     }
 
     private android.graphics.drawable.GradientDrawable coloredShape(String hex, int radius) {
@@ -2491,42 +2358,11 @@ public class UniSpaceActivity extends AppCompatActivity {
 
     private void roleCard(LinearLayout parent, String title, String subtitle, @Nullable JSONObject role,
                           boolean showLabel, @Nullable Runnable action) {
-        LinearLayout row = card(parent, title, subtitle, action);
-        String background = RoleAppearance.background(role);
-        int foreground = android.graphics.Color.parseColor(RoleAppearance.foreground(background));
-        TextView avatar = (TextView) row.getChildAt(0);
-        avatar.setBackground(coloredShape(background, 12));
-        avatar.setTextColor(foreground);
-        if (showLabel) {
-            TextView label = text(roleName(role), 11, R.color.us_text, true);
-            label.setTextColor(foreground);
-            label.setBackground(coloredShape(background, 6));
-            label.setPadding(dp(7), dp(3), dp(7), dp(3));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-            params.topMargin = dp(5);
-            ((LinearLayout) row.getChildAt(1)).addView(label, 1, params);
-        }
+        views.role(parent,title,subtitle,role,showLabel,action);
     }
 
     private void button(LinearLayout parent, String title, Runnable action) {
-        MaterialButton button = new MaterialButton(this);
-        button.setText(title);
-        button.setAllCaps(false);
-        button.setTextSize(13);
-        button.setCornerRadius(dp(10));
-        button.setInsetTop(0);
-        button.setInsetBottom(0);
-        button.setMinHeight(dp(48));
-        boolean primary = title.startsWith("+") || title.equals(getString(R.string.us_ui_open_collaboration));
-        boolean danger = title.equals(getString(R.string.us_ui_leave_unispace)) || title.equals(getString(R.string.us_ui_archive_unispace));
-        button.setTextColor(getColor(danger ? R.color.us_danger : primary ? R.color.us_on_accent : R.color.us_text));
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                getColor(primary ? R.color.us_accent : R.color.us_raised)));
-        button.setOnClickListener(view -> { if (!busy) action.run(); });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(6);
-        params.bottomMargin = dp(4);
-        parent.addView(button, params);
+        views.action(parent,title,action);
     }
 
     private android.widget.ScrollView scrollForm(LinearLayout fields) {
@@ -2594,95 +2430,111 @@ public class UniSpaceActivity extends AppCompatActivity {
         }
     }
 
-    private void run(Request request, Result onSuccess) {
-        run(request, onSuccess, null);
+
+    private String failureMessage(UniSpaceViewModel.Error error,String code) {
+        switch(error) {
+            case API: return UniSpaceText.error(this,code);
+            case NETWORK: return getString(R.string.us_ui_cannot_connect_to_the_backend_check_the_server_on_port_3000_and_t);
+            case DATA: return getString(R.string.us_ui_the_backend_returned_invalid_data);
+            case IMAGE: return getString(R.string.us_ui_cannot_read_the_selected_image_please_choose_another_one);
+            default: return getString(R.string.us_error_generic);
+        }
+    }
+    private void restoreStatusFailure() {
+        UniSpaceViewModel.Failure failure=model.statusFailure();
+        if(failure!=null) showError(failureMessage(failure.error,failure.code));
     }
 
-    private void run(Request request, Result onSuccess, @Nullable Consumer<String> onFailure) {
-        if (busy || afterLocalNetworkPermission != null) return;
-        if (UiUtils.requiresLocalNetworkPermission(this, getString(R.string.zolo_api_url))
-                && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                        != PackageManager.PERMISSION_GRANTED) {
-            afterLocalNetworkPermission = () -> run(request, onSuccess, onFailure);
-            localNetworkFailure = onFailure;
+    private static final class UiCallbacks {
+        final Result success;
+        final Consumer<String> failure;
+        UiCallbacks(Result success,Consumer<String> failure) { this.success=success; this.failure=failure; }
+    }
+
+    private void run(UniSpaceCommand command) { run(command,null,null); }
+    private void run(UniSpaceCommand command,Result success) { run(command,success,null); }
+    private void run(UniSpaceCommand command,Result success,@Nullable Consumer<String> failure) {
+        if (model.isBusy() || afterLocalNetworkPermission!=null) return;
+        if (UiUtils.requiresLocalNetworkPermission(this,UiUtils.apiUrl(this))
+                && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)!=PackageManager.PERMISSION_GRANTED) {
+            // Permission UI is Activity-owned. The command itself already contains a copied form payload.
+            afterLocalNetworkPermission=()->run(command,success,failure);
+            localNetworkFailure=failure;
             localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
             return;
         }
-        boolean background = startingRealtimeRead;
-        if (background && backgroundLoading) return;
-        if (background) backgroundLoading = true;
-        else {
-            busy = true;
-            viewRevision++;
-            binding.spaceRefresh.setEnabled(false);
-            binding.spaceProgress.setVisibility(View.VISIBLE);
-            binding.spaceStatus.setVisibility(View.GONE);
+        long id=model.submit(command,startingRealtimeRead);
+        if (id<0) return;
+        if (!startingRealtimeRead) binding.spaceStatus.setVisibility(View.GONE);
+        callbacks.put(id,new UiCallbacks(success,failure));
+    }
+
+    private void renderRoot(UniSpaceCommand command,Object data) {
+        switch(command.kind) {
+            case LIST: renderList(data); break;
+            case DETAIL: renderDetail(command.spaceId,data); break;
+            case INBOX: renderInvitationInbox(command.before,data); break;
+            case AUDIT: renderAudit(command.spaceId,command.before,data); break;
+            case JOIN_REQUESTS: renderJoinRequests(command.spaceId,command.before,command.all,data); break;
+            default: throw new IllegalArgumentException("Not a root screen");
         }
-        RequestState state = new RequestState(background, accessRevision, viewRevision, realtimeScreenKey());
-        boolean wasSignedIn = api.isSignedIn();
-        UniSpaceApi.IO.execute(() -> {
-            try {
-                Object data = request.send();
-                finishRequest(state, () -> {
-                    String snapshot = String.valueOf(data);
-                    // Reconnect/self-notifications may return identical data. Preserve live touch targets.
-                    if (!state.background || !snapshot.equals(renderedData)) {
-                        onSuccess.accept(data);
-                        renderedData = snapshot;
-                    } else {
-                        binding.spaceStatus.setVisibility(View.GONE);
-                    }
-                });
-            } catch (UniSpaceApi.ApiException error) {
-                finishRequest(state, () -> {
-                    if (wasSignedIn && !api.isSignedIn()) renderLogin();
-                    if ("SPACE_NOT_FOUND".equals(error.code) && spaceId != 0) {
-                        spaceId = 0;
-                        showError(UniSpaceText.error(this, error.code), onFailure);
-                        Toast.makeText(this, UniSpaceText.error(this, error.code), Toast.LENGTH_SHORT).show();
-                        loadList();
-                        return;
-                    }
-                    showError(UniSpaceText.error(this, error.code), onFailure);
-                });
-            } catch (IOException error) {
-                finishRequest(state, () -> {
-                    if (wasSignedIn && !api.isSignedIn()) renderLogin();
-                    showError(getString(R.string.us_ui_cannot_connect_to_the_backend_check_the_server_on_port_3000_and_t), onFailure);
-                });
-            } catch (JSONException error) {
-                finishRequest(state, () -> showError(getString(R.string.us_ui_the_backend_returned_invalid_data), onFailure));
-            }
-        });
     }
 
-    private void finishRequest(RequestState state, Runnable update) {
-        runOnUiThread(() -> {
-            if (state.background) backgroundLoading = false;
-            if (isFinishing() || isDestroyed()) return;
-            if (state.background) {
-                boolean current = realtime != null && state.access == accessRevision && state.view == viewRevision
-                        && state.screen.equals(realtimeScreenKey()) && canApplyRealtime();
-                if (current) {
-                    captureRealtimePosition();
-                    update.run();
-                    restoreRealtimePosition();
-                } else if (!api.isSignedIn()) renderLogin();
-                else if (realtime != null) realtime.signal();
+    private void acceptCompletion(UniSpaceViewModel.Completion result) {
+        if (!model.take(result)) return;
+        UiCallbacks handlers=callbacks.remove(result.id);
+        Consumer<String> failure=handlers==null?null:handlers.failure;
+        if (result.error==UniSpaceViewModel.Error.SESSION_CHANGED) {
+            knownSpaces=new JSONArray(); dismissSpaceDialogs(); resetContent(getString(R.string.us_title)); renderRail();
+            if (api.isSignedIn()) loadList(); else renderLogin();
+            return;
+        }
+        if (result.error==UniSpaceViewModel.Error.INVALIDATED) {
+            if (!api.isSignedIn()) renderLogin();
+            else if (realtime!=null) realtime.signal();
+            return;
+        }
+        if (result.background && (!result.screen.equals(realtimeScreenKey()) || !canApplyRealtime())) {
+            if (realtime!=null) realtime.signal();
+            return;
+        }
+        if (result.background) captureRealtimePosition();
+        if (result.error!=null) {
+            if (result.wasSignedIn && !api.isSignedIn()) renderLogin();
+            String message=failureMessage(result.error,result.code);
+            if (("SPACE_NOT_FOUND".equals(result.code) || "SPACE_FORBIDDEN".equals(result.code)) && state.spaceId!=0) {
+                model.invalidateAccess(); state.spaceId=0; knownSpaces=new JSONArray();
+                dismissSpaceDialogs(); resetContent(getString(R.string.us_title)); renderRail();
+                Toast.makeText(this,message,Toast.LENGTH_SHORT).show(); loadList();
             } else {
-                busy = false;
-                binding.spaceRefresh.setEnabled(true);
-                binding.spaceProgress.setVisibility(View.GONE);
-                if (state.access == accessRevision) update.run();
-                else if (!api.isSignedIn()) renderLogin();
-                drainIconPick();
+                if(failure==null) model.reportFailure(result.error,result.code);
+                showError(message,failure);
             }
-            if (realtime != null) realtime.poke();
-        });
-    }
-
-    private interface Request {
-        Object send() throws IOException, JSONException;
+        } else if (model.unchanged(result)) {
+            model.backgroundRecovered();
+            if(model.statusFailure()==null) binding.spaceStatus.setVisibility(View.GONE);
+        }
+        else if (result.command.rootScreen()) {
+            renderRoot(result.command,result.data);
+            model.rememberScreen(result);
+        } else if (handlers!=null && handlers.success!=null) handlers.success.accept(result.data);
+        else if (result.command.kind==UniSpaceCommand.Kind.ICON) showIconPreview(result.command.spaceId,(JSONObject)result.data);
+        else {
+            // A recreated Activity has no old dialog callback. Never repeat a completed write.
+            if (result.data instanceof JSONObject && ((JSONObject)result.data).optBoolean("joined"))
+                loadSpace(((JSONObject)result.data).optLong("spaceId"));
+            else {
+                reload();
+                if (!result.command.mutation()) Toast.makeText(this,getString(R.string.us_reopen_dialog),Toast.LENGTH_SHORT).show();
+            }
+        }
+        if (result.background) {
+            if(result.error==null) model.backgroundRecovered();
+            restoreStatusFailure();
+            restoreRealtimePosition();
+        }
+        else drainIconPick();
+        if (realtime!=null) realtime.poke();
     }
 
     private interface Result {

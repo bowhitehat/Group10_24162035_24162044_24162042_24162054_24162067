@@ -42,7 +42,7 @@ public class UserProfileActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api = ZoloApi.get(this);
-        String baseUrl = getString(R.string.zolo_api_url);
+        String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, api);
         binding.backButton.setOnClickListener(view -> finish());
         binding.messageButton.setOnClickListener(view -> openDirectChat());

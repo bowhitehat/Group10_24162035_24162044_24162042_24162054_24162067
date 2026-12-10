@@ -82,8 +82,20 @@ describe('TV5 Media & WebRTC Call APIs', () => {
     expect(imgData.id).toBeDefined();
     expect(imgData.type).toBe('IMAGE');
     expect(imgData.originalName).toBe('avatar.png');
-    expect(imgData.publicUrl).toMatch(/^\/uploads\//);
+    expect(imgData.publicUrl).toMatch(/^\/api\/v1\/media\/files\//);
     expect(imgData.uploaderId).toBe(user.user.id);
+
+    const other = await registerUser({
+      email: 'unrelated@example.com', username: 'unrelated5', deviceUid: 'unrelated-phone',
+    });
+    await request(app).get(imgData.publicUrl).expect(401);
+    await request(app).get(`/uploads/${imgData.storageKey}`).expect(401);
+    await request(app).get(imgData.publicUrl)
+      .set('Authorization', `Bearer ${other.accessToken}`).expect(403);
+    const download = await request(app).get(imgData.publicUrl)
+      .set('Authorization', `Bearer ${user.accessToken}`)
+      .expect('Cache-Control', 'private, no-store').expect(200);
+    expect(download.body).toEqual(Buffer.from('fake image content'));
 
     // 2. Upload voice message with duration
     const audioRes = await request(app)
