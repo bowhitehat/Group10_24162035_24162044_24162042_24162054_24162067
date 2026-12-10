@@ -27,8 +27,8 @@ import androidx.work.WorkerParameters;
 
 /** Application-scoped, account-bound delivery queue. Never retain an Activity. */
 final class ChatOutboxManager {
-    private static final String WORK_NAME_PREFIX = "zolo.chat.outbox.";
-    private static final String INPUT_ACCOUNT_ID = "zolo.chat.outbox.account_id";
+    static final String WORK_NAME_PREFIX = "zolo.chat.outbox.";
+    static final String INPUT_ACCOUNT_ID = "zolo.chat.outbox.account_id";
 
     private ChatOutboxManager() { }
 
@@ -114,17 +114,26 @@ final class ChatOutboxManager {
     }
 
     private static void enqueue(Context context, long accountId, long delayMs) {
+        OneTimeWorkRequest request = newRequest(accountId, delayMs);
+        WorkManager.getInstance(context.getApplicationContext()).enqueueUniqueWork(
+                WORK_NAME_PREFIX + accountId, ExistingWorkPolicy.APPEND_OR_REPLACE, request);
+    }
+
+    /** Visible to instrumentation tests: the account is part of durable worker input. */
+    static OneTimeWorkRequest newRequest(long accountId, long delayMs) {
         Constraints constraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
-        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(OutboxWorker.class)
+        return new OneTimeWorkRequest.Builder(OutboxWorker.class)
                 .setConstraints(constraints)
                 .setInitialDelay(Math.max(0, delayMs), TimeUnit.MILLISECONDS)
-                .setInputData(new Data.Builder().putLong(INPUT_ACCOUNT_ID, accountId).build())
+                .setInputData(inputDataFor(accountId))
                 .addTag(WORK_NAME_PREFIX + accountId)
                 .build();
-        WorkManager.getInstance(context.getApplicationContext()).enqueueUniqueWork(
-                WORK_NAME_PREFIX + accountId, ExistingWorkPolicy.APPEND_OR_REPLACE, request);
+    }
+
+    static Data inputDataFor(long accountId) {
+        return new Data.Builder().putLong(INPUT_ACCOUNT_ID, accountId).build();
     }
 
     /** Persistent replacement for the former process-bound ScheduledExecutorService. */

@@ -190,9 +190,9 @@
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
             android:clipToPadding="false"
-            android:paddingStart="12dp"
+            android:paddingStart="@dimen/chat_content_gutter"
             android:paddingTop="14dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="@dimen/chat_content_gutter"
             android:paddingBottom="14dp"
             android:scrollbarStyle="outsideOverlay"
             android:scrollbars="vertical" />
@@ -240,7 +240,7 @@
     <LinearLayout
         android:id="@+id/chatStickerPanel"
         android:layout_width="match_parent"
-        android:layout_height="240dp"
+        android:layout_height="@dimen/chat_sticker_panel_height"
         android:background="@color/zolo_surface"
         android:orientation="vertical"
         android:visibility="gone">
@@ -321,7 +321,7 @@
         android:id="@+id/previewChatComposer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
+        android:layout_marginHorizontal="@dimen/chat_composer_gutter"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="12dp"
         android:background="@drawable/preview_card"
