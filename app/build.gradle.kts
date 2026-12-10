@@ -101,6 +101,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 
 dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.work:work-runtime:2.10.0")
     annotationProcessor("androidx.room:room-compiler:2.8.5")
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)

@@ -28,6 +28,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.BaseInputConnection;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -81,9 +82,7 @@ public class ChatActivity extends AppCompatActivity {
     private static final String EXTRA_SPACE_ID = "zolo.chat.space_id";
     public static final String EXTRA_TARGET_USER_ID = "zolo.chat.target_user_id";
     private static final String STATE_DRAFT = "zolo.chat.draft";
-    private static final int REQ_PICK_ATTACHMENT = 201;
     private static final int REQ_RECORD_AUDIO = 202;
-    private static final int REQ_PICK_WALLPAPER = 203;
 
     private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(4);
     private static final LruCache<String, Bitmap> BITMAP_CACHE = new LruCache<String, Bitmap>(
@@ -142,6 +141,20 @@ public class ChatActivity extends AppCompatActivity {
                     stickerPanel.setVisibility(View.VISIBLE);
                     tabStickers.performClick();
                     Toast.makeText(this, R.string.sticker_saved, Toast.LENGTH_LONG).show();
+                }
+            });
+    private final ActivityResultLauncher<Intent> wallpaperPicker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                Intent data = result.getData();
+                if (result.getResultCode() == RESULT_OK && data != null && data.getData() != null) {
+                    saveConversationWallpaper(data.getData());
+                }
+            });
+    private final ActivityResultLauncher<Intent> attachmentPicker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                Intent data = result.getData();
+                if (result.getResultCode() == RESULT_OK && data != null && data.getData() != null) {
+                    uploadAndSendAttachment(data.getData());
                 }
             });
 
@@ -216,7 +229,8 @@ public class ChatActivity extends AppCompatActivity {
         conversationId = getIntent().getLongExtra(EXTRA_CONV_ID, 0);
         convName = getIntent().getStringExtra(EXTRA_CONV_NAME);
         if (convName != null && "null".equalsIgnoreCase(convName.trim())) convName = null;
-        defaultConvName = convName != null && !convName.trim().isEmpty() ? convName.trim() : "Trò chuyện";
+        defaultConvName = convName != null && !convName.trim().isEmpty()
+                ? convName.trim() : getString(R.string.chat_default_title);
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
         channelCanSend = spaceId <= 0;
         sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
@@ -239,11 +253,12 @@ public class ChatActivity extends AppCompatActivity {
             convName = savedNick.trim();
         } else if (convName == null || convName.trim().isEmpty() || "null".equalsIgnoreCase(convName.trim())) {
             convName = defaultConvName != null && !defaultConvName.isEmpty() && !"null".equalsIgnoreCase(defaultConvName)
-                    ? defaultConvName : "Trò chuyện";
+                    ? defaultConvName : getString(R.string.chat_default_title);
         }
 
         TextView title = findViewById(R.id.chatTitle);
-        title.setText(convName != null && !convName.isEmpty() ? convName : "Trò chuyện");
+        title.setText(convName != null && !convName.isEmpty() ? convName
+                : getString(R.string.chat_default_title));
 
         ImageButton backBtn = findViewById(R.id.chatBackButton);
         backBtn.setOnClickListener(v -> finish());
@@ -386,9 +401,13 @@ public class ChatActivity extends AppCompatActivity {
         sendButton.setOnClickListener(v -> sendMessage());
         inputField.setOnEditorActionListener((view, actionId, event) -> {
             if (!SettingsPreferences.get(this, SettingsPreferences.SEND_WITH_ENTER, false)) return false;
-            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                    && event.getAction() == KeyEvent.ACTION_DOWN && !event.isShiftPressed();
-            if (actionId == EditorInfo.IME_ACTION_SEND || enter) {
+            // Vietnamese and other IMEs keep a composing span while they are still
+            // resolving accents.  Never treat that intermediate state as Send.
+            if (BaseInputConnection.getComposingSpanStart(inputField.getText()) >= 0) return false;
+            // Do not consume hardware key events: Vietnamese keyboard layouts may
+            // use them while committing an accented character. The on-screen IME
+            // delivers its explicit Send action with a null KeyEvent.
+            if (event == null && actionId == EditorInfo.IME_ACTION_SEND) {
                 sendMessage();
                 return true;
             }
@@ -407,14 +426,14 @@ public class ChatActivity extends AppCompatActivity {
 
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
-                if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
+                if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "AUDIO", false, 0));
             });
         }
 
         if (videoCallButton != null) {
             videoCallButton.setOnClickListener(v -> {
-                if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
+                if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "VIDEO", false, 0));
             });
         }
@@ -513,7 +532,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void uploadAndSendCustomSticker(String id) {
-        if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
+        if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
         if (uploadingCustomSticker) { Toast.makeText(this, R.string.sticker_send_wait, Toast.LENGTH_SHORT).show(); return; }
         if (myUserId != LocalStickerStore.currentOwner(this)) return;
         uploadingCustomSticker = true;
@@ -534,7 +553,7 @@ public class ChatActivity extends AppCompatActivity {
                     if (bitmap != null) BITMAP_CACHE.put(adapter.resolveUrl(publicUrl), bitmap);
                     ChatApi.MessageDto message = new ChatApi.MessageDto();
                     message.id = -System.currentTimeMillis(); message.conversationId = conversationId;
-                    message.senderId = myUserId; message.senderName = "Tôi"; message.type = "STICKER";
+                    message.senderId = myUserId; message.senderName = getString(R.string.chat_me); message.type = "STICKER";
                     message.content = publicUrl; message.attachmentId = attachmentId;
                     message.clientMessageId = UUID.randomUUID().toString();
                     message.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
@@ -558,7 +577,7 @@ public class ChatActivity extends AppCompatActivity {
         opt.id = -System.currentTimeMillis();
         opt.conversationId = conversationId;
         opt.senderId = myUserId;
-        opt.senderName = "Tôi";
+        opt.senderName = getString(R.string.chat_me);
         opt.content = stickerUrl;
         opt.type = "STICKER";
         opt.clientMessageId = clientId;
@@ -570,7 +589,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private void deliverSticker(ChatApi.MessageDto pending) {
         if (!channelCanSend || myUserId != LocalStickerStore.currentOwner(this)) {
-            Toast.makeText(this, "Không thể gửi sticker trong phiên hoặc kênh hiện tại.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.chat_sticker_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
         if ("pending".equals(pending.deliveryState)) return;
@@ -621,7 +640,7 @@ public class ChatActivity extends AppCompatActivity {
 
         TextView avatarText = view.findViewById(R.id.dialogChatAvatar);
         TextView titleText = view.findViewById(R.id.dialogChatTitle);
-        String validTitle = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : "Đoạn chat";
+        String validTitle = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : getString(R.string.chat_default_conversation);
         titleText.setText(validTitle);
         avatarText.setText(String.valueOf(validTitle.charAt(0)).toUpperCase());
 
@@ -655,11 +674,11 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         if (isBlockedByMe) {
-            blockMsgText.setText("Bỏ chặn tin nhắn");
+            blockMsgText.setText(R.string.chat_unblock_messages);
             blockMsgText.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
             blockMsgIcon.setColorFilter(ContextCompat.getColor(this, R.color.zolo_primary));
         } else {
-            blockMsgText.setText("Chặn tin nhắn");
+            blockMsgText.setText(R.string.chat_block_messages);
             blockMsgText.setTextColor(Color.parseColor("#F57C00"));
             blockMsgIcon.setColorFilter(Color.parseColor("#F57C00"));
         }
@@ -669,7 +688,7 @@ public class ChatActivity extends AppCompatActivity {
             if (targetUserId > 0) {
                 startActivity(UserProfileActivity.newIntent(this, targetUserId));
             } else {
-                Toast.makeText(this, "Chưa xác định người dùng trong cuộc trò chuyện", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.chat_user_unknown, Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -688,7 +707,7 @@ public class ChatActivity extends AppCompatActivity {
         blockMsgAction.setOnClickListener(v -> {
             dialog.dismiss();
             if (targetUserId <= 0) {
-                Toast.makeText(this, "Không tìm thấy đối phương để chặn", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.chat_block_target_missing, Toast.LENGTH_SHORT).show();
                 return;
             }
             if (isBlockedByMe) {
@@ -701,7 +720,7 @@ public class ChatActivity extends AppCompatActivity {
         blockUserAction.setOnClickListener(v -> {
             dialog.dismiss();
             if (targetUserId <= 0) {
-                Toast.makeText(this, "Không tìm thấy đối phương để chặn", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.chat_block_target_missing, Toast.LENGTH_SHORT).show();
                 return;
             }
             showBlockUserConfirmDialog();
@@ -713,7 +732,7 @@ public class ChatActivity extends AppCompatActivity {
     private void showChangeNicknameDialog() {
         EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("Nhập biệt danh...");
+        input.setHint(R.string.chat_nickname_hint);
         String current = convName != null ? convName : "";
         input.setText(current);
         input.setSelection(input.getText().length());
@@ -730,10 +749,10 @@ public class ChatActivity extends AppCompatActivity {
         container.addView(input);
 
         new AlertDialog.Builder(this)
-                .setTitle("Đổi biệt danh")
-                .setMessage("Biệt danh chỉ hiển thị trong đoạn chat với người này. Xóa trống hoặc nhấn 'Xóa biệt danh' để dùng lại tên mặc định.")
+                .setTitle(R.string.chat_nickname_title)
+                .setMessage(R.string.chat_nickname_message)
                 .setView(container)
-                .setPositiveButton("Lưu", (d, which) -> {
+                .setPositiveButton(R.string.action_save, (d, which) -> {
                     String newNick = input.getText().toString().trim();
                     if (newNick.isEmpty() || newNick.equalsIgnoreCase(defaultConvName)) {
                         resetNickname();
@@ -754,11 +773,11 @@ public class ChatActivity extends AppCompatActivity {
                                 } catch (Exception ignored) {}
                             });
                         }
-                        Toast.makeText(this, "Đã đổi biệt danh thành công!", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.chat_nickname_saved, Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNeutralButton("Xóa biệt danh", (d, which) -> resetNickname())
-                .setNegativeButton("Hủy", null)
+                .setNeutralButton(R.string.chat_nickname_clear, (d, which) -> resetNickname())
+                .setNegativeButton(R.string.action_cancel, null)
                 .show();
     }
 
@@ -771,7 +790,7 @@ public class ChatActivity extends AppCompatActivity {
         if (defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())) {
             convName = defaultConvName;
         } else {
-            convName = "Trò chuyện";
+            convName = getString(R.string.chat_default_title);
         }
         updateChatTitleAndAvatar(convName);
 
@@ -793,13 +812,13 @@ public class ChatActivity extends AppCompatActivity {
                 } catch (Exception ignored) {}
             });
         }
-        Toast.makeText(this, "Đã xóa biệt danh và khôi phục tên mặc định", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_nickname_reset, Toast.LENGTH_SHORT).show();
     }
 
     private void updateChatTitleAndAvatar(String name) {
         if (name == null || name.trim().isEmpty() || "null".equalsIgnoreCase(name.trim())) {
             name = defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())
-                    ? defaultConvName : "Trò chuyện";
+                    ? defaultConvName : getString(R.string.chat_default_title);
         }
         TextView title = findViewById(R.id.chatTitle);
         if (title != null) title.setText(name);
@@ -811,7 +830,7 @@ public class ChatActivity extends AppCompatActivity {
 
     private void showCreateGroupWithPersonDialog() {
         if (targetUserId <= 0) {
-            Toast.makeText(this, "Không thể xác định thành viên trò chuyện", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.chat_member_unknown, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -823,7 +842,7 @@ public class ChatActivity extends AppCompatActivity {
                     openCreateGroupDialogWithFriends(friends);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Không thể tải danh sách bạn bè", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, R.string.chat_friends_load_failed, Toast.LENGTH_SHORT).show());
             }
         });
     }
@@ -840,7 +859,7 @@ public class ChatActivity extends AppCompatActivity {
         // Pre-add chip cho người đang chat hiện tại
         com.google.android.material.chip.Chip currentPersonChip = new com.google.android.material.chip.Chip(this);
         currentPersonChip.setTag(targetUserId);
-        String targetName = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : "Thành viên";
+        String targetName = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : getString(R.string.chat_member);
         currentPersonChip.setText(targetName);
         currentPersonChip.setCloseIconVisible(true);
         currentPersonChip.setOnCloseIconClickListener(v -> {
@@ -880,17 +899,17 @@ public class ChatActivity extends AppCompatActivity {
         memberList.setAdapter(memberAdapter);
 
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Tạo nhóm cùng " + targetName)
+                .setTitle(getString(R.string.chat_create_group_with, targetName))
                 .setView(dialogView)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Tạo nhóm", (d, which) -> {
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.chat_create_group, (d, which) -> {
                     String groupName = groupNameInput.getText() == null ? "" : groupNameInput.getText().toString().trim();
                     if (groupName.isEmpty()) {
-                        Toast.makeText(this, "Vui lòng nhập tên nhóm", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.group_name_required, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     if (selectedIds.size() < 2) {
-                        Toast.makeText(this, "Chọn thêm ít nhất 1 thành viên nữa để tạo nhóm", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.chat_group_extra_member_required, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     createGroupFromChat(groupName, new java.util.ArrayList<>(selectedIds));
@@ -905,48 +924,48 @@ public class ChatActivity extends AppCompatActivity {
                 ChatApi.ConversationDto conv = chatApi.createGroup(groupName, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Đã tạo UniSpace \"" + groupName + "\"", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.group_created, groupName), Toast.LENGTH_SHORT).show();
                     startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
                     finish();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Tạo nhóm thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, getString(R.string.group_create_failed, e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             }
         });
     }
 
     static final class ChatTheme {
-        final String name;
+        final int nameRes;
         final int bgColor;
         final int bubbleColor;
-        ChatTheme(String name, int bgColor, int bubbleColor) {
-            this.name = name;
+        ChatTheme(int nameRes, int bgColor, int bubbleColor) {
+            this.nameRes = nameRes;
             this.bgColor = bgColor;
             this.bubbleColor = bubbleColor;
         }
     }
 
     private static final ChatTheme[] CHAT_THEMES = new ChatTheme[]{
-            new ChatTheme("Mặc định (Zolo Indigo)", 0, Color.parseColor("#4F46E5")),
-            new ChatTheme("Hồng pastel dễ thương", Color.parseColor("#FCE4EC"), Color.parseColor("#E91E63")),
-            new ChatTheme("Xanh biển êm dịu", Color.parseColor("#E1F5FE"), Color.parseColor("#0288D1")),
-            new ChatTheme("Tím mơ mộng", Color.parseColor("#F3E5F5"), Color.parseColor("#7E57C2")),
-            new ChatTheme("Xanh mint tươi mát", Color.parseColor("#E8F5E9"), Color.parseColor("#2E7D32")),
-            new ChatTheme("Cam nắng ấm áp", Color.parseColor("#FFF3E0"), Color.parseColor("#FF6F00")),
-            new ChatTheme("Đen huyền bí", Color.parseColor("#181A20"), Color.parseColor("#374151")),
+            new ChatTheme(R.string.chat_theme_default, 0, Color.parseColor("#4F46E5")),
+            new ChatTheme(R.string.chat_theme_pink, Color.parseColor("#FCE4EC"), Color.parseColor("#E91E63")),
+            new ChatTheme(R.string.chat_theme_blue, Color.parseColor("#E1F5FE"), Color.parseColor("#0288D1")),
+            new ChatTheme(R.string.chat_theme_purple, Color.parseColor("#F3E5F5"), Color.parseColor("#7E57C2")),
+            new ChatTheme(R.string.chat_theme_mint, Color.parseColor("#E8F5E9"), Color.parseColor("#2E7D32")),
+            new ChatTheme(R.string.chat_theme_orange, Color.parseColor("#FFF3E0"), Color.parseColor("#FF6F00")),
+            new ChatTheme(R.string.chat_theme_black, Color.parseColor("#181A20"), Color.parseColor("#374151")),
     };
 
     private void showThemePickerDialog() {
         String[] titles = new String[CHAT_THEMES.length + 2];
-        for (int i = 0; i < CHAT_THEMES.length; i++) titles[i] = CHAT_THEMES[i].name;
-        titles[CHAT_THEMES.length] = "Chọn ảnh từ thiết bị";
-        titles[CHAT_THEMES.length + 1] = "Khôi phục nền mặc định";
+        for (int i = 0; i < CHAT_THEMES.length; i++) titles[i] = getString(CHAT_THEMES[i].nameRes);
+        titles[CHAT_THEMES.length] = getString(R.string.chat_wallpaper_choose);
+        titles[CHAT_THEMES.length + 1] = getString(R.string.chat_wallpaper_reset);
 
         new AlertDialog.Builder(this)
-                .setTitle("Đổi chủ đề / Hình nền")
+                .setTitle(R.string.chat_theme_title)
                 .setItems(titles, (dialog, which) -> {
                     if (which == CHAT_THEMES.length) {
                         pickConversationWallpaper();
@@ -964,9 +983,9 @@ public class ChatActivity extends AppCompatActivity {
                             .remove("chat_wallpaper_" + conversationId)
                             .apply();
                     applyTheme(selected.bgColor, selected.bubbleColor);
-                    Toast.makeText(this, "Đã đổi chủ đề đoạn chat!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.chat_theme_changed, Toast.LENGTH_SHORT).show();
                 })
-                .setNegativeButton("Đóng", null)
+                .setNegativeButton(R.string.action_close, null)
                 .show();
     }
 
@@ -1018,7 +1037,7 @@ public class ChatActivity extends AppCompatActivity {
         intent.setType("image/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        startActivityForResult(intent, REQ_PICK_WALLPAPER);
+        wallpaperPicker.launch(intent);
     }
 
     private void saveConversationWallpaper(Uri uri) {
@@ -1032,7 +1051,7 @@ public class ChatActivity extends AppCompatActivity {
                 .putString("chat_wallpaper_" + conversationId, uri.toString())
                 .apply();
         loadConversationWallpaper(uri);
-        Toast.makeText(this, "Đã đặt ảnh nền cho cuộc trò chuyện", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_wallpaper_set, Toast.LENGTH_SHORT).show();
     }
 
     private void clearConversationWallpaper() {
@@ -1042,7 +1061,7 @@ public class ChatActivity extends AppCompatActivity {
                 .putInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"))
                 .apply();
         applyTheme(0, Color.parseColor("#4F46E5"));
-        Toast.makeText(this, "Đã khôi phục nền mặc định", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_wallpaper_reset, Toast.LENGTH_SHORT).show();
     }
 
     private void loadConversationWallpaper(Uri uri) {
@@ -1077,7 +1096,7 @@ public class ChatActivity extends AppCompatActivity {
                         bitmap = BitmapFactory.decodeStream(input, null, options);
                     }
                 }
-                if (bitmap == null) throw new IOException("Không đọc được ảnh");
+                if (bitmap == null) throw new IOException(getString(R.string.chat_wallpaper_read_failed));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || wallpaperView == null) return;
                     wallpaperView.setImageBitmap(bitmap);
@@ -1089,7 +1108,7 @@ public class ChatActivity extends AppCompatActivity {
                     getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit()
                             .remove("chat_wallpaper_" + conversationId).apply();
                     hideConversationWallpaper();
-                    Toast.makeText(this, "Không thể mở ảnh nền đã chọn", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.chat_wallpaper_open_failed, Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -1134,7 +1153,7 @@ public class ChatActivity extends AppCompatActivity {
                     } else if (defaultConvName != null && !defaultConvName.trim().isEmpty() && !"null".equalsIgnoreCase(defaultConvName.trim())) {
                         convName = defaultConvName;
                     } else if (convName == null || convName.trim().isEmpty() || "null".equalsIgnoreCase(convName.trim())) {
-                        convName = "Trò chuyện";
+                        convName = getString(R.string.chat_default_title);
                     }
                     runOnUiThread(() -> updateChatTitleAndAvatar(convName));
                     isBlockedByMe = isDirectConversation && conv.isBlockedByMe;
@@ -1146,7 +1165,7 @@ public class ChatActivity extends AppCompatActivity {
                         && ((CollaborationApi.ApiException) error).status == 403) {
                     channelCanSend = false;
                     runOnUiThread(() -> {
-                        Toast.makeText(this, "Bạn không còn quyền xem kênh này", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
                         finish();
                     });
                 }
@@ -1162,30 +1181,30 @@ public class ChatActivity extends AppCompatActivity {
             if (videoCallButton != null) videoCallButton.setEnabled(channelCanSend);
             if (!channelCanSend) {
                 blockedBanner.setVisibility(View.VISIBLE);
-                blockedBannerText.setText("Kênh chỉ đọc · Bạn có thể xem lịch sử trò chuyện.");
+                blockedBannerText.setText(R.string.chat_read_only_banner);
                 unblockBannerBtn.setVisibility(View.GONE);
                 inputField.setEnabled(false);
-                inputField.setHint("Kênh chỉ đọc");
+                inputField.setHint(R.string.chat_read_only);
                 sendButton.setEnabled(false);
                 if (attachButton != null) attachButton.setEnabled(false);
                 if (stickerButton != null) stickerButton.setEnabled(false);
                 if (voiceButton != null) voiceButton.setEnabled(false);
             } else if (isBlockedByMe) {
                 blockedBanner.setVisibility(View.VISIBLE);
-                blockedBannerText.setText("Bạn đã chặn tin nhắn của người này.");
+                blockedBannerText.setText(R.string.chat_blocked_by_me);
                 unblockBannerBtn.setVisibility(View.VISIBLE);
                 inputField.setEnabled(false);
-                inputField.setHint("Đã chặn tin nhắn");
+                inputField.setHint(R.string.chat_messages_blocked);
                 sendButton.setEnabled(false);
                 if (attachButton != null) attachButton.setEnabled(false);
                 if (stickerButton != null) stickerButton.setEnabled(false);
                 if (voiceButton != null) voiceButton.setEnabled(false);
             } else if (isBlockedByOther) {
                 blockedBanner.setVisibility(View.VISIBLE);
-                blockedBannerText.setText("Bạn không thể gửi tin nhắn cho người dùng này.");
+                blockedBannerText.setText(R.string.chat_blocked_by_other);
                 unblockBannerBtn.setVisibility(View.GONE);
                 inputField.setEnabled(false);
-                inputField.setHint("Không thể gửi tin nhắn");
+                inputField.setHint(R.string.chat_messages_unavailable);
                 sendButton.setEnabled(false);
                 if (attachButton != null) attachButton.setEnabled(false);
                 if (stickerButton != null) stickerButton.setEnabled(false);
@@ -1193,7 +1212,7 @@ public class ChatActivity extends AppCompatActivity {
             } else {
                 blockedBanner.setVisibility(View.GONE);
                 inputField.setEnabled(true);
-                inputField.setHint("Nhập tin nhắn...");
+                inputField.setHint(R.string.chat_input_hint);
                 sendButton.setEnabled(true);
                 if (attachButton != null) attachButton.setEnabled(true);
                 if (stickerButton != null) stickerButton.setEnabled(true);
@@ -1204,10 +1223,10 @@ public class ChatActivity extends AppCompatActivity {
 
     private void showBlockMessagesConfirmDialog() {
         new AlertDialog.Builder(this)
-                .setTitle("Chặn tin nhắn?")
-                .setMessage("Bạn và người này sẽ không thể gửi tin nhắn cho nhau nữa. Hai bạn vẫn có thể xem trang cá nhân của nhau nếu không chặn trang cá nhân.")
-                .setPositiveButton("Chặn tin nhắn", (d, which) -> blockMessages())
-                .setNegativeButton("Hủy", null)
+                .setTitle(R.string.chat_block_messages_title)
+                .setMessage(R.string.chat_block_messages_confirm)
+                .setPositiveButton(R.string.chat_block_messages, (d, which) -> blockMessages())
+                .setNegativeButton(R.string.action_cancel, null)
                 .show();
     }
 
@@ -1218,9 +1237,9 @@ public class ChatActivity extends AppCompatActivity {
                 chatApi.blockMessages(targetUserId);
                 isBlockedByMe = true;
                 updateBlockUi();
-                runOnUiThread(() -> Toast.makeText(this, "Đã chặn tin nhắn người này", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, R.string.chat_messages_blocked_success, Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Không thể chặn tin nhắn: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, getString(R.string.chat_messages_block_failed, e.getMessage()), Toast.LENGTH_SHORT).show());
             }
         });
     }
@@ -1232,31 +1251,31 @@ public class ChatActivity extends AppCompatActivity {
                 chatApi.unblockMessages(targetUserId);
                 isBlockedByMe = false;
                 updateBlockUi();
-                runOnUiThread(() -> Toast.makeText(this, "Đã bỏ chặn tin nhắn", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, R.string.chat_messages_unblocked_success, Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Không thể bỏ chặn tin nhắn: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, getString(R.string.chat_messages_unblock_failed, e.getMessage()), Toast.LENGTH_SHORT).show());
             }
         });
     }
 
     private void showBlockUserConfirmDialog() {
         new AlertDialog.Builder(this)
-                .setTitle("Chặn trang cá nhân?")
-                .setMessage("Người này sẽ không thể tìm thấy trang cá nhân của bạn, không thể gửi lời mời kết bạn và bị hủy kết bạn.")
-                .setPositiveButton("Chặn trang cá nhân", (d, which) -> {
+                .setTitle(R.string.chat_block_profile_title)
+                .setMessage(R.string.chat_block_profile_confirm)
+                .setPositiveButton(R.string.chat_block_profile, (d, which) -> {
                     ZoloApi.IO.execute(() -> {
                         try {
-                            zoloApi.blockUser(targetUserId, "Chặn từ đoạn chat");
+                            zoloApi.blockUser(targetUserId, getString(R.string.chat_block_profile_reason));
                             runOnUiThread(() -> {
-                                Toast.makeText(this, "Đã chặn người dùng này", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, R.string.chat_profile_blocked_success, Toast.LENGTH_SHORT).show();
                                 finish();
                             });
                         } catch (Exception e) {
-                            runOnUiThread(() -> Toast.makeText(this, "Chặn thất bại: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                            runOnUiThread(() -> Toast.makeText(this, getString(R.string.chat_profile_block_failed, e.getMessage()), Toast.LENGTH_SHORT).show());
                         }
                     });
                 })
-                .setNegativeButton("Hủy", null)
+                .setNegativeButton(R.string.action_cancel, null)
                 .show();
     }
 
@@ -1289,12 +1308,12 @@ public class ChatActivity extends AppCompatActivity {
             titles[i] = "/" + replies.get(i).shortcut + "  ·  " + replies.get(i).message;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Tin nhắn nhanh")
+                .setTitle(R.string.chat_quick_replies)
                 .setItems(titles, (dialog, which) -> {
                     inputField.setText(replies.get(which).message);
                     inputField.setSelection(inputField.length());
                 })
-                .setNegativeButton("Hủy", null)
+                .setNegativeButton(R.string.action_cancel, null)
                 .setOnDismissListener(dialog -> quickReplyPickerOpen = false)
                 .show();
     }
@@ -1320,7 +1339,7 @@ public class ChatActivity extends AppCompatActivity {
 
         socketManager.setCallListener((call, caller) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
-            String callerName = caller != null ? caller.optString("displayName", "Bạn bè") : "Bạn bè";
+            String callerName = caller != null ? caller.optString("displayName", getString(R.string.chat_friend)) : getString(R.string.chat_friend);
             String callType = call != null ? call.optString("type", "AUDIO") : "AUDIO";
             long callId = call != null ? call.optLong("id", 0) : 0;
             long callerId = caller != null ? caller.optLong("id", 0) : 0;
@@ -1333,17 +1352,17 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void showIncomingCallDialog(JSONObject call, JSONObject caller) {
-        String callerName = caller.optString("displayName", "Bạn bè");
+        String callerName = caller.optString("displayName", getString(R.string.chat_friend));
         String callType = call.optString("type", "AUDIO");
         long callId = call.optLong("id", 0);
 
         new AlertDialog.Builder(this)
-                .setTitle("Cuộc gọi đến")
-                .setMessage(callerName + " đang gọi " + (callType.equals("VIDEO") ? "Video" : "Thoại") + "...")
-                .setPositiveButton("Trả lời", (dialog, which) -> {
+                .setTitle(R.string.chat_incoming_call)
+                .setMessage(getString(R.string.chat_calling, callerName, callType.equals("VIDEO") ? getString(R.string.chat_video) : getString(R.string.chat_voice)))
+                .setPositiveButton(R.string.chat_answer, (dialog, which) -> {
                     startActivity(CallActivity.newIntent(this, conversationId, caller.optLong("id", 0), callerName, callType, true, callId));
                 })
-                .setNegativeButton("Từ chối", (dialog, which) -> dialog.dismiss())
+                .setNegativeButton(R.string.chat_decline, (dialog, which) -> dialog.dismiss())
                 .setCancelable(false)
                 .show();
     }
@@ -1352,24 +1371,11 @@ public class ChatActivity extends AppCompatActivity {
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*", "audio/*", "application/*"});
-        startActivityForResult(intent, REQ_PICK_ATTACHMENT);
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK
-                && data != null && data.getData() != null) {
-            saveConversationWallpaper(data.getData());
-            return;
-        }
-        if (requestCode == REQ_PICK_ATTACHMENT && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            uploadAndSendAttachment(data.getData());
-        }
+        attachmentPicker.launch(intent);
     }
 
     private void uploadAndSendAttachment(Uri uri) {
-        Toast.makeText(this, "Đang tải tệp lên...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_attachment_loading, Toast.LENGTH_SHORT).show();
         MEDIA_EXECUTOR.execute(() -> {
             try {
                 String fileName = getFileName(uri);
@@ -1404,12 +1410,12 @@ public class ChatActivity extends AppCompatActivity {
                     if (isFinishing() || isDestroyed()) return;
                     // Keep our private copy; upload happens later from the Room queue.
                     queueMessage(clientId, queuedType, null, tempFile.getAbsolutePath());
-                    Toast.makeText(this, "Đã xếp hàng tệp để gửi", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.chat_attachment_queued, Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, "Lỗi tải tệp: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, getString(R.string.chat_attachment_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -1432,9 +1438,9 @@ public class ChatActivity extends AppCompatActivity {
     /** Pending attachments must survive cache eviction and are scoped to the signed-in account. */
     private File newOutboxFile(String requestedName) throws IOException {
         long accountId = chatCache == null ? 0 : chatCache.accountId();
-        if (accountId <= 0) throw new IOException("Phiên đăng nhập không hợp lệ");
+        if (accountId <= 0) throw new IOException(getString(R.string.chat_invalid_session));
         File directory = new File(new File(getFilesDir(), "outbox"), String.valueOf(accountId));
-        if (!directory.exists() && !directory.mkdirs()) throw new IOException("Không thể tạo thư mục tin chờ");
+        if (!directory.exists() && !directory.mkdirs()) throw new IOException(getString(R.string.chat_outbox_directory_failed));
         String safeName = requestedName.replaceAll("[^a-zA-Z0-9._-]", "_");
         return new File(directory, safeName);
     }
@@ -1446,7 +1452,7 @@ public class ChatActivity extends AppCompatActivity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startVoiceRecording();
             } else {
-                Toast.makeText(this, "Cần cấp quyền Micro để ghi âm thoại", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.chat_microphone_permission, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -1478,10 +1484,10 @@ public class ChatActivity extends AppCompatActivity {
             isRecordingVoice = true;
             if (voiceButton != null) voiceButton.setImageResource(R.drawable.ic_pause);
             if (voiceCancelButton != null) voiceCancelButton.setVisibility(View.VISIBLE);
-            if (inputField != null) inputField.setHint("Đang ghi âm... (Bấm đỏ để hủy, Mic để gửi)");
-            Toast.makeText(this, "Đang ghi âm... Bấm nút đỏ để hủy, Mic để gửi", Toast.LENGTH_SHORT).show();
+            if (inputField != null) inputField.setHint(R.string.chat_recording_hint);
+            Toast.makeText(this, R.string.chat_recording_toast, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
-            Toast.makeText(this, "Không thể mở micro: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.chat_microphone_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1501,7 +1507,7 @@ public class ChatActivity extends AppCompatActivity {
         if (voiceButton != null) voiceButton.setImageResource(R.drawable.ic_mic);
         if (voiceCancelButton != null) voiceCancelButton.setVisibility(View.GONE);
         if (inputField != null) inputField.setHint(R.string.chat_input_hint);
-        Toast.makeText(this, "Đã hủy ghi âm", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_recording_cancelled, Toast.LENGTH_SHORT).show();
     }
 
     private void stopAndSendVoice() {
@@ -1519,7 +1525,7 @@ public class ChatActivity extends AppCompatActivity {
 
         if (voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
             File toUpload = voiceFile;
-            Toast.makeText(this, "Đang gửi tin nhắn thoại...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.chat_voice_sending, Toast.LENGTH_SHORT).show();
             // The recording is already a durable app-private file; queue it before any upload.
             queueMessage(UUID.randomUUID().toString(), "AUDIO", null, toUpload.getAbsolutePath());
         }
@@ -1655,7 +1661,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void sendMessage() {
-        if (!channelCanSend) { Toast.makeText(this, "Kênh chỉ đọc", Toast.LENGTH_SHORT).show(); return; }
+        if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
         String text = inputField.getText().toString().trim();
         if (text.isEmpty()) return;
         inputField.setText("");
@@ -1667,7 +1673,7 @@ public class ChatActivity extends AppCompatActivity {
     /** Queue first so a process death or a lost connection never loses outgoing text. */
     private void queueMessage(String clientId, String type, String content, String localFilePath) {
         if (!isCurrentChatSession()) {
-            Toast.makeText(this, "Phiên đăng nhập đã thay đổi", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.chat_session_changed, Toast.LENGTH_SHORT).show();
             return;
         }
         // A send is an explicit navigation decision: leave Smart Action source mode now.
@@ -1677,7 +1683,7 @@ public class ChatActivity extends AppCompatActivity {
         pending.clientMessageId = clientId;
         pending.conversationId = conversationId;
         pending.senderId = myUserId;
-        pending.senderName = "Tôi";
+        pending.senderName = getString(R.string.chat_me);
         pending.type = type;
         pending.content = content;
         pending.localFilePath = localFilePath;
@@ -1704,7 +1710,7 @@ public class ChatActivity extends AppCompatActivity {
     private void retryFailedOutbox(ChatApi.MessageDto message) {
         if (message == null || message.clientMessageId == null
                 || !PendingMessage.STATE_FAILED.equalsIgnoreCase(message.deliveryState)) return;
-        Toast.makeText(this, "Đang thử gửi lại", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.chat_retrying, Toast.LENGTH_SHORT).show();
         ChatOutboxManager.retry(getApplicationContext(), chatCache, zoloApi,
                 chatSessionGeneration, message.clientMessageId);
     }
@@ -1920,10 +1926,10 @@ public class ChatActivity extends AppCompatActivity {
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;
-                h.time.setText(failed ? "Thất bại · Chạm để thử lại"
+                h.time.setText(failed ? h.itemView.getContext().getString(R.string.chat_send_failed_retry)
                         : ("pending".equalsIgnoreCase(msg.deliveryState)
                         || PendingMessage.STATE_SENDING.equalsIgnoreCase(msg.deliveryState))
-                        ? "Đang gửi" : (isSticker ? "Đã gửi" : timeStr));
+                        ? h.itemView.getContext().getString(R.string.chat_sending) : (isSticker ? h.itemView.getContext().getString(R.string.chat_sent) : timeStr));
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -1971,12 +1977,12 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : ZaloEmojiRenderer.render(h.content, msg.content));
+                    h.content.setText(msg.deleted ? h.itemView.getContext().getString(R.string.message_deleted) : ZaloEmojiRenderer.render(h.content, msg.content));
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             } else if (holder instanceof ReceivedVH) {
                 ReceivedVH h = (ReceivedVH) holder;
-                String sName = msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : "Người dùng";
+                String sName = msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : h.itemView.getContext().getString(R.string.chat_user);
                 h.senderName.setText(sName);
                 h.time.setText(timeStr);
                 if (h.avatar != null) {
@@ -2033,7 +2039,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.VISIBLE);
                     h.time.setVisibility(View.VISIBLE);
-                    h.content.setText(msg.deleted ? "Tin nhắn đã bị xóa" : ZaloEmojiRenderer.render(h.content, msg.content));
+                    h.content.setText(msg.deleted ? h.itemView.getContext().getString(R.string.message_deleted) : ZaloEmojiRenderer.render(h.content, msg.content));
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             }

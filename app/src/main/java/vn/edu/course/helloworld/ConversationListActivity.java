@@ -157,7 +157,7 @@ public class ConversationListActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     swipeRefresh.setRefreshing(false);
-                    Toast.makeText(this, "Không thể tải danh sách hội thoại", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.conversations_load_failed, Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -271,7 +271,7 @@ public class ConversationListActivity extends AppCompatActivity {
                     });
                 } catch (IOException | JSONException e) {
                     runOnUiThread(() -> Toast.makeText(this,
-                            "Không thể mở chat: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                            getString(R.string.conversation_open_failed, e.getMessage()), Toast.LENGTH_SHORT).show());
                 }
             });
         });
@@ -320,18 +320,18 @@ public class ConversationListActivity extends AppCompatActivity {
         memberList.setAdapter(memberAdapter);
 
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Tạo nhóm mới")
+                .setTitle(R.string.group_create_title)
                 .setView(dialogView)
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Tạo", (dialog, which) -> {
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_create, (dialog, which) -> {
                     String groupName = groupNameInput.getText() == null ? ""
                             : groupNameInput.getText().toString().trim();
                     if (groupName.isEmpty()) {
-                        Toast.makeText(this, "Vui lòng nhập tên nhóm", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.group_name_required, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     if (selectedIds.size() < 2) {
-                        Toast.makeText(this, "Chọn ít nhất 2 thành viên", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.group_members_required, Toast.LENGTH_SHORT).show();
                         return;
                     }
                     createGroup(groupName, new ArrayList<>(selectedIds));
@@ -345,14 +345,14 @@ public class ConversationListActivity extends AppCompatActivity {
                 ChatApi.ConversationDto conv = chatApi.createGroup(name, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Đã tạo UniSpace \"" + name + "\"", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, getString(R.string.group_created, name), Toast.LENGTH_SHORT).show();
                     loadConversations();
                     startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "Tạo nhóm thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, getString(R.string.group_create_failed, e.getMessage()), Toast.LENGTH_LONG).show();
                 });
             }
         });
@@ -413,18 +413,21 @@ public class ConversationListActivity extends AppCompatActivity {
             if (conv.lastMessage != null && conv.lastMessage.content != null) {
                 String sender = conv.lastMessage.senderName != null ? conv.lastMessage.senderName : "";
                 if ("STICKER".equals(conv.lastMessage.type)) {
-                    preview = sender.isEmpty() ? "[Sticker]" : sender + ": [Sticker]";
+                    preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_sticker)
+                            : h.itemView.getContext().getString(R.string.message_preview_from_sticker, sender);
                 } else if ("IMAGE".equals(conv.lastMessage.type)) {
-                    preview = sender.isEmpty() ? "[Hình ảnh]" : sender + ": [Hình ảnh]";
+                    preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_image)
+                            : h.itemView.getContext().getString(R.string.message_preview_from_image, sender);
                 } else if ("AUDIO".equals(conv.lastMessage.type)) {
-                    preview = sender.isEmpty() ? "[Tin nhắn thoại]" : sender + ": [Tin nhắn thoại]";
+                    preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_audio)
+                            : h.itemView.getContext().getString(R.string.message_preview_from_audio, sender);
                 } else {
                     preview = sender.isEmpty() ? conv.lastMessage.content : sender + ": " + conv.lastMessage.content;
                 }
             } else if (conv.lastMessage != null && conv.lastMessage.deleted) {
-                preview = "Tin nhắn đã bị xóa";
+                preview = h.itemView.getContext().getString(R.string.message_deleted);
             } else {
-                preview = "Chưa có tin nhắn nào";
+                preview = h.itemView.getContext().getString(R.string.chat_no_messages);
             }
             h.preview.setText(ZaloEmojiRenderer.render(h.preview, preview));
 
