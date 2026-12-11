@@ -16,6 +16,6 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Run Android unit tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: bash ./gradlew :app:testDebugUnitTest
       - name: Compile important instrumentation tests
-        run: ./gradlew :app:assembleDebugAndroidTest
+        run: bash ./gradlew :app:assembleDebugAndroidTest

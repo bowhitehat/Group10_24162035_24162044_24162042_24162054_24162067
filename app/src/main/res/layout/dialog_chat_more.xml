@@ -32,7 +32,7 @@
             android:layout_height="48dp"
             android:background="@drawable/bg_circle_primary"
             android:gravity="center"
-            android:text="?"
+            android:text="@string/chat_more_avatar_placeholder"
             android:textColor="@color/zolo_on_primary"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -48,7 +48,7 @@
                 android:id="@+id/dialogChatTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Người dùng"
+                android:text="@string/chat_more_default_user"
                 android:textColor="@color/zolo_text"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -57,7 +57,7 @@
                 android:id="@+id/dialogChatSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tùy chọn cuộc trò chuyện"
+                android:text="@string/chat_more_subtitle"
                 android:textColor="@color/zolo_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -92,7 +92,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Xem thông tin cá nhân"
+            android:text="@string/chat_more_profile"
             android:textColor="@color/zolo_text"
             android:textSize="15sp" />
     </LinearLayout>
@@ -120,7 +120,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Đổi biệt danh"
+            android:text="@string/chat_nickname_title"
             android:textColor="@color/zolo_text"
             android:textSize="15sp" />
     </LinearLayout>
@@ -148,7 +148,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Tạo nhóm với người này"
+            android:text="@string/chat_more_create_group"
             android:textColor="@color/zolo_text"
             android:textSize="15sp" />
     </LinearLayout>
@@ -203,7 +203,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Đổi hình nền / Chủ đề đoạn chat"
+            android:text="@string/chat_more_change_background"
             android:textColor="@color/zolo_text"
             android:textSize="15sp" />
     </LinearLayout>
@@ -233,7 +233,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Chặn tin nhắn"
+            android:text="@string/chat_block_messages"
             android:textColor="@color/zolo_warning_text"
             android:textSize="15sp" />
     </LinearLayout>
@@ -261,7 +261,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:text="Chặn trang cá nhân"
+            android:text="@string/chat_block_profile"
             android:textColor="@color/zolo_error"
             android:textSize="15sp" />
     </LinearLayout>
