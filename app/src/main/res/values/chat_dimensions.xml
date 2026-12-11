@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="chat_content_gutter">12dp</dimen>
+    <dimen name="chat_composer_gutter">12dp</dimen>
+    <dimen name="chat_sticker_panel_height">240dp</dimen>
+</resources>

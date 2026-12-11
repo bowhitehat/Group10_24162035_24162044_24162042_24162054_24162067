@@ -38,16 +38,42 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-37.0'
       - run: bash gradlew testDebugUnitTest assembleDebugAndroidTest
+      - name: Start disposable Smart Action fixture
+        env:
+          ZOLO_TEST_MYSQL_URL: mysql://root:ci-only@127.0.0.1:3306
+        run: |
+          cd backend
+          npx --yes pnpm@12 install --frozen-lockfile
+          node scripts/test-android-collaboration.mjs > ../android-fixture.log 2>&1 &
+          for attempt in {1..30}; do curl --fail http://127.0.0.1:3000/__test/stats && exit 0; sleep 1; done
+          cat ../android-fixture.log
+          exit 1
       - name: Enable KVM for Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -59,7 +85,8 @@ jobs:
           arch: x86_64
           script: >-
             bash gradlew connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=vn.edu.course.helloworld.ChatCacheDaoTest,vn.edu.course.helloworld.ChatCacheOfflineUiTest,vn.edu.course.helloworld.CallActivityUiTest
+            -Pandroid.testInstrumentationRunnerArguments.class=vn.edu.course.helloworld.ChatCacheDaoTest,vn.edu.course.helloworld.ChatCacheOfflineUiTest,vn.edu.course.helloworld.CallActivityUiTest,vn.edu.course.helloworld.ChatOutboxWorkSpecTest,vn.edu.course.helloworld.CollaborationSharedIntegrationTest
+            -Pandroid.testInstrumentationRunnerArguments.tv4Integration=true
       - name: Android Lint
         if: always()
         run: bash gradlew lintDebug
