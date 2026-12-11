@@ -14,6 +14,11 @@ let starting = false;
 let closed = false;
 let accepted = false;
 let timer;
+let callStartedAt = 0;
+let callSummarySent = false;
+let authToken = '';
+let cameraFacingMode = 'user';
+let videoFilter = 'none';
 let changingCamera = false;
 let turnServers = [];
 let transportPolicy = 'all';
@@ -21,6 +26,11 @@ const stunServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.goog
 let announcedName = peerName;
 
 find('peerName').textContent = peerName;
+const filterPicker = find('videoFilter');
+filterPicker.onchange = () => {
+  videoFilter = filterPicker.value;
+  document.querySelectorAll('video').forEach(video => { video.style.filter = videoFilter; });
+};
 find('peerAvatar').textContent = initials(peerName);
 find('incomingControls').hidden = !incoming;
 find('activeControls').hidden = incoming;
@@ -34,6 +44,7 @@ function connect(token) {
     status.textContent = 'Hãy đăng nhập để gọi';
     return;
   }
+  authToken = token;
   socket.auth = { token };
   socket.connect();
 }
@@ -228,8 +239,10 @@ async function openMedia() {
     return false;
   }
   stream = captured;
+  cameraFacingMode = 'user';
   updateCameraButton();
   find('toggleCamBtn').disabled = false;
+  find('flipCameraBtn').disabled = !stream.getVideoTracks().length;
   find('toggleMicBtn').disabled = false;
   return true;
 }
@@ -266,6 +279,7 @@ function getPeer(id) {
     const media = document.createElement(track.kind === 'video' ? 'video' : 'audio');
     media.autoplay = true;
     media.playsInline = true;
+    media.style.filter = videoFilter;
     media.srcObject = new MediaStream([track]);
     if (track.kind === 'audio') {
       media.muted = false;
@@ -351,14 +365,15 @@ function showConnectingMedia() {
 
 function startTimer() {
   if (timer) return;
-  const started = Date.now();
+  if (!callStartedAt) callStartedAt = Date.now();
   updateParticipants();
   const clock = find('timer');
   clock.hidden = false;
   timer = setInterval(() => {
-    const seconds = Math.floor((Date.now() - started) / 1000);
+    const seconds = Math.floor((Date.now() - callStartedAt) / 1000);
     clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   }, 1000);
+  clock.textContent = '0:00';
 }
 
 function showError(error) {
@@ -376,17 +391,55 @@ async function leave(decline) {
   finish('Bạn đã rời cuộc gọi');
 }
 
+function formatCallDuration(milliseconds) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function sendCallSummary() {
+  // The initiator writes one summary message; it is then delivered to both
+  // participants through the normal chat stream, avoiding duplicate entries.
+  if (callSummarySent || incoming || !callStartedAt || !authToken) return Promise.resolve();
+  const conversationId = Number(params.get('convId'));
+  if (!conversationId) return Promise.resolve();
+  callSummarySent = true;
+  const started = new Date(callStartedAt);
+  const type = videoCall ? 'video' : 'thoại';
+  const startedText = started.toLocaleString('vi-VN', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  });
+  const content = `Cuộc gọi ${type} · Bắt đầu ${startedText} · Thời lượng ${formatCallDuration(Date.now() - callStartedAt)}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
+  return fetch(`/api/v1/conversations/${conversationId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      content,
+      type: 'TEXT',
+      clientMessageId: `call-summary-${call?.id || Date.now()}-${Math.random().toString(36).slice(2)}`
+    }),
+    signal: controller.signal,
+    credentials: 'same-origin'
+  }).catch(error => console.warn('Không lưu được tóm tắt cuộc gọi:', error))
+    .finally(() => clearTimeout(timeout));
+}
+
 function finish(message) {
   if (closed) return;
   closed = true;
+  const summary = sendCallSummary();
   clearInterval(timer);
   stream?.getTracks().forEach(track => track.stop());
   for (const id of peers.keys()) dropPeer(id);
   socket.disconnect();
   status.textContent = message;
-  if (window.AndroidBridge) window.AndroidBridge.finishCall();
-  else if (window.opener) window.close();
-  else location.assign('/web/');
+  summary.finally(() => {
+    if (window.AndroidBridge) window.AndroidBridge.finishCall();
+    else if (window.opener) window.close();
+    else location.assign('/web/');
+  });
 }
 
 function toggle(track, button) {
@@ -414,6 +467,7 @@ function updateCameraButton() {
   find('cameraLabel').textContent = enabled ? 'Tắt camera' : 'Bật video';
   find('localVideo').srcObject = enabled ? stream : null;
   find('selfPreview').hidden = !enabled;
+  find('flipCameraBtn').disabled = !enabled;
 }
 
 function updateSoundButton() {
@@ -478,6 +532,40 @@ find('toggleCamBtn').onclick = async () => {
       NotFoundError: 'Không tìm thấy camera',
     };
     status.textContent = cameraProblem[error.name] || error.message;
+  } finally {
+    changingCamera = false;
+    button.disabled = false;
+    updateCameraButton();
+  }
+};
+find('flipCameraBtn').onclick = async () => {
+  if (!stream || changingCamera || closed || !stream.getVideoTracks().length) return;
+  changingCamera = true;
+  const button = find('flipCameraBtn');
+  button.disabled = true;
+  const previous = stream.getVideoTracks()[0];
+  const nextFacingMode = cameraFacingMode === 'environment' ? 'user' : 'environment';
+  try {
+    const capture = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: nextFacingMode }, width: { ideal: 640 }, height: { ideal: 480 } },
+    });
+    const next = capture.getVideoTracks()[0];
+    if (!next) throw new Error('Không tìm thấy camera');
+    stream.removeTrack(previous);
+    previous.stop();
+    stream.addTrack(next);
+    cameraFacingMode = nextFacingMode;
+    await Promise.all([...peers].map(async ([id, peer]) => {
+      try {
+        if (peer.video) await peer.video.sender.replaceTrack(next);
+      } catch (error) {
+        if (peers.has(id)) showPeerError(error);
+      }
+    }));
+    updateCameraButton();
+  } catch (error) {
+    status.textContent = error.name === 'NotAllowedError'
+      ? 'Chưa cấp quyền camera trên thiết bị' : (error.message || 'Không thể đổi camera');
   } finally {
     changingCamera = false;
     button.disabled = false;

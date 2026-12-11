@@ -101,11 +101,52 @@
             </LinearLayout>
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/msgCallContainer"
+            android:layout_width="240dp"
+            android:layout_height="wrap_content"
+            android:background="@drawable/preview_squircle_soft"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="10dp"
+            android:visibility="gone">
+            <ImageView
+                android:id="@+id/msgCallIcon"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_circle_soft"
+                android:padding="9dp"
+                android:src="@drawable/ic_call_phone"
+                app:tint="@color/zolo_primary" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/msgCallTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/zolo_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/msgCallDetails"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/zolo_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <TextView
             android:id="@+id/msgContent"
+            android:autoLink="web"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/zolo_text"
+            android:textColorLink="@color/zolo_link"
             android:textSize="15sp"
             android:lineSpacingExtra="2dp" />
 

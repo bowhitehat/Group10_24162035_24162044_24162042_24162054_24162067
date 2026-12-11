@@ -27,4 +27,7 @@
     <color name="zolo_danger_surface">#FFF0F0</color>
     <color name="zolo_privacy_banner">#5145CD</color>
     <color name="zolo_privacy_banner_detail">#E9E8FF</color>
+    <!-- High-contrast links for message bubbles. -->
+    <color name="zolo_link_on_primary">#D9F5FF</color>
+    <color name="zolo_link">#3B2DB8</color>
 </resources>
