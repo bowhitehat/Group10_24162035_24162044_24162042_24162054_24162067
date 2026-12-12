@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.os.ParcelFileDescriptor;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.MotionEvent;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -136,8 +137,14 @@ public class AdaptiveNavigationTest {
                 RecyclerView rows=chat.findViewById(R.id.chatRecycler);
                 return rows.getAdapter()!=null&&rows.getAdapter().getItemCount()>=30;
             });
-            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.chatRecycler))
-                    .perform(androidx.test.espresso.action.ViewActions.swipeDown());
+            AtomicReference<Rect> swipeBounds=new AtomicReference<>();
+            instrumentation.runOnMainSync(()->{
+                View rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
+                int[] location=new int[2]; rows.getLocationOnScreen(location);
+                swipeBounds.set(new Rect(location[0],location[1],location[0]+rows.getWidth(),location[1]+rows.getHeight()));
+            });
+            swipeDown(swipeBounds.get());
+            Thread.sleep(500);
             java.util.concurrent.atomic.AtomicLong anchor=new java.util.concurrent.atomic.AtomicLong();
             instrumentation.runOnMainSync(()->{
                 RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
@@ -217,6 +224,24 @@ public class AdaptiveNavigationTest {
     }
     private void shell(String command) throws Exception {
         shellOutput(command);
+    }
+    private void swipeDown(Rect bounds) {
+        float x=bounds.centerX();
+        float startY=bounds.top+bounds.height()*.35f;
+        float endY=bounds.top+bounds.height()*.72f;
+        long downTime=android.os.SystemClock.uptimeMillis();
+        MotionEvent down=MotionEvent.obtain(downTime,downTime,MotionEvent.ACTION_DOWN,x,startY,0);
+        instrumentation.getUiAutomation().injectInputEvent(down,true); down.recycle();
+        for(int step=1;step<=8;step++) {
+            long eventTime=android.os.SystemClock.uptimeMillis();
+            float y=startY+(endY-startY)*step/8f;
+            MotionEvent move=MotionEvent.obtain(downTime,eventTime,MotionEvent.ACTION_MOVE,x,y,0);
+            instrumentation.getUiAutomation().injectInputEvent(move,true); move.recycle();
+            try { Thread.sleep(20); } catch(InterruptedException error) { Thread.currentThread().interrupt(); return; }
+        }
+        long eventTime=android.os.SystemClock.uptimeMillis();
+        MotionEvent up=MotionEvent.obtain(downTime,eventTime,MotionEvent.ACTION_UP,x,endY,0);
+        instrumentation.getUiAutomation().injectInputEvent(up,true); up.recycle();
     }
     private String shellOutput(String command) throws Exception {
         ByteArrayOutputStream output=new ByteArrayOutputStream();
