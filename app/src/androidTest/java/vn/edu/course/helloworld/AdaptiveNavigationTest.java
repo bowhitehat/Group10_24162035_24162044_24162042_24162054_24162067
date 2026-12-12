@@ -119,7 +119,7 @@ public class AdaptiveNavigationTest {
         String preview="Adaptive selection "+System.nanoTime();
         api.authenticated("POST","/conversations/"+conversation+"/messages",new JSONObject().put("content",preview));
         String token=api.getAccessToken();
-        try(ActivityScenario<ConversationListActivity> screen=ActivityScenario.launch(ConversationListActivity.class)) {
+        ActivityScenario<ConversationListActivity> screen=ActivityScenario.launch(ConversationListActivity.class);
             // With no selected conversation, the inbox owns the full window; do not
             // require a synthetic placeholder Activity to make it count as embedded.
             waitMain(()->current(ConversationListActivity.class)!=null);
@@ -202,7 +202,9 @@ public class AdaptiveNavigationTest {
                 assertTrue("Selected conversation must remain highlighted",selected);
             });
             assertEquals(token,api.getAccessToken()); capture("tv2-resized-expanded");
-        }
+            // Finish explicitly; ActivityScenario.close waits for global idleness,
+            // which a live Chat can never guarantee while Room/Socket observers run.
+            screen.onActivity(Activity::finish);
     }
     @Test public void uniSpaceRetains64dpRailBesideChannelChat() throws Exception {
         JSONObject space=space(); long id=space.getLong("id");
