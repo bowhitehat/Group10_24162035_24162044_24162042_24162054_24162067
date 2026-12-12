@@ -349,6 +349,14 @@ public class ChatActivity extends AppCompatActivity {
         if (chatCache.isAvailable()) {
             chatCache.observeMessages(conversationId).observe(this, this::renderCachedMessages);
         }
+        findViewById(R.id.historyPinButton).setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryPinActivity.class)));
+        HistoryPinState.changes.observe(this, ignored -> {
+            if (!isCurrentChatSession()) { finish(); return; }
+            findViewById(R.id.historyPinButton).setVisibility(
+                    HistoryPinState.locked(this, zoloApi.getAccessToken()) ? View.VISIBLE : View.GONE);
+            loadInitialMessages();
+        });
         adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override public void onChanged() { updatePreviewEmptyState(); }
             @Override public void onItemRangeInserted(int start, int count) { updatePreviewEmptyState(); }
@@ -1703,13 +1711,16 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void loadInitialMessages() {
+        if (!isCurrentChatSession()) return;
         ZoloApi.IO.execute(() -> {
+            if (!isCurrentChatSession()) return;
             try {
                 List<ChatApi.MessageDto> msgs = sourceMessageId > 0
                         ? chatApi.getMessageContext(conversationId, sourceMessageId)
                         : chatApi.getMessages(conversationId, null, 30);
+                if (!isCurrentChatSession()) return;
                 if (chatCache.isAvailable()) {
-                    if (sourceMessageId == 0 && msgs.isEmpty()) chatCache.clearMessages(conversationId);
+                    if (sourceMessageId == 0 && msgs.isEmpty() && chatCache.minimumMessageId() == 0) chatCache.clearMessages(conversationId);
                     else chatCache.saveMessages(conversationId, msgs);
                 }
                 runOnUiThread(() -> {

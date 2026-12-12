@@ -345,4 +345,60 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     expect(incoming).toHaveLength(5);
     a.disconnect();
   });
+  it('gates old messages, previews, pagination, sources, media and socket retries per login until PIN unlock', async () => {
+    const login = async (name) => container.authService.issueSession(
+      await container.repository.findUserByUsername(name), {deviceUid:randomUUID()}, {ip:'127.0.0.1'});
+    const first = await login('minh.nguyen');
+    const peer = await login('ha.linh');
+    const conv = await send(first, 'post', '/conversations/direct', {targetUserId:peer.user.id}, 201);
+    const old = await send(first, 'post', `/conversations/${conv.id}/messages`,
+      {content:'Private history',clientMessageId:randomUUID()}, 201);
+    const attachment = await container.mediaService.createAttachment({ uploaderId:first.user.id,
+      messageId:old.id, originalName:'old.txt', storageKey:randomUUID(), publicUrl:'/old', sizeBytes:5 });
+    const second = await login('minh.nguyen');
+    const third = await login('minh.nguyen');
+    expect(second.history.unlocked).toBe(false);
+    expect(await send(second, 'get', `/conversations/${conv.id}/messages`)).toEqual([]);
+    const inbox = await send(second, 'get', '/conversations');
+    expect(inbox.find(c => c.id === conv.id).lastMessage).toBeNull();
+    expect(inbox.find(c => c.id === conv.id).unreadCount).toBe(0);
+    await send(second, 'get', `/conversations/${conv.id}/messages/${old.id}/context`, undefined, 403);
+    await send(second, 'get', `/media/attachments/${attachment.id}`, undefined, 403);
+    expect(await send(second, 'get', `/conversations/${conv.id}/attachments`)).toEqual([]);
+    await send(second, 'post', `/conversations/${conv.id}/messages`,
+      {content:'replay',clientMessageId:old.clientMessageId}, 403);
+    const socket = await socketFor(second);
+    await successfulAck(socket, 'join_conversation', {conversationId:conv.id});
+    expect(await ack(socket, 'send_message', {conversationId:conv.id,content:'replay',clientMessageId:old.clientMessageId}))
+      .toMatchObject({success:false,error:{code:'HISTORY_PIN_REQUIRED'}});
+    const incoming = [];
+    socket.on('new_message', ({message}) => incoming.push(message));
+    await container.chatService.publishMessage(old);
+    const fresh = await send(peer, 'post', `/conversations/${conv.id}/messages`, {content:'New message'}, 201);
+    await vi.waitFor(() => expect(incoming.map(m => m.id)).toEqual([fresh.id]));
+    expect((await send(second, 'get', `/conversations/${conv.id}/messages`)).map(m=>m.id)).toEqual([fresh.id]);
+    expect(await send(second, 'get', `/conversations/${conv.id}/messages?before=${fresh.id}`)).toEqual([]);
+    const context = await send(second, 'get', `/conversations/${conv.id}/messages/${fresh.id}/context`);
+    expect(context.messages.map(m=>m.id)).toEqual([fresh.id]);
+    await send(second, 'post', '/auth/history-pin/setup', {pin:'135790',currentPassword:'123456'});
+    const restored = await send(second, 'get', `/conversations/${conv.id}/messages`);
+    expect(restored.some(m=>m.id===old.id)).toBe(true);
+    expect((await send(second, 'get', `/media/attachments/${attachment.id}`)).id).toBe(attachment.id);
+    expect((await send(third, 'get', `/conversations/${conv.id}/messages`)).some(m=>m.id===old.id)).toBe(false);
+    await send(third, 'post', '/auth/history-pin/unlock', {pin:'000000'}, 403);
+    await send(third, 'post', '/auth/history-pin/unlock', {pin:'135790'});
+    const refreshed = await container.authService.refresh(third.refreshToken);
+    expect(refreshed.history.unlocked).toBe(true);
+    expect((await send(refreshed, 'get', `/conversations/${conv.id}/messages`)).some(m=>m.id===old.id)).toBe(true);
+    // Authorization and failed-attempt counters survive a backend service restart.
+    const restarted = new (container.historyPinService.constructor)(container.repository);
+    const claims = JSON.parse(Buffer.from(third.accessToken.split('.')[1], 'base64url').toString());
+    expect((await restarted.status(third.user.id, claims.sid)).unlocked).toBe(true);
+    const next = await login('minh.nguyen');
+    expect(next.history.unlocked).toBe(false);
+    expect(await send(next, 'get', `/conversations/${conv.id}/messages`)).toEqual([]);
+    await send(next, 'post', '/auth/history-pin/unlock', {pin:'135790'});
+    socket.disconnect();
+  }, 30000);
+
 });

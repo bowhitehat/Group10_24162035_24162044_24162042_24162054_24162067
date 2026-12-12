@@ -55,4 +55,11 @@ public class NetworkImageView extends AppCompatImageView {
             }
         });
     }
+
+    /** Cancel any pending remote preview before displaying a private, unsaved draft. */
+    public void setDraftBitmap(Bitmap bitmap) {
+        requestedUrl = null;
+        setImageBitmap(bitmap);
+        setVisibility(bitmap == null ? View.INVISIBLE : View.VISIBLE);
+    }
 }

@@ -29,7 +29,7 @@ function context(request) {
   return { ip: request.ip };
 }
 
-export function createAuthRouter({ authService, requireAuth }) {
+export function createAuthRouter({ authService, requireAuth, historyPinService }) {
   const router = Router();
   router.use(authLimiter);
 
@@ -188,5 +188,18 @@ export function createAuthRouter({ authService, requireAuth }) {
     },
   );
 
+  router.get('/history-pin', requireAuth, async (request, response) => {
+    response.json({ success: true, data: await historyPinService.status(request.auth.userId, request.auth.sessionId) });
+  });
+  for (const action of ['setup', 'unlock', 'change']) {
+    router.post(`/history-pin/${action}`, requireAuth, validateBody(z.object({
+      pin: otpCode,
+      oldPin: otpCode.optional(),
+      currentPassword: z.string().min(1).max(72).optional(),
+    })), async (request, response) => {
+      const data = await historyPinService.update(request.auth.userId, request.auth.sessionId, request.body, action);
+      response.json({ success: true, data });
+    });
+  }
   return router;
 }

@@ -1,4 +1,4 @@
-ï»¿<?xml version="1.0" encoding="utf-8"?>
+﻿ï»¿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -28,6 +28,8 @@
         android:resizeableActivity="true"
         android:theme="@style/Theme.SayHello">
         <property android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED" android:value="true" />
+        <activity android:name=".PolicyActivity" android:exported="false" />
+        <activity android:name=".HistoryPinActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -16,6 +16,13 @@
         <vn.edu.course.helloworld.AdaptiveColumn
             android:layout_gravity="center_horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="28dp">
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/historyPinSecurityButton"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/history_pin_title" />
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/personalInfoCard"
                 android:layout_width="match_parent"

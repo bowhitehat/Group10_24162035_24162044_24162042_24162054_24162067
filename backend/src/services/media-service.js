@@ -1,3 +1,4 @@
+import { historySql, assertHistoryMessage } from './history-pin-service.js';
 import { conversationAccess } from './channel-access.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -11,6 +12,7 @@ export class MediaService {
 
   async authorizeMessage(messageId, userId, write = false) {
     if (!messageId) return;
+    assertHistoryMessage(messageId);
     if (!this.pool) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
     const [[message]] = await this.pool.query('SELECT conversation_id, sender_id FROM messages WHERE id = ? AND deleted_at IS NULL', [messageId]);
     if (!message || (write && String(message.sender_id) !== String(userId))) throw new ApiError(403, 'MESSAGE_FORBIDDEN', 'Không có quyền với tin nhắn này');
@@ -175,7 +177,7 @@ export class MediaService {
         FROM attachments a
         INNER JOIN messages m ON m.id = a.message_id
         LEFT JOIN users u ON u.id = a.uploader_id
-        WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL
+        WHERE m.conversation_id = ? AND ${historySql()} AND m.deleted_at IS NULL AND a.deleted_at IS NULL
       `;
       const params = [conversationId];
 

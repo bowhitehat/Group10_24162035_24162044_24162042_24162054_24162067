@@ -49,6 +49,7 @@ public class ConversationListActivity extends AppCompatActivity {
     private ChatApi chatApi;
     private ZoloApi zoloApi;
     private ChatCacheRepository chatCache;
+    private long chatSessionGeneration;
 
     private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
     private List<ZoloApi.UserDto> friendList = new ArrayList<>();
@@ -68,6 +69,7 @@ public class ConversationListActivity extends AppCompatActivity {
         String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
+        chatSessionGeneration = zoloApi.sessionGeneration();
 
         // Views
         ImageButton backButton = findViewById(R.id.convListBackButton);
@@ -132,6 +134,14 @@ public class ConversationListActivity extends AppCompatActivity {
             searchInput.clearFocus();
         });
 
+        findViewById(R.id.historyPinButton).setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryPinActivity.class)));
+        HistoryPinState.changes.observe(this, ignored -> {
+            if (!isCurrentSession()) { finish(); return; }
+            findViewById(R.id.historyPinButton).setVisibility(
+                    HistoryPinState.locked(this, zoloApi.getAccessToken()) ? View.VISIBLE : View.GONE);
+            loadConversations();
+        });
         loadConversations();
         loadFriends();
     }
@@ -144,11 +154,19 @@ public class ConversationListActivity extends AppCompatActivity {
 
     // ─── Conversations ────────────────────────────────────────────────────────
 
+    private boolean isCurrentSession() {
+        return zoloApi != null && zoloApi.sessionGeneration() == chatSessionGeneration
+                && chatCache.accountId() == ChatCacheRepository.accountIdFromToken(zoloApi.getAccessToken());
+    }
+
     private void loadConversations() {
+        if (!isCurrentSession()) { finish(); return; }
         swipeRefresh.setRefreshing(true);
         ZoloApi.IO.execute(() -> {
             try {
+                if (!isCurrentSession()) return;
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
+                if (!isCurrentSession()) return;
                 chatCache.replaceConversations(convs);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;

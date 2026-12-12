@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { validateBody, validateQuery } from '../middleware/validation.js';
+import { saveProfileImages } from '../services/profile-image.js';
 
 export function createUserRouter({ userService, requireAuth }) {
   const router = Router();
@@ -21,6 +22,8 @@ export function createUserRouter({ userService, requireAuth }) {
       displayName: z.string().min(2).max(100).optional(),
       avatarUrl: z.string().url().max(500).nullable().optional(),
       coverUrl: z.string().url().max(500).nullable().optional(),
+      avatarDataUrl: z.string().max(450_000).nullable().optional(),
+      coverDataUrl: z.string().max(450_000).nullable().optional(),
       bio: z.string().max(160).nullable().optional(),
       dateOfBirth: z.string().date().nullable().optional(),
       gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'UNSPECIFIED']).optional(),
@@ -30,7 +33,8 @@ export function createUserRouter({ userService, requireAuth }) {
       statusExpiresAt: z.string().datetime().nullable().optional(),
     }).refine((value) => Object.keys(value).length > 0, 'Cần ít nhất một trường thay đổi')),
     async (request, response) => {
-      const data = await userService.updateMe(request.auth.userId, request.body);
+      const data = await saveProfileImages(userService, request.auth.userId, request.body,
+        `${request.protocol}://${request.get('host')}`);
       response.json({ success: true, data });
     },
   );

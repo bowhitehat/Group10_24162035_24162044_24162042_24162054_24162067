@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { migrateHistoryPinSchema } from '../src/services/history-pin-service.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
@@ -23,6 +24,7 @@ try {
     await connection.query(statement);
   }
   await migrateChatSchema(connection);
+  await migrateHistoryPinSchema(connection);
   console.info(`Applied ${statements.length} SQL statements from ${schemaPath}`);
 } finally {
   await connection.end();

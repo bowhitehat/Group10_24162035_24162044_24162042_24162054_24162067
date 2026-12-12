@@ -1,3 +1,4 @@
+import { historyScope } from './services/history-pin-service.js';
 import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -26,6 +27,7 @@ export function setupChatSocket(io, container) {
       throw new ApiError(401, 'SESSION_REVOKED', 'Phiên đã bị thu hồi');
     }
     socket.userId = Number(payload.sub);
+    socket.history = await container.historyPinService?.status(socket.userId, Number(payload.sid)) ?? { minMessageId: 0 };
   }
 
   io.use(async (socket, next) => {
@@ -58,7 +60,7 @@ export function setupChatSocket(io, container) {
         try {
           await authenticate(target);
           await chatService._assertMember(message.conversationId, target.userId);
-          target.emit('new_message', { message });
+          if (message.id > target.history.minMessageId) target.emit('new_message', { message });
         } catch {
           target.disconnect(true);
         }
@@ -100,9 +102,9 @@ export function setupChatSocket(io, container) {
           conversationId: chatId, ...chatMessageInput.shape,
         }).parse(payload);
         if (!chatService) throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Chat chưa sẵn sàng');
-        const { message, created } = await chatService.sendMessageResult(conversationId, userId, input);
+        const { message, created } = await historyScope.run(socket.history, () => chatService.sendMessageResult(conversationId, userId, input));
         if (input.attachmentId && container.mediaService) {
-          await container.mediaService.linkAttachmentToMessage(input.attachmentId, message.id, userId);
+          await historyScope.run(socket.history, () => container.mediaService.linkAttachmentToMessage(input.attachmentId, message.id, userId));
         }
         if (created) await chatService.publishMessage(message);
         if (typeof callback === 'function') callback({ success: true, data: { message } });
@@ -133,7 +135,7 @@ export function setupChatSocket(io, container) {
       try {
         await authenticate(socket);
         if (!conversationId || !chatService) return;
-        await chatService.markRead(Number(conversationId), userId, lastReadMessageId ? Number(lastReadMessageId) : null);
+        await historyScope.run(socket.history, () => chatService.markRead(Number(conversationId), userId, lastReadMessageId ? Number(lastReadMessageId) : null));
         await publishAuthorized(conversationId, 'message_read', {
           conversationId: Number(conversationId),
           userId,
