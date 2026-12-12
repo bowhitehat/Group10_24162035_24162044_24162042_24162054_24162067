@@ -168,6 +168,11 @@ public class AdaptiveNavigationTest {
                 capture("tv2-resized-compact");
             } finally {shell(restoreSize);}
             waitMain("Chat re-embeds after restoring tablet width", ()->embedded(current(ChatActivity.class)));
+            waitMain("Expanded Chat retains first visible message ID "+anchor.get(), ()->{
+                RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
+                int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                return ((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first)==anchor.get();
+            });
             instrumentation.runOnMainSync(()->{
                 assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString());
                 RecyclerView list=current(ConversationListActivity.class).findViewById(R.id.convListRecycler);

@@ -102,6 +102,8 @@ public class ChatActivity extends AppCompatActivity {
     // deliberately scrolls or sends a message. A Room emission is not a user action.
     private boolean sourceNavigationActive;
     private boolean followingLatest = true;
+    private long restoredReadingMessageId;
+    private int restoredReadingOffset;
     private boolean userScrolling;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
@@ -246,6 +248,10 @@ public class ChatActivity extends AppCompatActivity {
                     && savedInstanceState.getBoolean("chat.sourceNavigationActive", true);
             followingLatest = !sourceNavigationActive
                     && savedInstanceState.getBoolean("chat.followingLatest", sourceMessageId <= 0);
+            if (!sourceNavigationActive && !followingLatest) {
+                restoredReadingMessageId = savedInstanceState.getLong("chat.readingMessageId", 0);
+                restoredReadingOffset = savedInstanceState.getInt("chat.readingOffset", 0);
+            }
         }
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
@@ -370,6 +376,7 @@ public class ChatActivity extends AppCompatActivity {
                     // Leave source mode only in response to a real user gesture, not
                     // a programmatic scroll or a layout/Room update.
                     sourceNavigationActive = false;
+                    restoredReadingMessageId = 0;
                     userScrolling = true;
                     followingLatest = false;
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
@@ -1640,12 +1647,32 @@ public class ChatActivity extends AppCompatActivity {
             positionSourceMessage();
             return;
         }
+        if (restoreReadingAnchor()) return;
         if (followBottom && adapter.getItemCount() > 0) {
             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         } else if (anchor > 0) {
             int position = adapter.positionOfMessage(anchor);
             if (position >= 0) manager.scrollToPositionWithOffset(position, offset);
         }
+    }
+
+    private boolean restoreReadingAnchor() {
+        if (restoredReadingMessageId <= 0 || sourceNavigationActive || followingLatest) return false;
+        long messageId = restoredReadingMessageId;
+        if (adapter.positionOfMessage(messageId) < 0) return false;
+        // RecyclerView's saved position is an adapter index and stackFromEnd may
+        // anchor the bottom edge. Restore the reading ID after view restoration,
+        // once Room has supplied the account-bound messages for this conversation.
+        recyclerView.post(() -> {
+            if (isFinishing() || isDestroyed() || sourceNavigationActive || followingLatest
+                    || restoredReadingMessageId != messageId) return;
+            int position = adapter.positionOfMessage(messageId);
+            if (position < 0) return;
+            ((LinearLayoutManager) recyclerView.getLayoutManager())
+                    .scrollToPositionWithOffset(position, restoredReadingOffset);
+            restoredReadingMessageId = 0;
+        });
+        return true;
     }
 
     private void positionSourceMessage() {
@@ -1688,7 +1715,7 @@ public class ChatActivity extends AppCompatActivity {
                         previewMessagesLoaded = true;
                         updatePreviewEmptyState();
                         if (sourceNavigationActive) positionSourceMessage();
-                        else if (followingLatest && adapter.getItemCount() > 0) {
+                        else if (!restoreReadingAnchor() && followingLatest && adapter.getItemCount() > 0) {
                             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                         }
                     }
@@ -1801,6 +1828,19 @@ public class ChatActivity extends AppCompatActivity {
         outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
         outState.putBoolean("chat.followingLatest", followingLatest);
         if (inputField != null) outState.putString(STATE_DRAFT, inputField.getText().toString());
+        if (!sourceNavigationActive && !followingLatest && recyclerView != null && adapter != null) {
+            long messageId = restoredReadingMessageId;
+            int offset = restoredReadingOffset;
+            if (messageId <= 0) {
+                LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
+                int first = manager.findFirstVisibleItemPosition();
+                View row = manager.findViewByPosition(first);
+                messageId = adapter.messageIdAt(first);
+                offset = row == null ? 0 : row.getTop() - recyclerView.getPaddingTop();
+            }
+            outState.putLong("chat.readingMessageId", messageId);
+            outState.putInt("chat.readingOffset", offset);
+        }
         super.onSaveInstanceState(outState);
     }
 
