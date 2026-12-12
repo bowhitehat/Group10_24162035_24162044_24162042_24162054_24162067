@@ -220,10 +220,11 @@ public class ChatActivity extends AppCompatActivity {
 
         EdgeToEdge.enable(this);
         chatRoot = findViewById(R.id.chatRoot);
+        AdaptiveInsets.observe(this, chatRoot);
         ViewCompat.setOnApplyWindowInsetsListener(chatRoot, (v, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
+            Insets insets = AdaptiveInsets.safe(chatRoot, windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
-            );
+                            | WindowInsetsCompat.Type.displayCutout()));
             v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
             previewKeyboardVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
             updatePreviewEmptyState();
@@ -337,6 +338,7 @@ public class ChatActivity extends AppCompatActivity {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(sourceMessageId <= 0);
         recyclerView.setLayoutManager(layoutManager);
+        adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         recyclerView.setAdapter(adapter);
         if (chatCache.isAvailable()) {
             chatCache.observeMessages(conversationId).observe(this, this::renderCachedMessages);
