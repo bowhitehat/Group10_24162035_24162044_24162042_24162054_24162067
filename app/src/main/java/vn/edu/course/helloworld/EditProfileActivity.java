@@ -1,11 +1,9 @@
 package vn.edu.course.helloworld;
 
 import android.app.DatePickerDialog;
-import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.Base64;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -14,8 +12,9 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.io.IOException;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -29,16 +28,18 @@ public class EditProfileActivity extends AppCompatActivity {
             DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
     private static final String STATE_IMAGE_KIND = "profile.imageKind";
     private static final String STATE_DRAFT = "profile.draft";
-    private static final String STATE_BUSY = "profile.busy";
+
 
     private ActivityEditProfileBinding binding;
     private ZoloApi api;
     private boolean busy;
     private boolean profileLoaded;
     private String pendingImageKind = "AVATAR";
+    private String avatarDraftPath, coverDraftPath;
+    private Uri processingUri;
     private final ActivityResultLauncher<String> imagePicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) uploadSelectedImage(uri, pendingImageKind);
+                if (uri != null) stageSelectedImage(uri, pendingImageKind);
             });
 
     @Override
@@ -50,6 +51,8 @@ public class EditProfileActivity extends AppCompatActivity {
         api = ZoloApi.get(this);
         if (savedInstanceState != null) {
             pendingImageKind = savedInstanceState.getString(STATE_IMAGE_KIND, "AVATAR");
+            avatarDraftPath = savedInstanceState.getString("avatarDraftPath");
+            coverDraftPath = savedInstanceState.getString("coverDraftPath");
         }
 
         binding.backButton.setOnClickListener(view -> finish());
@@ -63,18 +66,22 @@ public class EditProfileActivity extends AppCompatActivity {
         Bundle draft = savedInstanceState == null ? null
                 : savedInstanceState.getBundle(STATE_DRAFT);
         if (draft == null) {
-            loadProfile(false);
+            loadProfile();
         } else {
             restoreDraft(draft);
-            // A completed upload may belong to the previous Activity instance.
-            if (savedInstanceState.getBoolean(STATE_BUSY)) loadProfile(true);
+            showDraftPreview(avatarDraftPath, true);
+            showDraftPreview(coverDraftPath, false);
         }
+        String pending = savedInstanceState == null ? null : savedInstanceState.getString("processingUri");
+        if (pending != null) stageSelectedImage(Uri.parse(pending), pendingImageKind);
     }
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         outState.putString(STATE_IMAGE_KIND, pendingImageKind);
-        outState.putBoolean(STATE_BUSY, busy);
+        outState.putString("avatarDraftPath", avatarDraftPath);
+        outState.putString("coverDraftPath", coverDraftPath);
+        if (processingUri != null) outState.putString("processingUri", processingUri.toString());
         if (profileLoaded) {
             Bundle draft = new Bundle();
             draft.putString("name", UiUtils.text(binding.editNameInput.getText()));
@@ -105,7 +112,7 @@ public class EditProfileActivity extends AppCompatActivity {
         profileLoaded = true;
     }
 
-    private void loadProfile(boolean imagesOnly) {
+    private void loadProfile() {
         setBusy(true);
         ZoloApi.IO.execute(() -> {
             try {
@@ -113,14 +120,7 @@ public class EditProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    if (imagesOnly) {
-                        binding.editAvatarUrlInput.setText(me.avatarUrl);
-                        binding.editCoverUrlInput.setText(me.coverUrl);
-                        binding.editAvatarImage.setImageUrl(me.avatarUrl);
-                        binding.editCoverImage.setImageUrl(me.coverUrl);
-                    } else {
-                        bindProfile(me);
-                    }
+                    bindProfile(me);
                     profileLoaded = true;
                 });
             } catch (IOException error) {
@@ -156,7 +156,7 @@ public class EditProfileActivity extends AppCompatActivity {
     }
 
     private void saveProfile() {
-        if (busy) return;
+        if (busy || !profileLoaded) return;
         String name = UiUtils.text(binding.editNameInput.getText());
         String username = UiUtils.text(binding.editUsernameInput.getText())
                 .replace("@", "").replace(" ", "").toLowerCase(Locale.ROOT);
@@ -182,7 +182,11 @@ public class EditProfileActivity extends AppCompatActivity {
                 nullable(UiUtils.text(binding.editBioInput.getText())), date);
         ZoloApi.IO.execute(() -> {
             try {
+                update.avatarDataUrl = readDraft(avatarDraftPath);
+                update.coverDataUrl = readDraft(coverDraftPath);
                 ZoloApi.UserDto saved = api.updateProfile(update);
+                deleteDraft(avatarDraftPath);
+                deleteDraft(coverDraftPath);
                 getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
                         .putString("name", saved.displayName)
                         .putString("username", saved.username)
@@ -222,100 +226,71 @@ public class EditProfileActivity extends AppCompatActivity {
         imagePicker.launch("image/*");
     }
 
-    private void uploadSelectedImage(Uri uri, String kind) {
+    // Selecting an image has no network or profile side effects. Only Save sends the draft.
+    void stageSelectedImage(Uri uri, String kind) {
+        if (busy) return;
+        pendingImageKind = kind;
+        processingUri = uri;
         setBusy(true);
         ZoloApi.IO.execute(() -> {
+            File draftFile = null;
             try {
-                String dataUrl = compressImage(uri, "COVER".equals(kind) ? 1280 : 512);
-                ZoloApi.UserDto saved = api.uploadProfileImage(kind, dataUrl);
+                String dataUrl = ProfileImageEncoder.compressImage(getApplicationContext(), uri,
+                        "COVER".equals(kind) ? 1280 : 512);
+                draftFile = File.createTempFile("profile-draft-", ".txt", getCacheDir());
+                Files.write(draftFile.toPath(), dataUrl.getBytes(StandardCharsets.UTF_8));
+                final String path = draftFile.getAbsolutePath();
                 runOnUiThread(() -> {
-                    if (!isUsable()) return;
+                    if (!isUsable()) { deleteDraft(path); return; }
+                    processingUri = null;
                     setBusy(false);
                     if ("AVATAR".equals(kind)) {
-                        binding.editAvatarUrlInput.setText(saved.avatarUrl);
-                        binding.editAvatarImage.setImageUrl(saved.avatarUrl);
+                        deleteDraft(avatarDraftPath);
+                        avatarDraftPath = path;
                     } else {
-                        binding.editCoverUrlInput.setText(saved.coverUrl);
-                        binding.editCoverImage.setImageUrl(saved.coverUrl);
+                        deleteDraft(coverDraftPath);
+                        coverDraftPath = path;
                     }
-                    Toast.makeText(this, "AVATAR".equals(kind)
-                            ? getString(R.string.tv1_avatar_updated) : getString(R.string.tv1_cover_updated),
-                            Toast.LENGTH_SHORT).show();
+                    showDraftPreview(path, "AVATAR".equals(kind));
                 });
             } catch (Exception error) {
+                if (draftFile != null) deleteDraft(draftFile.getAbsolutePath());
+                runOnUiThread(() -> processingUri = null);
                 showError(error);
             }
         });
     }
 
-    private String compressImage(Uri uri, int maxDimension) throws IOException {
-        Bitmap image = decodeSampledBitmap(uri, maxDimension);
-        int width = image.getWidth();
-        int height = image.getHeight();
-        float scale = Math.min(1f, (float) maxDimension / Math.max(width, height));
-        if (scale < 1f) {
-            Bitmap resized = Bitmap.createScaledBitmap(image,
-                    Math.max(1, Math.round(width * scale)),
-                    Math.max(1, Math.round(height * scale)), true);
-            image.recycle();
-            image = resized;
-        }
+    private static String readDraft(String path) throws IOException {
+        return path == null ? null : new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
+    }
 
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        int quality = 84;
+    private void showDraftPreview(String path, boolean avatar) {
+        if (path == null) return;
         try {
-            while (true) {
-                output.reset();
-                if (!image.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
-                    throw new IOException(getString(R.string.tv1_image_compress_failed));
-                }
-                if (output.size() <= 320_000) break;
-                if (quality > 52) {
-                    quality -= 8;
-                    continue;
-                }
-                int nextWidth = Math.max(1, Math.round(image.getWidth() * 0.82f));
-                int nextHeight = Math.max(1, Math.round(image.getHeight() * 0.82f));
-                if (nextWidth == image.getWidth() && nextHeight == image.getHeight()) {
-                    throw new IOException(getString(R.string.tv1_image_resize_failed));
-                }
-                Bitmap smaller = Bitmap.createScaledBitmap(
-                        image, nextWidth, nextHeight, true);
-                image.recycle();
-                image = smaller;
-                quality = 76;
-            }
-            return "data:image/jpeg;base64," + Base64.encodeToString(
-                    output.toByteArray(), Base64.NO_WRAP);
-        } finally {
-            image.recycle();
+            String encoded = readDraft(path);
+            byte[] bytes = android.util.Base64.decode(encoded.substring(encoded.indexOf(',') + 1), android.util.Base64.DEFAULT);
+            android.graphics.Bitmap image = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (image == null) throw new IOException(getString(R.string.tv1_image_read_failed));
+            if (avatar) binding.editAvatarImage.setDraftBitmap(image);
+            else binding.editCoverImage.setDraftBitmap(image);
+        } catch (IOException error) {
+            if (avatar) avatarDraftPath = null; else coverDraftPath = null;
+            Toast.makeText(this, R.string.profile_draft_missing, Toast.LENGTH_LONG).show();
         }
     }
 
-    private Bitmap decodeSampledBitmap(Uri uri, int maxDimension) throws IOException {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException(getString(R.string.tv1_image_open_failed));
-            BitmapFactory.decodeStream(stream, null, bounds);
-        }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw new IOException(getString(R.string.tv1_image_invalid));
-        }
+    private static void deleteDraft(String path) {
+        if (path != null) new File(path).delete();
+    }
 
-        int sampleSize = 1;
-        while (Math.max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize)
-                > maxDimension * 2) {
-            sampleSize *= 2;
+    @Override protected void onDestroy() {
+        // Preserve files during Activity recreation (including the system photo picker).
+        if (isFinishing() && !busy) {
+            deleteDraft(avatarDraftPath);
+            deleteDraft(coverDraftPath);
         }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sampleSize;
-        try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException(getString(R.string.tv1_image_open_failed));
-            Bitmap bitmap = BitmapFactory.decodeStream(stream, null, options);
-            if (bitmap == null) throw new IOException(getString(R.string.tv1_image_read_failed));
-            return bitmap;
-        }
+        super.onDestroy();
     }
 
     private String dateForApi(String value) {

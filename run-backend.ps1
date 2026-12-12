@@ -42,7 +42,7 @@ if (Test-LocalTcpPort $Port) {
     if (-not $Memory -and $existingBackend.data.database -ne 'mysql') {
         throw 'Zolo backend Memory đã chạy. Hãy dừng cửa sổ backend cũ trước khi đổi sang MySQL.'
     }
-    Write-Host "Zolo backend đã chạy tại http://localhost:$Port (database: $($existingBackend.data.database)). Không cần khởi động thêm."
+    Write-Host "Zolo backend đã chạy tại http://localhost:$Port (database: $($existingBackend.data.database)). Không cần khởi động thêm. Nếu vừa sửa .env, hãy dừng backend cũ rồi chạy lại."
     return
 }
 
@@ -65,45 +65,6 @@ if (-not (Test-Path -LiteralPath $nodeExecutable -PathType Leaf)) {
     throw 'Không tìm thấy Node.js. Hãy cài Node.js 20+ và mở lại PowerShell.'
 }
 
-$env:NODE_ENV = 'development'
-$env:HOST = '0.0.0.0'
-$env:PORT = [string]$Port
-$env:DB_HOST = if ($env:ZOLO_DB_HOST) { $env:ZOLO_DB_HOST } else { '127.0.0.1' }
-$env:DB_PORT = if ($env:ZOLO_DB_PORT) { $env:ZOLO_DB_PORT } else { '3306' }
-$env:DB_NAME = 'zolo'
-$env:DB_USER = if ($env:ZOLO_DB_USER) { $env:ZOLO_DB_USER } else { 'root' }
-$env:OTP_DEV_ECHO = 'true'
-
-if (-not $env:JWT_ACCESS_SECRET) {
-    $env:JWT_ACCESS_SECRET = 'zolo-local-access-secret-change-before-production-2026'
-}
-if (-not $env:JWT_OTP_SECRET) {
-    $env:JWT_OTP_SECRET = 'zolo-local-otp-secret-change-before-production-2026'
-}
-
-$env:ZOLO_SEED_MEMORY = 'false'
-if ($Memory) {
-    $env:DB_MODE = 'memory'
-    $env:DB_PASSWORD = ''
-    if ($Migrate) {
-        throw 'Không thể dùng -Migrate cùng -Memory.'
-    }
-    if ($Seed) {
-        $env:ZOLO_SEED_MEMORY = 'true'
-    }
-} else {
-    if ([string]::IsNullOrWhiteSpace($env:ZOLO_DB_PASSWORD)) {
-        throw @'
-Chưa đặt mật khẩu MySQL cho máy này.
-Tại PowerShell ở thư mục gốc, chạy:
-  $env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
-  .\run-backend.ps1 -Migrate -Seed
-'@
-    }
-    $env:DB_MODE = 'mysql'
-    $env:DB_PASSWORD = $env:ZOLO_DB_PASSWORD
-}
-
 $previousPath = $env:Path
 Push-Location $backendDirectory
 try {
@@ -122,6 +83,59 @@ try {
         & $npmCommand.Source exec --yes --package=pnpm@10.34.0 -- pnpm install --frozen-lockfile
     }
     if ($LASTEXITCODE -ne 0) { throw 'pnpm install thất bại.' }
+
+    # Parse with dotenv (same rules as the server); never print private configuration.
+    $configPath = Join-Path $backendDirectory '.env'
+    $configJson = & $nodeExecutable --input-type=module -e "import fs from 'node:fs'; import dotenv from 'dotenv'; const p=process.argv[1]; process.stdout.write(JSON.stringify(fs.existsSync(p)?dotenv.parse(fs.readFileSync(p)):{}));" $configPath
+    if ($LASTEXITCODE -ne 0) { throw 'Không đọc được backend/.env.' }
+    $localConfig = $configJson | ConvertFrom-Json
+    foreach ($property in $localConfig.PSObject.Properties) {
+        if ($null -eq [Environment]::GetEnvironmentVariable($property.Name, 'Process')) {
+            [Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value, 'Process')
+        }
+    }
+    $configJson = $null
+    $localConfig = $null
+
+    if (-not $env:NODE_ENV) { $env:NODE_ENV = 'development' }
+    if (-not $env:HOST) { $env:HOST = '0.0.0.0' }
+    $env:PORT = [string]$Port
+    $env:DB_HOST = if ($env:ZOLO_DB_HOST) { $env:ZOLO_DB_HOST } elseif ($env:DB_HOST) { $env:DB_HOST } else { '127.0.0.1' }
+    $env:DB_PORT = if ($env:ZOLO_DB_PORT) { $env:ZOLO_DB_PORT } elseif ($env:DB_PORT) { $env:DB_PORT } else { '3306' }
+    if (-not $env:DB_NAME) { $env:DB_NAME = 'zolo' }
+    $env:DB_USER = if ($env:ZOLO_DB_USER) { $env:ZOLO_DB_USER } elseif ($env:DB_USER) { $env:DB_USER } else { 'root' }
+    if (-not $env:OTP_DEV_ECHO) { $env:OTP_DEV_ECHO = 'true' }
+
+    if (-not $env:JWT_ACCESS_SECRET -and $env:NODE_ENV -ne 'production') {
+        $env:JWT_ACCESS_SECRET = 'zolo-local-access-secret-change-before-production-2026'
+    }
+    if (-not $env:JWT_OTP_SECRET -and $env:NODE_ENV -ne 'production') {
+        $env:JWT_OTP_SECRET = 'zolo-local-otp-secret-change-before-production-2026'
+    }
+
+    $env:ZOLO_SEED_MEMORY = 'false'
+    if ($Memory) {
+        $env:DB_MODE = 'memory'
+        $env:DB_PASSWORD = ''
+        if ($Migrate) {
+            throw 'Không thể dùng -Migrate cùng -Memory.'
+        }
+        if ($Seed) {
+            $env:ZOLO_SEED_MEMORY = 'true'
+        }
+    } else {
+        if ($env:ZOLO_DB_PASSWORD) { $env:DB_PASSWORD = $env:ZOLO_DB_PASSWORD }
+        if ([string]::IsNullOrWhiteSpace($env:DB_PASSWORD)) {
+            throw @'
+Chưa đặt mật khẩu MySQL cho máy này. Có thể lưu DB_PASSWORD trong backend/.env.
+Tại PowerShell ở thư mục gốc, chạy:
+  $env:ZOLO_DB_PASSWORD = "mat_khau_mysql_cua_ban"
+  .\run-backend.ps1 -Migrate -Seed
+'@
+        }
+        $env:DB_MODE = 'mysql'
+    }
+
 
     if (-not $Memory) {
         Write-Host 'Đang kiểm tra kết nối MySQL...'

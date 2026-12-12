@@ -1,3 +1,4 @@
+import { historySql } from '../services/history-pin-service.js';
 import { conversationAccess, archivedChannelAccess } from '../services/channel-access.js';
 import { assert } from '../utils/api-error.js';
 import { MySqlSpaceRepository } from './mysql-space-repository.js';
@@ -403,7 +404,7 @@ export class CollaborationRepository {
        JOIN channels ch ON ch.conversation_id = c.id AND ch.space_id = ?
          AND ch.is_private = FALSE AND ch.type IN ('TEXT', 'ANNOUNCEMENT')
        JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ? AND cm.left_at IS NULL
-       WHERE m.id = ? AND m.type = 'TEXT' AND m.deleted_at IS NULL AND m.content IS NOT NULL
+       WHERE m.id = ? AND ${historySql()} AND m.type = 'TEXT' AND m.deleted_at IS NULL AND m.content IS NOT NULL
        FOR SHARE`, [spaceId, userId, messageId],
     );
     assert(message && message.content.trim(), 404, 'SOURCE_MESSAGE_NOT_FOUND', 'Không tìm thấy tin nhắn văn bản trong kênh bạn có thể đọc');

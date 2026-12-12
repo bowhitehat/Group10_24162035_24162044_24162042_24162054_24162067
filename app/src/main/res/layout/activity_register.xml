@@ -127,13 +127,22 @@
                 android:maxLines="1" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/readPolicyButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/policy_read"
+            android:textColor="@color/zolo_primary" />
+
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/termsCheck"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:buttonTint="@color/zolo_primary"
-            android:checked="true"
+            android:checked="false"
             android:text="@string/tv1_agree_terms"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="13sp" />

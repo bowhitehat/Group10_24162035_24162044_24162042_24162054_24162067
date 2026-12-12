@@ -1,3 +1,4 @@
+import { historySql, assertHistoryMessage } from './history-pin-service.js';
 import { conversationAccess } from './channel-access.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -110,7 +111,7 @@ export class ChatService {
           SELECT COUNT(*)
           FROM messages msg
           WHERE msg.conversation_id = c.id
-            AND msg.deleted_at IS NULL
+            AND msg.deleted_at IS NULL AND ${historySql('msg.id')}
             AND msg.sender_id != ?
             AND (m.last_read_at IS NULL OR msg.created_at > m.last_read_at)
         ) AS unread_count
@@ -138,7 +139,7 @@ export class ChatService {
                u.display_name AS sender_name, u.avatar_url AS sender_avatar
         FROM messages m
         LEFT JOIN users u ON u.id = m.sender_id
-        WHERE m.conversation_id = ?
+        WHERE m.conversation_id = ? AND ${historySql()}
         ORDER BY m.created_at DESC, m.id DESC
         LIMIT 1
       `, [row.id]);
@@ -185,7 +186,7 @@ export class ChatService {
                u.display_name AS sender_name, u.avatar_url AS sender_avatar, u.username AS sender_username
         FROM messages m
         LEFT JOIN users u ON u.id = m.sender_id
-        WHERE m.conversation_id = ? AND m.id < ?
+        WHERE m.conversation_id = ? AND ${historySql()} AND m.id < ?
         ORDER BY m.id DESC
         LIMIT ?
       `, [convId, before, safeLimit]);
@@ -197,7 +198,7 @@ export class ChatService {
                u.display_name AS sender_name, u.avatar_url AS sender_avatar, u.username AS sender_username
         FROM messages m
         LEFT JOIN users u ON u.id = m.sender_id
-        WHERE m.conversation_id = ?
+        WHERE m.conversation_id = ? AND ${historySql()}
         ORDER BY m.id DESC
         LIMIT ?
       `, [convId, safeLimit]);
@@ -208,6 +209,7 @@ export class ChatService {
 
   async getMessageContext(convId, userId, messageId) {
     await this._assertMember(convId, userId);
+    assertHistoryMessage(messageId);
     const [[source]] = await this.pool.query(
       'SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL',
       [messageId, convId],
@@ -217,12 +219,12 @@ export class ChatService {
       u.username AS sender_username`;
     const [before] = await this.pool.query(
       `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
-       WHERE m.conversation_id = ? AND m.id <= ? ORDER BY m.id DESC LIMIT 16`,
+       WHERE m.conversation_id = ? AND ${historySql()} AND m.id <= ? ORDER BY m.id DESC LIMIT 16`,
       [convId, messageId],
     );
     const [after] = await this.pool.query(
       `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
-       WHERE m.conversation_id = ? AND m.id > ? ORDER BY m.id ASC LIMIT 15`,
+       WHERE m.conversation_id = ? AND ${historySql()} AND m.id > ? ORDER BY m.id ASC LIMIT 15`,
       [convId, messageId],
     );
     return { messageId, messages: [...before.reverse(), ...after].map((row) => this._formatMessage(row)) };
@@ -602,6 +604,12 @@ export class ChatService {
       }
     }
 
+    if (replyToMessageId) {
+      assertHistoryMessage(replyToMessageId);
+      const [[reply]] = await this.pool.query(
+        'SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL', [replyToMessageId, convId]);
+      if (!reply) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Tin nhắn không tồn tại');
+    }
     let insertId;
     let created = false;
     if (clientMessageId) {
@@ -638,6 +646,7 @@ export class ChatService {
       );
     }
 
+    assertHistoryMessage(insertId);
     const [[msg]] = await this.pool.query(`
       SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
              m.client_message_id, m.reply_to_message_id, m.metadata,
@@ -652,6 +661,7 @@ export class ChatService {
   }
 
   async markRead(convId, userId, lastReadMessageId) {
+    if (lastReadMessageId) assertHistoryMessage(lastReadMessageId);
     await this._assertMember(convId, userId);
     await this.pool.query(
       `UPDATE conversation_members

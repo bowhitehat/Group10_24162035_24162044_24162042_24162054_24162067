@@ -496,6 +496,11 @@ final class ZoloApi {
         try {
             SessionData refreshed = execute(service.refresh(
                     new RefreshRequest(current.refreshToken)));
+            if (refreshed.history != null) {
+                try { HistoryPinState.save(appContext, refreshed.accessToken,
+                        new JSONObject(new Gson().toJson(refreshed.history))); }
+                catch (JSONException error) { throw new IOException(error); }
+            }
             saveCredentials(refreshed.accessToken, refreshed.refreshToken, true);
             return true;
         } catch (ApiException error) {
@@ -920,6 +925,8 @@ final class ZoloApi {
     }
 
     static final class ProfileUpdate {
+        String avatarDataUrl;
+        String coverDataUrl;
         final String username;
         final String displayName;
         final String avatarUrl;
@@ -1082,7 +1089,14 @@ final class ZoloApi {
         }
     }
 
+    static class HistoryData {
+        boolean configured;
+        boolean unlocked;
+        long minMessageId;
+    }
+
     static class SessionData {
+        HistoryData history;
         String accessToken;
         String refreshToken;
         UserDto user;

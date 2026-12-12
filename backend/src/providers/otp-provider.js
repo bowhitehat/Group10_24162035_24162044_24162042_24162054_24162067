@@ -1,18 +1,24 @@
 import nodemailer from 'nodemailer';
+import { ApiError } from '../utils/api-error.js';
+
+export function createSmtpTransport(smtp) {
+  if (!smtp.host) return null;
+  return nodemailer.createTransport({
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    requireTLS: !smtp.secure,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
+    auth: smtp.user ? { user: smtp.user, pass: smtp.password } : undefined,
+  });
+}
 
 export class OtpProvider {
   constructor(config) {
     this.config = config;
-    this.mailer = config.smtp.host
-      ? nodemailer.createTransport({
-          host: config.smtp.host,
-          port: config.smtp.port,
-          secure: config.smtp.secure,
-          auth: config.smtp.user
-            ? { user: config.smtp.user, pass: config.smtp.password }
-            : undefined,
-        })
-      : null;
+    this.mailer = createSmtpTransport(config.smtp);
   }
 
   async send({ channel, destination, code, purpose, expiresInMinutes }) {
@@ -45,12 +51,14 @@ export class OtpProvider {
       return;
     }
 
-    if (this.config.env !== 'production') {
+    if (this.config.env !== 'production' && this.config.otp.devEcho) {
       console.info(`[DEV OTP] ${channel} ${destination}: ${code} (${purpose})`);
       return;
     }
 
-    throw new Error(`No ${channel} OTP provider is configured`);
+    throw new ApiError(503, 'OTP_PROVIDER_UNAVAILABLE',
+      channel === 'SMS' ? 'Máy chủ chưa cấu hình gửi SMS. Vui lòng dùng email.'
+        : 'Máy chủ chưa cấu hình gửi email xác minh.');
   }
 }
 

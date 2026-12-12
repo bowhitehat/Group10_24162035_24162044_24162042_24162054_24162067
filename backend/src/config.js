@@ -82,7 +82,8 @@ export function loadConfig(overrides = {}) {
     otp: {
       ttlMinutes: parsed.OTP_TTL_MINUTES,
       maxAttempts: parsed.OTP_MAX_ATTEMPTS,
-      devEcho: !isProduction && parsed.OTP_DEV_ECHO,
+      // Never expose real delivery codes, even if an old shell still has demo mode enabled.
+      devEcho: !isProduction && parsed.OTP_DEV_ECHO && !parsed.SMTP_HOST && !parsed.SMS_WEBHOOK_URL,
     },
     smtp: {
       host: parsed.SMTP_HOST,
@@ -113,6 +114,8 @@ export function testConfig(overrides = {}) {
     JWT_ACCESS_SECRET: 'test-access-secret-that-is-longer-than-32-characters',
     JWT_OTP_SECRET: 'test-otp-secret-that-is-longer-than-32-characters',
     OTP_DEV_ECHO: 'true',
+    SMTP_HOST: '',
+    SMS_WEBHOOK_URL: '',
     ...overrides,
   });
 }

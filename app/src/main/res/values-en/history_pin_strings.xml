@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_pin_title">Message history PIN</string>
+    <string name="history_pin_explanation">Enter your PIN to sync messages from before this login. You can skip and keep sending and receiving new messages. Older messages are not deleted.</string>
+    <string name="history_pin_loading">Checking…</string>
+    <string name="history_pin_later">Later / Go back</string>
+    <string name="history_pin_setup_description">No PIN yet. Confirm your account password and create a 6-digit PIN to protect history on future logins.</string>
+    <string name="history_pin_unlocked_description">History is unlocked for this session. You can change the PIN using your current PIN.</string>
+    <string name="history_pin_locked_description">Older history is locked for this login session.</string>
+    <string name="history_pin_password">Current account password</string>
+    <string name="history_pin_old">Current PIN</string>
+    <string name="history_pin_enter">Enter 6-digit PIN</string>
+    <string name="history_pin_new">New PIN (6 digits)</string>
+    <string name="history_pin_confirm">Confirm new PIN</string>
+    <string name="history_pin_create">Create PIN and restore history</string>
+    <string name="history_pin_change">Change PIN</string>
+    <string name="history_pin_restore">Enter PIN to restore older messages</string>
+    <string name="history_pin_forgot_hint">Forgot your PIN? You can still send new messages. PIN reset is not available yet; do not delete your history or account data.</string>
+    <string name="history_pin_six_digits">PIN must contain exactly 6 digits</string>
+    <string name="history_pin_mismatch">The PINs do not match</string>
+    <string name="history_pin_success">History unlocked. Open a conversation to sync older messages.</string>
+    <string name="history_pin_rate_limit">Too many incorrect attempts. Try again in 15 minutes.</string>
+    <string name="history_pin_wrong">Incorrect PIN. Please try again.</string>
+    <string name="history_pin_password_wrong">Incorrect account password.</string>
+    <string name="history_pin_exists">A PIN has already been set. Go back and reopen this screen to enter it.</string>
+    <string name="history_pin_error">Could not verify PIN. Check your connection and try again.</string>
+</resources>

@@ -6,7 +6,7 @@
 
 - Đăng nhập bằng số điện thoại hoặc email và mật khẩu.
 - Đăng ký, quên mật khẩu và luồng xác minh OTP 6 số.
-- Khi chạy backend local với `OTP_DEV_ECHO=true`, giao diện hiển thị đúng mã `devOtp` do backend vừa tạo; production không hiện mã demo.
+- OTP Gmail thật: [thiết lập một lần, tự đọc cấu hình khi chạy backend](docs/EMAIL_OTP_SETUP.md). Chỉ hiện mã demo khi bật `OTP_DEV_ECHO=true`, chưa có SMTP/SMS và không chạy production.
 - Danh bạ API/MySQL, tìm kiếm không phân biệt dấu tiếng Việt và lọc theo nhãn.
 - Lời mời kết bạn có lời nhắn; xem lời mời đã nhận/đã gửi, chấp nhận, từ chối hoặc thu hồi.
 - Tìm bạn theo số điện thoại, email hoặc username; chặn gửi trùng và tự kết bạn.

@@ -74,6 +74,10 @@ public class HomeActivity extends AppCompatActivity {
         setupNavigation(savedInstanceState);
         setupSearchAndFilters();
         setupPushNotifications();
+        if (HistoryPinState.shouldPrompt(this, api.getAccessToken())) {
+            HistoryPinState.markPrompted(this, api.getAccessToken());
+            startActivity(new Intent(this, HistoryPinActivity.class));
+        }
 
         binding.openUniSpaceButton.setOnClickListener(view ->
                 startActivity(new Intent(this, UniSpaceActivity.class)));

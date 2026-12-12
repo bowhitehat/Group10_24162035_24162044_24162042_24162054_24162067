@@ -37,7 +37,9 @@
 
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/tv1_change_avatar" android:textColor="@color/zolo_primary" android:textSize="13sp" android:textStyle="bold" />
 
-            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:hint="@string/tv1_avatar_link" app:helperText="Dùng URL ảnh HTTPS để đồng bộ trên các thiết bị">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/profile_draft_hint" android:textColor="@color/zolo_text_secondary" android:textSize="14sp" />
+
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:hint="@string/tv1_avatar_link" app:helperText="@string/profile_image_url_hint">
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/editAvatarUrlInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri" android:maxLines="1" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -49,7 +51,7 @@
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/editNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName|textCapWords" android:maxLines="1" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="@string/tv1_username" app:helperText="Dùng để người khác tìm thấy bạn" app:prefixText="@">
+            <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Zolo.TextInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="@string/tv1_username" app:helperText="@string/profile_username_hint" app:prefixText="@">
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/editUsernameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textNoSuggestions" android:maxLines="1" />
             </com.google.android.material.textfield.TextInputLayout>
 
