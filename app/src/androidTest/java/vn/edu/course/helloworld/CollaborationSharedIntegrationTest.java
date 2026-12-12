@@ -2,6 +2,8 @@ package vn.edu.course.helloworld;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
+import android.os.ParcelFileDescriptor;
 import androidx.test.core.app.ActivityScenario;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -28,7 +30,6 @@ import android.os.Handler;
 import android.os.Looper;
 import io.socket.client.Socket;
 import static androidx.test.espresso.Espresso.onView;
-import static androidx.test.espresso.Espresso.pressBackUnconditionally;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.longClick;
 import static androidx.test.espresso.action.ViewActions.scrollTo;
@@ -87,8 +88,9 @@ public class CollaborationSharedIntegrationTest {
 
     @Test public void homeUniSpaceCollaborationUsesMainSession() throws Exception {
         JSONObject space = newSpace();
-        try (ActivityScenario<HomeActivity> home = ActivityScenario.launch(HomeActivity.class)) {
-            onView(withId(R.id.nav_messages)).perform(click());
+        context.startActivity(new Intent(context, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        {
+            onView(allOf(withId(R.id.nav_messages), isDisplayed())).perform(click());
             onView(withId(R.id.openUniSpaceButton)).perform(scrollTo(), click());
             waitForText(space.getString("name"));
             onView(withText(space.getString("name"))).perform(scrollTo(), click());
@@ -97,10 +99,12 @@ public class CollaborationSharedIntegrationTest {
             waitForText(space.getString("name"));
             onView(withText("Đăng nhập Cộng tác")).check(doesNotExist());
             onView(withText("Đang dùng chung phiên đăng nhập Zolo")).check(doesNotExist());
-            pressBackUnconditionally();
+            pressSystemBack();
             waitForText("UniSpace của bạn");
-            pressBackUnconditionally();
+            pressSystemBack();
             waitForText("Mở Cộng tác");
+            pressSystemBack();
+            instrumentation.waitForIdleSync();
         }
     }
 
@@ -171,7 +175,7 @@ public class CollaborationSharedIntegrationTest {
                         throw new AssertionError("Source navigation after Room update: " + position.get(), missingSource);
                     }
                     onView(withText(text)).check(matches(isDescendantOfA(isActivated())));
-                    pressBackUnconditionally();
+                    instrumentation.runOnMainSync(() -> sourceChat.getOnBackPressedDispatcher().onBackPressed());
                     instrumentation.waitForIdleSync();
                     instrumentation.runOnMainSync(() -> {
                         CollaborationViewModel model = new ViewModelProvider(collaboration).get(CollaborationViewModel.class);
@@ -211,7 +215,7 @@ public class CollaborationSharedIntegrationTest {
                 waitForText(text);
                 instrumentation.runOnMainSync(() -> assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED,
                         sourceScreen.getLifecycle().getCurrentState()));
-                pressBackUnconditionally();
+                pressSystemBack();
                 original.onActivity(screen -> {
                     assertSame(originalScreen.get(), screen);
                     assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, screen.getLifecycle().getCurrentState());
@@ -414,5 +418,13 @@ public class CollaborationSharedIntegrationTest {
             Thread.sleep(100);
         }
         fail("Text must become visible within 15 seconds: " + text);
+    }
+
+    private void pressSystemBack() throws Exception {
+        try (ParcelFileDescriptor fd = instrumentation.getUiAutomation().executeShellCommand("input keyevent KEYCODE_BACK");
+             ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+            byte[] buffer = new byte[256];
+            while (input.read(buffer) != -1) { /* Drain the shell process output. */ }
+        }
     }
 }

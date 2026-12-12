@@ -63,7 +63,7 @@ jobs:
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-37.0'
-      - run: bash gradlew testDebugUnitTest assembleDebugAndroidTest
+      - run: bash gradlew --init-script scripts/adaptive-review.init.gradle testDebugUnitTest assembleDebugAndroidTest
       - name: Start disposable Smart Action fixture
         env:
           ZOLO_TEST_MYSQL_URL: mysql://root:ci-only@127.0.0.1:3306
@@ -84,9 +84,23 @@ jobs:
           api-level: 35
           arch: x86_64
           script: >-
-            bash gradlew connectedDebugAndroidTest
+            bash gradlew --init-script scripts/adaptive-review.init.gradle connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=vn.edu.course.helloworld.ChatCacheDaoTest,vn.edu.course.helloworld.ChatCacheOfflineUiTest,vn.edu.course.helloworld.CallActivityUiTest,vn.edu.course.helloworld.ChatOutboxWorkSpecTest,vn.edu.course.helloworld.CollaborationSharedIntegrationTest
             -Pandroid.testInstrumentationRunnerArguments.tv4Integration=true
+            || (adb logcat -d > android-logcat.txt; exit 1)
       - name: Android Lint
         if: always()
         run: bash gradlew lintDebug
+      - name: Preserve Android diagnostics, including failed assertions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-validation-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.*
+            android-logcat.txt
+            android-fixture.log
