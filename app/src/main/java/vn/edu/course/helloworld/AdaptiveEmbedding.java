@@ -17,6 +17,8 @@ import java.util.Collections;
 final class AdaptiveEmbedding {
     private AdaptiveEmbedding() { }
     static void install(Context context) {
+        // The adaptive policy is width-based. WindowManager otherwise defaults
+        // minHeightDp to 600, which can silently collapse a wide landscape pane.
         pair(context, ConversationListActivity.class, ChatActivity.class);
         // Only finish the empty inbox beside its placeholder. On compact resize
         // the placeholder is no longer adjacent, so the primary Activity survives.
@@ -24,7 +26,7 @@ final class AdaptiveEmbedding {
                 Collections.singleton(new ActivityFilter(new ComponentName(context, ConversationListActivity.class),null)),
                 new Intent(context,AdaptivePlaceholderActivity.class))
                 .setDefaultSplitAttributes(new SplitAttributes.Builder().setSplitType(SplitAttributes.SplitType.ratio(.4f)).build())
-                .setMinWidthDp(840).setMinSmallestWidthDp(0)
+                .setMinWidthDp(840).setMinHeightDp(0).setMinSmallestWidthDp(0)
                 .setMaxAspectRatioInPortrait(EmbeddingAspectRatio.ALWAYS_ALLOW)
                 .setMaxAspectRatioInLandscape(EmbeddingAspectRatio.ALWAYS_ALLOW)
                 .setFinishPrimaryWithPlaceholder(SplitRule.FinishBehavior.ADJACENT).setSticky(false).build());
@@ -46,7 +48,7 @@ final class AdaptiveEmbedding {
                 .setSplitType(SplitAttributes.SplitType.ratio(.4f))
                 .setLayoutDirection(SplitAttributes.LayoutDirection.LOCALE).build();
         RuleController.getInstance(context).addRule(new SplitPairRule.Builder(Collections.singleton(filter))
-                .setDefaultSplitAttributes(attributes).setMinWidthDp(840).setMinSmallestWidthDp(0)
+                .setDefaultSplitAttributes(attributes).setMinWidthDp(840).setMinHeightDp(0).setMinSmallestWidthDp(0)
                 .setMaxAspectRatioInPortrait(EmbeddingAspectRatio.ALWAYS_ALLOW)
                 .setMaxAspectRatioInLandscape(EmbeddingAspectRatio.ALWAYS_ALLOW)
                 .setFinishPrimaryWithSecondary(SplitRule.FinishBehavior.NEVER)
