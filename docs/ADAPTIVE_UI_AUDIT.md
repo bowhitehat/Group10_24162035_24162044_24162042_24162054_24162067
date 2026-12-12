@@ -80,4 +80,3 @@ Các ID gốc trong XML đã sửa được bảo toàn; thay class container nh
 ## Giới hạn cần nghiệm thu
 
 Embedding phụ thuộc hỗ trợ Window Extensions của thiết bị; fallback một cột là chủ đích. Một Activity có thể nhỏ hơn600dp dù task tổng >=840dp: pane đó dùng giao diện compact, không ép rail vào sidebar quá hẹp. Phần native camera/micro, RTP hai chiều/TURN, thiết bị foldable và hai Android độc lập cần chứng cứ riêng; stylesheet hoặc peer Socket trong fixture không chứng minh các ca đó PASS.
-
