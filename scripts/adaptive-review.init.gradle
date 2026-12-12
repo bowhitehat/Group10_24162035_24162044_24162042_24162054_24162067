@@ -1,0 +1,8 @@
+// Opt-in instrumentation build only. Never replace a developer's installed Zolo account.
+allprojects { p ->
+    p.plugins.withId('com.android.application') {
+        p.androidComponents.finalizeDsl { dsl ->
+            dsl.defaultConfig.applicationId = 'vn.edu.course.helloworld.tv4review'
+        }
+    }
+}

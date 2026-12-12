@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Whitelisted labels in the existing TV5 web page; never user/peer text. -->
+    <string-array name="adaptive_call_sources" translatable="false">
+        <item>Đang kết nối…</item>
+        <item>Đang chuẩn bị cuộc gọi</item>
+        <item>Bạn</item>
+        <item>Bật âm thanh</item>
+        <item>Người tham gia</item>
+        <item>Từ chối</item>
+        <item>Tham gia</item>
+        <item>Micro</item>
+        <item>Bật video</item>
+        <item>Tắt camera</item>
+        <item>Đổi camera</item>
+        <item>Bộ lọc</item>
+        <item>Chọn bộ lọc video</item>
+        <item>Gốc</item>
+        <item>Sáng</item>
+        <item>Rực rỡ</item>
+        <item>Đen trắng</item>
+        <item>Hoài cổ</item>
+        <item>Ấm áp</item>
+        <item>Lạnh</item>
+        <item>Âm bản</item>
+        <item>Mềm</item>
+        <item>Rời cuộc gọi</item>
+        <item>Hãy đăng nhập để gọi</item>
+        <item>Cuộc gọi đến</item>
+        <item>Mời bạn tham gia</item>
+        <item>Đang gọi…</item>
+        <item>Đang kết nối lại…</item>
+        <item>Không thể kết nối với máy chủ cuộc gọi</item>
+        <item>Đang đổ chuông…</item>
+        <item>Đang chờ người nhận</item>
+        <item>Đang chờ thành viên tham gia</item>
+        <item>Đang thử lại đường truyền âm thanh và video…</item>
+        <item>Không thiết lập được đường truyền âm thanh hoặc video</item>
+        <item>Đã thử kết nối lại nhưng chưa nhận được luồng từ bên kia</item>
+        <item>Đang kết nối lại âm thanh và video…</item>
+        <item>Đang chờ thành viên…</item>
+        <item>Đã kết nối</item>
+        <item>Camera bên kia chưa bật hoặc chưa có hình</item>
+        <item>Đang kết nối âm thanh và video…</item>
+        <item>Người kia đã tham gia</item>
+        <item>Không thể thực hiện cuộc gọi</item>
+        <item>Đang tham gia…</item>
+        <item>Mất kết nối với máy chủ</item>
+        <item>Cuộc gọi đã bị từ chối</item>
+        <item>Cuộc gọi đã kết thúc</item>
+        <item>Bạn đã rời cuộc gọi</item>
+        <item>Camera và micro cần kết nối HTTPS</item>
+        <item>Micro không cung cấp âm thanh cho cuộc gọi</item>
+        <item>Không tìm thấy camera</item>
+        <item>Chưa cấp quyền camera trên thiết bị</item>
+        <item>Camera đang bận hoặc không truy cập được</item>
+        <item>Không thể đổi camera</item>
+        <item>Không có thành viên có thể nhận cuộc gọi</item>
+        <item>Không tìm thấy cuộc gọi</item>
+        <item>Bạn chưa được mời vào cuộc gọi</item>
+        <item>Cuộc gọi đã đủ 8 người</item>
+        <item>Thiếu người thực hiện cuộc gọi</item>
+        <item>Cần conversationId hoặc targetUserId để gọi</item>
+    </string-array>
+    <string-array name="adaptive_call_labels">
+        <item>Đang kết nối…</item>
+        <item>Đang chuẩn bị cuộc gọi</item>
+        <item>Bạn</item>
+        <item>Bật âm thanh</item>
+        <item>Người tham gia</item>
+        <item>Từ chối</item>
+        <item>Tham gia</item>
+        <item>Micro</item>
+        <item>Bật video</item>
+        <item>Tắt camera</item>
+        <item>Đổi camera</item>
+        <item>Bộ lọc</item>
+        <item>Chọn bộ lọc video</item>
+        <item>Gốc</item>
+        <item>Sáng</item>
+        <item>Rực rỡ</item>
+        <item>Đen trắng</item>
+        <item>Hoài cổ</item>
+        <item>Ấm áp</item>
+        <item>Lạnh</item>
+        <item>Âm bản</item>
+        <item>Mềm</item>
+        <item>Rời cuộc gọi</item>
+        <item>Hãy đăng nhập để gọi</item>
+        <item>Cuộc gọi đến</item>
+        <item>Mời bạn tham gia</item>
+        <item>Đang gọi…</item>
+        <item>Đang kết nối lại…</item>
+        <item>Không thể kết nối với máy chủ cuộc gọi</item>
+        <item>Đang đổ chuông…</item>
+        <item>Đang chờ người nhận</item>
+        <item>Đang chờ thành viên tham gia</item>
+        <item>Đang thử lại đường truyền âm thanh và video…</item>
+        <item>Không thiết lập được đường truyền âm thanh hoặc video</item>
+        <item>Đã thử kết nối lại nhưng chưa nhận được luồng từ bên kia</item>
+        <item>Đang kết nối lại âm thanh và video…</item>
+        <item>Đang chờ thành viên…</item>
+        <item>Đã kết nối</item>
+        <item>Camera bên kia chưa bật hoặc chưa có hình</item>
+        <item>Đang kết nối âm thanh và video…</item>
+        <item>Người kia đã tham gia</item>
+        <item>Không thể thực hiện cuộc gọi</item>
+        <item>Đang tham gia…</item>
+        <item>Mất kết nối với máy chủ</item>
+        <item>Cuộc gọi đã bị từ chối</item>
+        <item>Cuộc gọi đã kết thúc</item>
+        <item>Bạn đã rời cuộc gọi</item>
+        <item>Camera và micro cần kết nối HTTPS</item>
+        <item>Micro không cung cấp âm thanh cho cuộc gọi</item>
+        <item>Không tìm thấy camera</item>
+        <item>Chưa cấp quyền camera trên thiết bị</item>
+        <item>Camera đang bận hoặc không truy cập được</item>
+        <item>Không thể đổi camera</item>
+        <item>Không có thành viên có thể nhận cuộc gọi</item>
+        <item>Không tìm thấy cuộc gọi</item>
+        <item>Bạn chưa được mời vào cuộc gọi</item>
+        <item>Cuộc gọi đã đủ 8 người</item>
+        <item>Thiếu người thực hiện cuộc gọi</item>
+        <item>Cần conversationId hoặc targetUserId để gọi</item>
+    </string-array>
+    <string name="adaptive_call_participants">%1$s người trong cuộc gọi</string>
+</resources>

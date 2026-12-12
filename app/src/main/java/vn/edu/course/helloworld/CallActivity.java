@@ -131,9 +131,10 @@ public class CallActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_call);
+        AdaptiveInsets.observe(this, findViewById(R.id.callRoot));
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.callRoot), (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets bars = AdaptiveInsets.safe(view, insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()));
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
@@ -297,6 +298,7 @@ public class CallActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (isCallPage(url) && url.equals(view.getUrl())) {
+                    AdaptiveCallStyle.apply(view);
                     view.evaluateJavascript("window.startAndroidCall?.(" + JSONObject.quote(accessToken) + ")", null);
                 }
             }

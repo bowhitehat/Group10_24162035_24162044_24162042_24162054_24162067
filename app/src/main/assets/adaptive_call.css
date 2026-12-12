@@ -1,0 +1,21 @@
+/* Android-only presentation; WebRTC, authentication and signaling stay in TV5's page. */
+@media (min-width: 600px) {
+  .call-shell { max-width: none; padding: 24px; gap: 20px; }
+  .stage { border-radius: 24px; }
+  .self-preview { width: clamp(120px, 18vw, 220px); right: 20px; bottom: 20px; }
+  .controls { gap: 12px; }
+  .control, .filter-picker { min-height: 64px; min-width: 88px; }
+  .tiles { gap: 12px; padding: 12px; }
+  .tile { border-radius: 16px; min-width: 0; min-height: 0; }
+}
+@media (min-width: 840px) {
+  .tiles:has(> .tile:not([hidden]) ~ .tile:not([hidden]) ~ .tile:not([hidden])) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .call-shell { grid-template-columns: minmax(0,1fr) minmax(80px,150px); grid-template-rows: auto minmax(0,1fr); padding: 12px; gap: 8px; }
+  .call-header { grid-column: 1 / -1; }
+  .dock { min-height: 0; overflow-y: auto; align-self: stretch; }
+  .controls { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; }
+  .control, .filter-picker { min-height: 48px; flex-shrink: 0; }
+  .self-preview { width: clamp(66px,14vw,120px); }
+}

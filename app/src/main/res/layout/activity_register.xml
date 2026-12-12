@@ -7,7 +7,8 @@
     android:background="@color/zolo_background"
     android:fillViewport="true">
 
-    <LinearLayout
+    <vn.edu.course.helloworld.AdaptiveColumn
+        android:layout_gravity="center_horizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -153,5 +154,5 @@
             android:text="@string/tv1_register_privacy_note"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="12sp" />
-    </LinearLayout>
+    </vn.edu.course.helloworld.AdaptiveColumn>
 </ScrollView>

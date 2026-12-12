@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phone form geometry is preserved. Width qualifiers follow the current window. -->
+    <dimen name="adaptive_form_max_width">0dp</dimen>
+    <dimen name="adaptive_dialog_max_width">560dp</dimen>
+    <dimen name="adaptive_reading_max_width">0dp</dimen>
+    <item name="adaptive_navigation_rail" type="id" />
+    <item name="adaptive_poll_board" type="id" />
+    <item name="adaptive_task_board" type="id" />
+    <item name="adaptive_hinge" type="id" />
+    <style name="Widget.Zolo.AdaptiveOtpDigit" parent="OtpDigit">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_marginHorizontal">2dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:inputType">number</item>
+    </style>
+</resources>
