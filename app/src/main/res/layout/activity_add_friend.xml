@@ -83,7 +83,8 @@
             android:layout_height="match_parent"
             android:fillViewport="true">
 
-            <LinearLayout
+            <vn.edu.course.helloworld.AdaptiveColumn
+            android:layout_gravity="center_horizontal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal"
@@ -183,7 +184,7 @@
                     android:layout_marginTop="10dp"
                     android:text="@string/tv1_renew_qr"
                     android:textColor="@color/zolo_coral" />
-            </LinearLayout>
+            </vn.edu.course.helloworld.AdaptiveColumn>
         </ScrollView>
 
         <ScrollView

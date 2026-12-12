@@ -13,7 +13,8 @@
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="28dp">
+        <vn.edu.course.helloworld.AdaptiveColumn
+            android:layout_gravity="center_horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="28dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/personalInfoCard"
@@ -90,6 +91,6 @@
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton android:id="@+id/logoutOtherDevicesButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="@string/tv1_security_logout_others" android:textColor="@color/zolo_coral" android:textStyle="bold" app:backgroundTint="@color/zolo_danger_surface" app:cornerRadius="17dp" />
-        </LinearLayout>
+        </vn.edu.course.helloworld.AdaptiveColumn>
     </ScrollView>
 </LinearLayout>

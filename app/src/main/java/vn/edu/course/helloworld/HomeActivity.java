@@ -499,6 +499,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void showSection(int itemId) {
+        binding.homeRoot.post(binding.homeRoot::syncSelection);
         binding.messagesContent.setVisibility(itemId == R.id.nav_messages ? View.VISIBLE : View.GONE);
         binding.contactsContent.setVisibility(itemId == R.id.nav_contacts ? View.VISIBLE : View.GONE);
         binding.profileContent.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);
