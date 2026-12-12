@@ -214,6 +214,10 @@ public class CollaborationSharedIntegrationTest {
                 instrumentation.runOnMainSync(() -> assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED,
                         sourceScreen.getLifecycle().getCurrentState()));
                 pressSystemBack();
+                // A shell Back event is asynchronous: ActivityScenario can still
+                // expose the original stopped Activity before it resumes. Wait
+                // for the same instance, not a replacement Chat or a fixed sleep.
+                waitForOriginalChatResume(originalScreen.get(), sourceScreen);
                 original.onActivity(screen -> {
                     assertSame(originalScreen.get(), screen);
                     assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, screen.getLifecycle().getCurrentState());
@@ -440,6 +444,27 @@ public class CollaborationSharedIntegrationTest {
             Thread.sleep(100);
         }
         fail("Text must become visible within 15 seconds: " + text);
+    }
+
+    private void waitForOriginalChatResume(ChatActivity original, ChatActivity source) throws Exception {
+        long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
+        AtomicBoolean ready = new AtomicBoolean();
+        AtomicReference<String> states = new AtomicReference<>();
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            instrumentation.runOnMainSync(() -> {
+                androidx.lifecycle.Lifecycle.State originalState = original.getLifecycle().getCurrentState();
+                androidx.lifecycle.Lifecycle.State sourceState = source.getLifecycle().getCurrentState();
+                states.set("original=" + originalState + ", source=" + sourceState
+                        + ", sourceFinishing=" + source.isFinishing());
+                ready.set(originalState == androidx.lifecycle.Lifecycle.State.RESUMED
+                        && !original.isFinishing() && !original.isDestroyed()
+                        && sourceState == androidx.lifecycle.Lifecycle.State.DESTROYED);
+            });
+            if (ready.get()) return;
+            Thread.sleep(100);
+        }
+        fail("Back must finish the source Chat and resume the original instance within 15 seconds: "
+                + states.get());
     }
 
     private void pressSystemBack() throws Exception {
