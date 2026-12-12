@@ -138,11 +138,13 @@ public class AdaptiveNavigationTest {
             });
             androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.chatRecycler))
                     .perform(androidx.test.espresso.action.ViewActions.swipeDown());
-            java.util.concurrent.atomic.AtomicInteger anchor=new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong anchor=new java.util.concurrent.atomic.AtomicLong();
             instrumentation.runOnMainSync(()->{
                 RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
                 assertTrue("Exercise a user-scrolled viewport, not the latest message",rows.canScrollVertically(1));
-                anchor.set(((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition());
+                int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                anchor.set(((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first));
+                assertTrue("The reading anchor must be a persisted message",anchor.get()>0);
             });
             instrumentation.runOnMainSync(()->((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).setText("Keep adaptive draft"));
             capture("tv2-two-pane");
@@ -157,9 +159,10 @@ public class AdaptiveNavigationTest {
                 shell("wm size 720x1600");
                 waitMain("Chat collapses to compact", ()->current(ChatActivity.class)!=null&&!embedded(current(ChatActivity.class))
                         &&current(ChatActivity.class).getResources().getConfiguration().screenWidthDp<600);
-                waitMain("Compact Chat retains first visible row "+anchor.get(), ()->{
+                waitMain("Compact Chat retains first visible message ID "+anchor.get(), ()->{
                     RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
-                    return ((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition()==anchor.get();
+                    int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                    return ((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first)==anchor.get();
                 });
                 instrumentation.runOnMainSync(()->assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString()));
                 capture("tv2-resized-compact");
