@@ -32,4 +32,3 @@ Before: APK từ main `1be26fc`; After: nhánh adaptive. Hai bên dùng fixture 
 |---|---|
 | <img src="images/adaptive/after-phone360/tv4-task.png" width="220" alt="TV4 Task sau, 360dp"> | <img src="images/adaptive/after-tablet800/tv4-task.png" width="300" alt="TV4 Task sau, 800dp"> |
 
-

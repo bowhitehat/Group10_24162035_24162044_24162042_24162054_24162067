@@ -1,7 +1,8 @@
 # Adaptive UI TV1–TV5 – kết quả kiểm thử
 
-Ngày kiểm tra: 12/12/2026  
-Nhánh: `feature/adaptive-tablet-ui`  
+Ngày kiểm tra: 12/12/2026
+
+Nhánh: `feature/adaptive-tablet-ui`
 Base: `1be26fc8be74fbec64a361326d9b4c9a228dc13b`
 
 ## Kết quả chính
