@@ -176,7 +176,19 @@ public class AdaptiveNavigationTest {
             instrumentation.runOnMainSync(()->{
                 assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString());
                 RecyclerView list=current(ConversationListActivity.class).findViewById(R.id.convListRecycler);
-                boolean selected=false; for(int i=0;i<list.getChildCount();i++) selected|=text(list.getChildAt(i),preview)&&list.getChildAt(i).isActivated();
+                // Preview text can change when a conversation is marked read or
+                // receives another message. Verify the activated bound conversation ID.
+                boolean selected=false;
+                try {
+                    java.lang.reflect.Field items=list.getAdapter().getClass().getDeclaredField("items");
+                    items.setAccessible(true);
+                    java.util.List<?> rows=(java.util.List<?>)items.get(list.getAdapter());
+                    for(int i=0;i<list.getChildCount();i++) {
+                        View row=list.getChildAt(i); int position=list.getChildAdapterPosition(row);
+                        if(position>=0 && row.isActivated())
+                            selected|=((ChatApi.ConversationDto)rows.get(position)).id==conversation;
+                    }
+                } catch(ReflectiveOperationException error) {throw new AssertionError(error);}
                 assertTrue("Selected conversation must remain highlighted",selected);
             });
             assertEquals(token,api.getAccessToken()); capture("tv2-resized-expanded");

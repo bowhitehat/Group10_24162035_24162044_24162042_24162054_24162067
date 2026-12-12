@@ -4,6 +4,9 @@ on:
     branches: [codex/adaptive-tablet-window-fixes]
 permissions:
   contents: read
+concurrency:
+  group: tablet-windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   tablet:
     runs-on: ubuntu-latest
