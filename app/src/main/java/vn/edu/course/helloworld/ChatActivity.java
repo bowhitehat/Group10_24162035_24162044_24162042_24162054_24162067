@@ -356,6 +356,10 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         recyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (restoredReadingMessageId > 0 && !sourceNavigationActive && !followingLatest) {
+                restoreReadingAnchor();
+                return;
+            }
             if (bottom - top < oldBottom - oldTop && adapter != null && adapter.getItemCount() > 0) {
                 // Insets/keyboard changes can arrive after the Room observer requested a
                 // source position. Recheck the current navigation mode in the posted work.
@@ -1670,7 +1674,8 @@ public class ChatActivity extends AppCompatActivity {
             if (position < 0) return;
             ((LinearLayoutManager) recyclerView.getLayoutManager())
                     .scrollToPositionWithOffset(position, restoredReadingOffset);
-            restoredReadingMessageId = 0;
+            // Keep the reading ID through subsequent pane layouts and Room emissions.
+            // A real user drag clears it; automatic layout is not a reading action.
         });
         return true;
     }
