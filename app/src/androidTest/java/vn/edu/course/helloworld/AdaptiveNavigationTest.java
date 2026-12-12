@@ -62,7 +62,9 @@ public class AdaptiveNavigationTest {
                             .append(" widthDp=").append(activity.getResources().getConfiguration().screenWidthDp).append(';');
             }
         });
-        fail("Embedding/resize did not settle; activities="+state);
+        fail("Embedding/resize did not settle; activities="+state
+                +"; wm size="+shellOutput("wm size").trim()
+                +"; wm density="+shellOutput("wm density").trim());
     }
     private <T extends Activity> T current(Class<T> type) {
         for(Activity a:ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED))
@@ -85,6 +87,21 @@ public class AdaptiveNavigationTest {
         if(v instanceof ViewGroup) for(int i=0;i<((ViewGroup)v).getChildCount();i++) if(text(((ViewGroup)v).getChildAt(i),text)) return true;
         return false;
     }
+    @Test public void splitRulesUseWidthWithoutImplicit600dpHeightGate() {
+        int splitRules = 0;
+        for (androidx.window.embedding.EmbeddingRule rule :
+                androidx.window.embedding.RuleController.getInstance(context).getRules()) {
+            if (rule instanceof androidx.window.embedding.SplitRule) {
+                androidx.window.embedding.SplitRule split = (androidx.window.embedding.SplitRule) rule;
+                assertEquals(840, split.getMinWidthDp());
+                assertEquals(0, split.getMinHeightDp());
+                assertEquals(0, split.getMinSmallestWidthDp());
+                splitRules++;
+            }
+        }
+        assertTrue("Expected installed Activity embedding rules", splitRules > 0);
+    }
+
     @Test public void conversationSelectionAndDraftSurviveCompactExpandedResize() throws Exception {
         // UniSpace channels intentionally do not appear in the ordinary inbox.
         // Exercise the inbox with a real DIRECT conversation, not a channel fixture.
