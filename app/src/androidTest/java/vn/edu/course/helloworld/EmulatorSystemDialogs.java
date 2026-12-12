@@ -18,7 +18,8 @@ final class EmulatorSystemDialogs implements AutoCloseable {
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
                     if (root != null && "android".contentEquals(root.getPackageName())
                             && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding")
-                            || contains(root, "Launcher3 isn't responding") || contains(root, "Pixel Launcher isn't responding"))) {
+                            || contains(root, "Launcher3 isn't responding") || contains(root, "Pixel Launcher isn't responding")
+                            || contains(root, "Launcher isn't responding"))) {
                         java.util.List<AccessibilityNodeInfo> buttons = root.findAccessibilityNodeInfosByText("Close app");
                         if (!buttons.isEmpty()) {
                             AccessibilityNodeInfo button = buttons.get(0);
@@ -37,7 +38,13 @@ final class EmulatorSystemDialogs implements AutoCloseable {
     }
 
     private static boolean contains(AccessibilityNodeInfo root, String text) {
-        return !root.findAccessibilityNodeInfosByText(text).isEmpty();
+        CharSequence value = root.getText();
+        if (value != null && value.toString().replace('\u2019', '\'').contains(text)) return true;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            AccessibilityNodeInfo child = root.getChild(i);
+            if (child != null && contains(child, text)) return true;
+        }
+        return false;
     }
 
     @Override public void close() {

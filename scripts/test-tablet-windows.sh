@@ -2,6 +2,9 @@
 set -euo pipefail
 mkdir -p tablet-results
 collect() {
+  adb exec-out screencap -p > tablet-results/final-screen.png || true
+  adb shell uiautomator dump /sdcard/tablet-window.xml || true
+  adb pull /sdcard/tablet-window.xml tablet-results/ || true
   adb logcat -d > tablet-results/logcat.txt || true
   adb shell dumpsys activity activities > tablet-results/activities.txt || true
   adb pull /sdcard/Android/data/vn.edu.course.helloworld.tv4review/files/adaptive tablet-results/ || true
