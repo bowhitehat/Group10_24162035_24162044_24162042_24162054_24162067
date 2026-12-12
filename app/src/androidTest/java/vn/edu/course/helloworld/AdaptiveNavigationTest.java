@@ -9,7 +9,6 @@ import android.graphics.Rect;
 import android.os.ParcelFileDescriptor;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.MotionEvent;
 import android.widget.EditText;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -120,6 +119,7 @@ public class AdaptiveNavigationTest {
         api.authenticated("POST","/conversations/"+conversation+"/messages",new JSONObject().put("content",preview));
         String token=api.getAccessToken();
         ActivityScenario<ConversationListActivity> screen=ActivityScenario.launch(ConversationListActivity.class);
+        try {
             // With no selected conversation, the inbox owns the full window; do not
             // require a synthetic placeholder Activity to make it count as embedded.
             waitMain(()->current(ConversationListActivity.class)!=null);
@@ -135,19 +135,34 @@ public class AdaptiveNavigationTest {
                 fail("Newest conversation not found");
             });
             waitMain(()->embedded(current(ChatActivity.class)));
-            waitMain(()->{
-                ChatActivity chat=current(ChatActivity.class); if(chat==null) return false;
+            // Wait for the real Chat pane to own input focus and render the latest
+            // message. A launcher ANR can leave a RESUMED Activity behind an overlay.
+            waitMain("Focused Chat with history at latest message", ()->{
+                ChatActivity chat=current(ChatActivity.class);
+                if(chat==null || !chat.hasWindowFocus()) return false;
                 RecyclerView rows=chat.findViewById(R.id.chatRecycler);
-                return rows.getAdapter()!=null&&rows.getAdapter().getItemCount()>=30;
+                return rows.isShown() && rows.getHeight()>0 && rows.getAdapter()!=null
+                        && rows.getAdapter().getItemCount()>=30 && !rows.isComputingLayout()
+                        && rows.getScrollState()==RecyclerView.SCROLL_STATE_IDLE
+                        && rows.canScrollVertically(-1) && !rows.canScrollVertically(1)
+                        && text(rows,preview);
             });
             AtomicReference<Rect> swipeBounds=new AtomicReference<>();
             instrumentation.runOnMainSync(()->{
                 View rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
+                Rect visible=new Rect();
+                assertTrue("Chat history must have a visible touch region",rows.getLocalVisibleRect(visible));
                 int[] location=new int[2]; rows.getLocationOnScreen(location);
-                swipeBounds.set(new Rect(location[0],location[1],location[0]+rows.getWidth(),location[1]+rows.getHeight()));
+                visible.offset(location[0],location[1]);
+                swipeBounds.set(visible);
             });
             swipeDown(swipeBounds.get());
-            Thread.sleep(500);
+            waitMain("Real user gesture moves Chat away from latest", ()->{
+                ChatActivity chat=current(ChatActivity.class);
+                if(chat==null || !chat.hasWindowFocus()) return false;
+                RecyclerView rows=chat.findViewById(R.id.chatRecycler);
+                return rows.getScrollState()==RecyclerView.SCROLL_STATE_IDLE && rows.canScrollVertically(1);
+            });
             java.util.concurrent.atomic.AtomicLong anchor=new java.util.concurrent.atomic.AtomicLong();
             instrumentation.runOnMainSync(()->{
                 RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
@@ -202,9 +217,18 @@ public class AdaptiveNavigationTest {
                 assertTrue("Selected conversation must remain highlighted",selected);
             });
             assertEquals(token,api.getAccessToken()); capture("tv2-resized-expanded");
-            // Finish explicitly; ActivityScenario.close waits for global idleness,
-            // which a live Chat can never guarantee while Room/Socket observers run.
-            screen.onActivity(Activity::finish);
+        } finally {
+            // Close only the test's Chat and inbox on the main thread, even if an
+            // assertion failed. Avoid ActivityScenario's global idle wait.
+            instrumentation.runOnMainSync(()->{
+                for(Stage stage:new Stage[]{Stage.RESUMED,Stage.STARTED,Stage.PAUSED,Stage.STOPPED}) {
+                    for(Activity activity:new java.util.ArrayList<>(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage))) {
+                        if((activity instanceof ChatActivity || activity instanceof ConversationListActivity)
+                                && !activity.isFinishing()) activity.finish();
+                    }
+                }
+            });
+        }
     }
     @Test public void uniSpaceRetains64dpRailBesideChannelChat() throws Exception {
         JSONObject space=space(); long id=space.getLong("id");
@@ -230,23 +254,13 @@ public class AdaptiveNavigationTest {
     private void shell(String command) throws Exception {
         shellOutput(command);
     }
-    private void swipeDown(Rect bounds) {
-        float x=bounds.centerX();
-        float startY=bounds.top+bounds.height()*.35f;
-        float endY=bounds.top+bounds.height()*.72f;
-        long downTime=android.os.SystemClock.uptimeMillis();
-        MotionEvent down=MotionEvent.obtain(downTime,downTime,MotionEvent.ACTION_DOWN,x,startY,0);
-        instrumentation.getUiAutomation().injectInputEvent(down,true); down.recycle();
-        for(int step=1;step<=8;step++) {
-            long eventTime=android.os.SystemClock.uptimeMillis();
-            float y=startY+(endY-startY)*step/8f;
-            MotionEvent move=MotionEvent.obtain(downTime,eventTime,MotionEvent.ACTION_MOVE,x,y,0);
-            instrumentation.getUiAutomation().injectInputEvent(move,true); move.recycle();
-            try { Thread.sleep(20); } catch(InterruptedException error) { Thread.currentThread().interrupt(); return; }
-        }
-        long eventTime=android.os.SystemClock.uptimeMillis();
-        MotionEvent up=MotionEvent.obtain(downTime,eventTime,MotionEvent.ACTION_UP,x,endY,0);
-        instrumentation.getUiAutomation().injectInputEvent(up,true); up.recycle();
+    private void swipeDown(Rect bounds) throws Exception {
+        int x=bounds.centerX();
+        int startY=bounds.top+Math.round(bounds.height()*.35f);
+        int endY=bounds.top+Math.round(bounds.height()*.72f);
+        // Android's input command emits an actual touchscreen gesture with a
+        // defined source, rather than MotionEvents with an unspecified source.
+        shell("input touchscreen swipe "+x+" "+startY+" "+x+" "+endY+" 450");
     }
     private String shellOutput(String command) throws Exception {
         ByteArrayOutputStream output=new ByteArrayOutputStream();

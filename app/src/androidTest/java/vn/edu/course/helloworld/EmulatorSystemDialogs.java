@@ -18,7 +18,8 @@ final class EmulatorSystemDialogs implements AutoCloseable {
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
                     if (root != null && "android".contentEquals(root.getPackageName())
                             && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding")
-                            || contains(root, "Launcher3 isn't responding") || contains(root, "Pixel Launcher isn't responding")
+                            || contains(root, "Launcher3 isn't responding") || contains(root, "Quickstep isn't responding")
+                            || contains(root, "Pixel Launcher isn't responding")
                             || contains(root, "Launcher isn't responding"))) {
                         java.util.List<AccessibilityNodeInfo> buttons = root.findAccessibilityNodeInfosByText("Close app");
                         if (!buttons.isEmpty()) {
