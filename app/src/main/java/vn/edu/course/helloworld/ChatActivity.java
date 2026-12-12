@@ -102,6 +102,8 @@ public class ChatActivity extends AppCompatActivity {
     // deliberately scrolls or sends a message. A Room emission is not a user action.
     private boolean sourceNavigationActive;
     private boolean followingLatest = true;
+    private long restoredReadingMessageId;
+    private int restoredReadingOffset;
     private boolean userScrolling;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
@@ -220,10 +222,11 @@ public class ChatActivity extends AppCompatActivity {
 
         EdgeToEdge.enable(this);
         chatRoot = findViewById(R.id.chatRoot);
+        AdaptiveInsets.observe(this, chatRoot);
         ViewCompat.setOnApplyWindowInsetsListener(chatRoot, (v, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
+            Insets insets = AdaptiveInsets.safe(chatRoot, windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
-            );
+                            | WindowInsetsCompat.Type.displayCutout()));
             v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
             previewKeyboardVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
             updatePreviewEmptyState();
@@ -245,6 +248,10 @@ public class ChatActivity extends AppCompatActivity {
                     && savedInstanceState.getBoolean("chat.sourceNavigationActive", true);
             followingLatest = !sourceNavigationActive
                     && savedInstanceState.getBoolean("chat.followingLatest", sourceMessageId <= 0);
+            if (!sourceNavigationActive && !followingLatest) {
+                restoredReadingMessageId = savedInstanceState.getLong("chat.readingMessageId", 0);
+                restoredReadingOffset = savedInstanceState.getInt("chat.readingOffset", 0);
+            }
         }
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
@@ -337,6 +344,7 @@ public class ChatActivity extends AppCompatActivity {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(sourceMessageId <= 0);
         recyclerView.setLayoutManager(layoutManager);
+        adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         recyclerView.setAdapter(adapter);
         if (chatCache.isAvailable()) {
             chatCache.observeMessages(conversationId).observe(this, this::renderCachedMessages);
@@ -348,6 +356,10 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         recyclerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (restoredReadingMessageId > 0 && !sourceNavigationActive && !followingLatest) {
+                restoreReadingAnchor();
+                return;
+            }
             if (bottom - top < oldBottom - oldTop && adapter != null && adapter.getItemCount() > 0) {
                 // Insets/keyboard changes can arrive after the Room observer requested a
                 // source position. Recheck the current navigation mode in the posted work.
@@ -368,6 +380,7 @@ public class ChatActivity extends AppCompatActivity {
                     // Leave source mode only in response to a real user gesture, not
                     // a programmatic scroll or a layout/Room update.
                     sourceNavigationActive = false;
+                    restoredReadingMessageId = 0;
                     userScrolling = true;
                     followingLatest = false;
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
@@ -422,7 +435,10 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         if (attachButton != null) {
-            attachButton.setOnClickListener(v -> pickAttachment());
+            attachButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setItems(new String[]{getString(R.string.location_attach_file), getString(R.string.location_current)},
+                            (dialog, which) -> { if (which == 0) pickAttachment(); else requestChatLocation(); })
+                    .show());
         }
 
         if (voiceButton != null) {
@@ -1357,6 +1373,89 @@ public class ChatActivity extends AppCompatActivity {
         attachmentPicker.launch(intent);
     }
 
+    private final ActivityResultLauncher<String[]> locationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(), grants -> {
+                if (Boolean.TRUE.equals(grants.get(android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                        || Boolean.TRUE.equals(grants.get(android.Manifest.permission.ACCESS_FINE_LOCATION))) readChatLocation();
+                else new AlertDialog.Builder(this).setMessage(R.string.location_denied)
+                        .setPositiveButton(android.R.string.ok, null).show();
+            });
+    private androidx.core.os.CancellationSignal locationRequest;
+    private final android.os.Handler locationHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable locationTimeout;
+
+    private void requestChatLocation() {
+        if (!isCurrentChatSession() || !channelCanSend) return;
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            readChatLocation();
+        } else new AlertDialog.Builder(this).setMessage(R.string.location_permission_reason)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.media_allow, (d, w) -> locationPermission.launch(new String[]{
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION}))
+                .show();
+    }
+
+    private void cancelChatLocation() {
+        if (locationRequest != null) locationRequest.cancel();
+        locationRequest = null;
+        if (locationTimeout != null) locationHandler.removeCallbacks(locationTimeout);
+        locationTimeout = null;
+    }
+
+    private void readChatLocation() {
+        cancelChatLocation();
+        android.location.LocationManager manager = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+        try {
+            boolean precise = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            String provider = manager != null && manager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+                    ? android.location.LocationManager.NETWORK_PROVIDER
+                    : precise && manager != null && manager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+                    ? android.location.LocationManager.GPS_PROVIDER : null;
+            if (provider == null) {
+                new AlertDialog.Builder(this).setMessage(R.string.location_enable)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.location_settings, (d, w) ->
+                                startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))).show();
+                return;
+            }
+            androidx.core.os.CancellationSignal request = new androidx.core.os.CancellationSignal();
+            locationRequest = request;
+            locationTimeout = () -> {
+                cancelChatLocation();
+                Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_LONG).show();
+            };
+            locationHandler.postDelayed(locationTimeout, 25000);
+            Toast.makeText(this, R.string.location_loading, Toast.LENGTH_SHORT).show();
+            androidx.core.location.LocationManagerCompat.getCurrentLocation(manager, provider, request,
+                    ContextCompat.getMainExecutor(this), location -> {
+                        if (locationRequest != request || isFinishing() || isDestroyed()) return;
+                        cancelChatLocation();
+                        if (!isCurrentChatSession() || !channelCanSend) return;
+                        if (location == null) {
+                            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        String link = LocationMessage.mapLink(location.getLatitude(), location.getLongitude());
+                        new AlertDialog.Builder(this).setTitle(R.string.location_current)
+                                .setMessage(getString(R.string.location_preview, link, Math.round(location.getAccuracy())))
+                                .setNegativeButton(R.string.action_cancel, null)
+                                .setPositiveButton(R.string.location_insert, (d, w) -> {
+                                    if (inputField == null || isFinishing() || !isCurrentChatSession() || !channelCanSend) return;
+                                    String draft = inputField.getText().toString();
+                                    inputField.setText(draft + (draft.isEmpty() ? "" : "\n") + link);
+                                    inputField.setSelection(inputField.length());
+                                }).show();
+                    });
+        } catch (SecurityException | IllegalArgumentException unavailable) {
+            cancelChatLocation();
+            Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void uploadAndSendAttachment(Uri uri) {
         Toast.makeText(this, R.string.chat_attachment_loading, Toast.LENGTH_SHORT).show();
         MEDIA_EXECUTOR.execute(() -> {
@@ -1552,12 +1651,33 @@ public class ChatActivity extends AppCompatActivity {
             positionSourceMessage();
             return;
         }
+        if (restoreReadingAnchor()) return;
         if (followBottom && adapter.getItemCount() > 0) {
             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
         } else if (anchor > 0) {
             int position = adapter.positionOfMessage(anchor);
             if (position >= 0) manager.scrollToPositionWithOffset(position, offset);
         }
+    }
+
+    private boolean restoreReadingAnchor() {
+        if (restoredReadingMessageId <= 0 || sourceNavigationActive || followingLatest) return false;
+        long messageId = restoredReadingMessageId;
+        if (adapter.positionOfMessage(messageId) < 0) return false;
+        // RecyclerView's saved position is an adapter index and stackFromEnd may
+        // anchor the bottom edge. Restore the reading ID after view restoration,
+        // once Room has supplied the account-bound messages for this conversation.
+        recyclerView.post(() -> {
+            if (isFinishing() || isDestroyed() || sourceNavigationActive || followingLatest
+                    || restoredReadingMessageId != messageId) return;
+            int position = adapter.positionOfMessage(messageId);
+            if (position < 0) return;
+            ((LinearLayoutManager) recyclerView.getLayoutManager())
+                    .scrollToPositionWithOffset(position, restoredReadingOffset);
+            // Keep the reading ID through subsequent pane layouts and Room emissions.
+            // A real user drag clears it; automatic layout is not a reading action.
+        });
+        return true;
     }
 
     private void positionSourceMessage() {
@@ -1600,7 +1720,7 @@ public class ChatActivity extends AppCompatActivity {
                         previewMessagesLoaded = true;
                         updatePreviewEmptyState();
                         if (sourceNavigationActive) positionSourceMessage();
-                        else if (followingLatest && adapter.getItemCount() > 0) {
+                        else if (!restoreReadingAnchor() && followingLatest && adapter.getItemCount() > 0) {
                             recyclerView.scrollToPosition(adapter.getItemCount() - 1);
                         }
                     }
@@ -1713,11 +1833,25 @@ public class ChatActivity extends AppCompatActivity {
         outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
         outState.putBoolean("chat.followingLatest", followingLatest);
         if (inputField != null) outState.putString(STATE_DRAFT, inputField.getText().toString());
+        if (!sourceNavigationActive && !followingLatest && recyclerView != null && adapter != null) {
+            long messageId = restoredReadingMessageId;
+            int offset = restoredReadingOffset;
+            if (messageId <= 0) {
+                LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
+                int first = manager.findFirstVisibleItemPosition();
+                View row = manager.findViewByPosition(first);
+                messageId = adapter.messageIdAt(first);
+                offset = row == null ? 0 : row.getTop() - recyclerView.getPaddingTop();
+            }
+            outState.putLong("chat.readingMessageId", messageId);
+            outState.putInt("chat.readingOffset", offset);
+        }
         super.onSaveInstanceState(outState);
     }
 
     @Override
     protected void onStop() {
+        cancelChatLocation();
         if (adapter != null) adapter.voicePlayer.release();
         super.onStop();
     }
@@ -1892,6 +2026,8 @@ public class ChatActivity extends AppCompatActivity {
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
             boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
+            boolean isCall = "TEXT".equalsIgnoreCase(msg.type)
+                    && msg.content != null && msg.content.startsWith("Cuộc gọi ");
             boolean failed = PendingMessage.STATE_FAILED.equalsIgnoreCase(msg.deliveryState)
                     || "failed".equalsIgnoreCase(msg.deliveryState);
             boolean failedSticker = isSticker && failed;
@@ -1951,6 +2087,13 @@ public class ChatActivity extends AppCompatActivity {
                     h.time.setVisibility(View.VISIBLE);
                     String audio = resolveUrl(msg.content);
                     voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
+                } else if (isCall) {
+                    bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
+                    h.image.setVisibility(View.GONE);
+                    h.audioContainer.setVisibility(View.GONE);
+                    h.content.setVisibility(View.GONE);
+                    h.callContainer.setVisibility(View.VISIBLE);
+                    h.time.setVisibility(View.VISIBLE);
                 } else {
                     if (h.bubbleContainer != null) {
                         applySentBubbleBackground(h.bubbleContainer);
@@ -2013,6 +2156,14 @@ public class ChatActivity extends AppCompatActivity {
                     h.time.setVisibility(View.VISIBLE);
                     String audio = resolveUrl(msg.content);
                     voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
+                } else if (isCall) {
+                    bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
+                    h.senderName.setVisibility(View.VISIBLE);
+                    h.image.setVisibility(View.GONE);
+                    h.audioContainer.setVisibility(View.GONE);
+                    h.content.setVisibility(View.GONE);
+                    h.callContainer.setVisibility(View.VISIBLE);
+                    h.time.setVisibility(View.VISIBLE);
                 } else {
                     if (h.bubbleContainer != null) {
                         h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
@@ -2027,6 +2178,21 @@ public class ChatActivity extends AppCompatActivity {
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
             }
+        }
+
+        private void bindCallHistory(View container, ImageView icon, TextView title,
+                                     TextView details, String content) {
+            String[] parts = content.split(" · ");
+            title.setText(parts.length > 0 ? parts[0] : "Cuộc gọi");
+            StringBuilder detail = new StringBuilder();
+            for (int i = 1; i < parts.length; i++) {
+                if (detail.length() > 0) detail.append(" · ");
+                detail.append(parts[i].replace("Thời lượng ", ""));
+            }
+            details.setText(detail.toString());
+            icon.setImageResource(content.startsWith("Cuộc gọi video")
+                    ? R.drawable.ic_videocam : R.drawable.ic_call_phone);
+            container.setVisibility(View.VISIBLE);
         }
 
         private void bindSticker(ImageView imageView, String path) {
@@ -2151,8 +2317,10 @@ public class ChatActivity extends AppCompatActivity {
 
         static class SentVH extends RecyclerView.ViewHolder {
             TextView content, time;
-            ImageView image;
+            TextView callTitle, callDetails;
+            ImageView image, callIcon;
             LinearLayout audioContainer;
+            View callContainer;
             ImageButton playBtn;
             View bubbleContainer;
             SentVH(@NonNull View v) {
@@ -2162,14 +2330,20 @@ public class ChatActivity extends AppCompatActivity {
                 time = v.findViewById(R.id.msgTime);
                 image = v.findViewById(R.id.msgImage);
                 audioContainer = v.findViewById(R.id.msgAudioContainer);
+                callContainer = v.findViewById(R.id.msgCallContainer);
+                callIcon = v.findViewById(R.id.msgCallIcon);
+                callTitle = v.findViewById(R.id.msgCallTitle);
+                callDetails = v.findViewById(R.id.msgCallDetails);
                 playBtn = v.findViewById(R.id.msgPlayBtn);
             }
         }
 
         static class ReceivedVH extends RecyclerView.ViewHolder {
             TextView senderName, content, time, avatar;
-            ImageView image;
+            TextView callTitle, callDetails;
+            ImageView image, callIcon;
             LinearLayout audioContainer;
+            View callContainer;
             ImageButton playBtn;
             View bubbleContainer;
             ReceivedVH(@NonNull View v) {
@@ -2180,6 +2354,10 @@ public class ChatActivity extends AppCompatActivity {
                 time = v.findViewById(R.id.msgTime);
                 image = v.findViewById(R.id.msgImage);
                 audioContainer = v.findViewById(R.id.msgAudioContainer);
+                callContainer = v.findViewById(R.id.msgCallContainer);
+                callIcon = v.findViewById(R.id.msgCallIcon);
+                callTitle = v.findViewById(R.id.msgCallTitle);
+                callDetails = v.findViewById(R.id.msgCallDetails);
                 playBtn = v.findViewById(R.id.msgPlayBtn);
                 avatar = v.findViewById(R.id.msgAvatar);
             }

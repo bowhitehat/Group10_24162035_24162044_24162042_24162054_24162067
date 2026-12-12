@@ -147,6 +147,7 @@ android {
         sourceSets.getByName("debug").res.srcDir(localTlsResources)
     }
     sourceSets.getByName("debug").res.srcDir(debugNetworkSecurityDir.get().asFile)
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     buildTypes {
         debug {
             manifestPlaceholders["zoloDebugNetworkSecurityConfig"] =
@@ -198,6 +199,8 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 }
 
 dependencies {
+    implementation("androidx.window:window:1.4.0")
+    implementation("androidx.window:window-java:1.4.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.work:work-runtime:2.10.0")
     annotationProcessor("androidx.room:room-compiler:2.8.5")

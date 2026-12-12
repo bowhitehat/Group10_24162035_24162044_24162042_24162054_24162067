@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="adaptive_call_labels">
+        <item>Connecting…</item>
+        <item>Preparing the call</item>
+        <item>You</item>
+        <item>Enable audio</item>
+        <item>Participants</item>
+        <item>Decline</item>
+        <item>Join</item>
+        <item>Microphone</item>
+        <item>Enable video</item>
+        <item>Disable camera</item>
+        <item>Switch camera</item>
+        <item>Filter</item>
+        <item>Choose a video filter</item>
+        <item>Original</item>
+        <item>Bright</item>
+        <item>Vivid</item>
+        <item>Monochrome</item>
+        <item>Vintage</item>
+        <item>Warm</item>
+        <item>Cool</item>
+        <item>Negative</item>
+        <item>Soft</item>
+        <item>Leave call</item>
+        <item>Sign in to make a call</item>
+        <item>Incoming call</item>
+        <item>You are invited to join</item>
+        <item>Calling…</item>
+        <item>Reconnecting…</item>
+        <item>Cannot connect to the call server</item>
+        <item>Ringing…</item>
+        <item>Waiting for an answer</item>
+        <item>Waiting for participants</item>
+        <item>Retrying audio and video…</item>
+        <item>Unable to establish audio or video</item>
+        <item>Reconnected but no remote stream has arrived</item>
+        <item>Reconnecting audio and video…</item>
+        <item>Waiting for participants…</item>
+        <item>Connected</item>
+        <item>The other camera is off or has no video</item>
+        <item>Connecting audio and video…</item>
+        <item>The other participant has joined</item>
+        <item>Unable to make the call</item>
+        <item>Joining…</item>
+        <item>Disconnected from the server</item>
+        <item>Call declined</item>
+        <item>Call ended</item>
+        <item>You left the call</item>
+        <item>Camera and microphone require HTTPS</item>
+        <item>No audio is available from the microphone</item>
+        <item>No camera found</item>
+        <item>Camera permission has not been granted</item>
+        <item>Camera is busy or unavailable</item>
+        <item>Unable to switch camera</item>
+        <item>No participants are available to receive the call</item>
+        <item>Call not found</item>
+        <item>You have not been invited to the call</item>
+        <item>The call already has 8 participants</item>
+        <item>Caller information is missing</item>
+        <item>A conversation or recipient is required</item>
+    </string-array>
+    <string name="adaptive_call_participants">%1$s people in the call</string>
+</resources>

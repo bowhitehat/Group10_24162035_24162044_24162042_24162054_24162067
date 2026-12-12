@@ -23,7 +23,8 @@
         android:layout_weight="1"
         android:fillViewport="true">
 
-        <LinearLayout
+        <vn.edu.course.helloworld.AdaptiveColumn
+            android:layout_gravity="center_horizontal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -72,6 +73,6 @@
 
             <com.google.android.material.button.MaterialButton android:id="@+id/saveStatusButton" style="@style/Widget.Zolo.Button.Primary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="@string/tv1_status_save" />
             <com.google.android.material.button.MaterialButton android:id="@+id/clearStatusButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="@string/tv1_status_clear" android:textColor="@color/zolo_coral" />
-        </LinearLayout>
+        </vn.edu.course.helloworld.AdaptiveColumn>
     </ScrollView>
 </LinearLayout>

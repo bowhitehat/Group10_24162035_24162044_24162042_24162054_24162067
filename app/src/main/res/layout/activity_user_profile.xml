@@ -13,7 +13,8 @@
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="30dp">
+        <vn.edu.course.helloworld.AdaptiveColumn
+            android:layout_gravity="center_horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="30dp">
             <FrameLayout android:layout_width="match_parent" android:layout_height="190dp">
                 <TextView android:layout_width="match_parent" android:layout_height="150dp" android:background="@drawable/bg_brand_gradient" android:gravity="center" android:text="@string/tv1_brand" android:textColor="#66FFFFFF" android:textSize="24sp" android:textStyle="bold" />
                 <vn.edu.course.helloworld.NetworkImageView android:id="@+id/profileCoverImage" android:layout_width="match_parent" android:layout_height="150dp" android:contentDescription="@string/tv1_cover_photo" android:scaleType="centerCrop" />
@@ -42,6 +43,6 @@
                 <com.google.android.material.button.MaterialButton android:id="@+id/reportButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="5dp" android:layout_weight="1" android:text="@string/tv1_report" app:icon="@null" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/blockButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_weight="1" android:text="@string/tv1_block" android:textColor="@color/zolo_coral" app:icon="@null" />
             </LinearLayout>
-        </LinearLayout>
+        </vn.edu.course.helloworld.AdaptiveColumn>
     </ScrollView>
 </LinearLayout>

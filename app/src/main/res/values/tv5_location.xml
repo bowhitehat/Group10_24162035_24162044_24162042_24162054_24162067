@@ -1,0 +1,12 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="vi">
+    <string name="location_attach_file">Ảnh, video, âm thanh hoặc tệp</string>
+    <string name="location_current">Vị trí hiện tại</string>
+    <string name="location_permission_reason">Cho phép truy cập vị trí để tạo liên kết bản đồ. Bạn sẽ xem và xác nhận trước khi gửi. Vị trí gần đúng cũng dùng được.</string>
+    <string name="location_denied">Chưa được cấp quyền vị trí. Bạn vẫn có thể nhắn tin hoặc dán liên kết bản đồ. Nếu đã từ chối nhiều lần, có thể cấp quyền trong Cài đặt ứng dụng.</string>
+    <string name="location_enable">Hãy bật dịch vụ vị trí trong Cài đặt, sau đó chọn lại Vị trí hiện tại.</string>
+    <string name="location_settings">Mở Cài đặt</string>
+    <string name="location_unavailable">Chưa lấy được vị trí. Hãy kiểm tra dịch vụ vị trí và thử lại.</string>
+    <string name="location_loading">Đang lấy vị trí…</string>
+    <string name="location_preview">%1$s\nSai số khoảng %2$d m. Đây là vị trí tại thời điểm lấy, không cập nhật trực tiếp. Liên kết sẽ được thêm vào ô soạn tin để bạn gửi.</string>
+    <string name="location_insert">Thêm vào tin nhắn</string>
+</resources>

@@ -129,3 +129,16 @@ TV1 và các module Cộng tác/UniSpace dùng chung backend và token đăng nh
 Chi tiết giao diện REST nằm trong [tài liệu API](backend/docs/API.md#tv4-cộng-tác).
 
 Chi tiết kiến trúc và kiểm thử hồi quy UniSpace: [TV3_ARCHITECTURE.md](docs/TV3_ARCHITECTURE.md).
+
+### TV5 — Gửi vị trí trong chat
+
+Trong hội thoại, bấm nút đính kèm → **Vị trí hiện tại**. App xin quyền vị trí khi cần,
+chấp nhận vị trí gần đúng và hiển thị tọa độ cùng sai số trước khi thêm liên kết bản đồ
+vào bản nháp. Bấm nút gửi để gửi tin. Đây là vị trí tại một thời điểm, không theo dõi trực tiếp.
+Liên kết dùng tin TEXT và hàng đợi Room của TV2, nên được lưu chờ khi mất mạng và gửi lại khi nối mạng.
+Không đổi schema MySQL hoặc Room. Người nhận bấm liên kết để mở bản đồ.
+
+Kiểm thử trên thiết bị: thử quyền gần đúng/chính xác, từ chối quyền, tắt dịch vụ vị trí,
+hủy hộp thoại, rời màn hình khi đang lấy vị trí, đổi tài khoản, gửi khi mất mạng rồi nối lại;
+kiểm tra người nhận mở được đúng tọa độ. Thử tiếng Việt/Anh và giao diện sáng/tối.
+Unit test `LocationMessageTest` kiểm tra định dạng tọa độ theo locale và từ chối tọa độ không hợp lệ.

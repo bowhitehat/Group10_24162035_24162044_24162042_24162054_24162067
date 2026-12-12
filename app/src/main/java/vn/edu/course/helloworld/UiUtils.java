@@ -26,17 +26,37 @@ final class UiUtils {
 
     static void applyEdgeToEdge(ComponentActivity activity, View root) {
         EdgeToEdge.enable(activity);
+        View insetHost = root;
+        boolean scrollableForm = root instanceof android.widget.ScrollView;
+        if (scrollableForm && root.getParent() instanceof android.view.ViewGroup) {
+            // Padding a ScrollView does not shrink its scroll-to-child viewport.
+            // Measure the scrolling form inside an inset host so focus and actions can
+            // both scroll above the real IME. Keep the original binding/root ID intact.
+            android.view.ViewGroup parent = (android.view.ViewGroup) root.getParent();
+            int index = parent.indexOfChild(root);
+            android.view.ViewGroup.LayoutParams params = root.getLayoutParams();
+            android.widget.FrameLayout host = new android.widget.FrameLayout(activity);
+            parent.removeViewAt(index);
+            parent.addView(host, index, params);
+            host.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            insetHost = host;
+        }
+        AdaptiveInsets.observe(activity, insetHost);
         boolean lightBars = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
         WindowCompat.getInsetsController(activity.getWindow(), root)
                 .setAppearanceLightStatusBars(lightBars);
         WindowCompat.getInsetsController(activity.getWindow(), root)
                 .setAppearanceLightNavigationBars(lightBars);
-        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+        ViewCompat.setOnApplyWindowInsetsListener(insetHost, (view, insets) -> {
+            Insets bars = AdaptiveInsets.safe(view, insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime()));
+            int scrollEndSpacing = scrollableForm
+                    ? (int) (16 * view.getResources().getDisplayMetrics().density + 0.5f) : 0;
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom + scrollEndSpacing);
             return insets;
         });
+        ViewCompat.requestApplyInsets(insetHost);
     }
 
     static boolean requiresLocalNetworkPermission(Context context, String apiUrl) {

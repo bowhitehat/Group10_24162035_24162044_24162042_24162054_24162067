@@ -5,7 +5,7 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-/** Opt-in integration tests only: recover known API 37 emulator system-app ANR overlays. */
+/** Opt-in integration tests only: recover known emulator system-app ANR overlays. */
 final class EmulatorSystemDialogs implements AutoCloseable {
     private volatile boolean active = true;
     private final Thread watcher;
@@ -17,7 +17,10 @@ final class EmulatorSystemDialogs implements AutoCloseable {
                 try {
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
                     if (root != null && "android".contentEquals(root.getPackageName())
-                            && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding"))) {
+                            && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding")
+                            || contains(root, "Launcher3 isn't responding") || contains(root, "Quickstep isn't responding")
+                            || contains(root, "Pixel Launcher isn't responding")
+                            || contains(root, "Launcher isn't responding"))) {
                         java.util.List<AccessibilityNodeInfo> buttons = root.findAccessibilityNodeInfosByText("Close app");
                         if (!buttons.isEmpty()) {
                             AccessibilityNodeInfo button = buttons.get(0);
@@ -36,7 +39,13 @@ final class EmulatorSystemDialogs implements AutoCloseable {
     }
 
     private static boolean contains(AccessibilityNodeInfo root, String text) {
-        return !root.findAccessibilityNodeInfosByText(text).isEmpty();
+        CharSequence value = root.getText();
+        if (value != null && value.toString().replace('\u2019', '\'').contains(text)) return true;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            AccessibilityNodeInfo child = root.getChild(i);
+            if (child != null && contains(child, text)) return true;
+        }
+        return false;
     }
 
     @Override public void close() {

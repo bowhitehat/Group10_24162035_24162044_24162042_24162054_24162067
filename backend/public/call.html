@@ -40,6 +40,20 @@
       <div class="controls" id="activeControls">
         <button class="control" id="toggleMicBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">🎙</span>Micro</button>
         <button class="control" id="toggleCamBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">▣</span><span class="control-label" id="cameraLabel">Bật video</span></button>
+        <button class="control" id="flipCameraBtn" type="button" disabled><span aria-hidden="true">↻</span>Đổi camera</button>
+        <label class="filter-picker" for="videoFilter">Bộ lọc
+          <select id="videoFilter" aria-label="Chọn bộ lọc video">
+            <option value="none">Gốc</option>
+            <option value="brightness(1.12) saturate(1.25)">Sáng</option>
+            <option value="contrast(1.2) saturate(1.35)">Rực rỡ</option>
+            <option value="grayscale(1)">Đen trắng</option>
+            <option value="sepia(.85) saturate(1.15)">Hoài cổ</option>
+            <option value="hue-rotate(35deg) saturate(1.25)">Ấm áp</option>
+            <option value="hue-rotate(190deg) saturate(1.2)">Lạnh</option>
+            <option value="invert(.85) hue-rotate(180deg)">Âm bản</option>
+            <option value="blur(2px) brightness(1.08)">Mềm</option>
+          </select>
+        </label>
         <button class="control danger" id="endCallBtn" type="button"><span aria-hidden="true">×</span>Rời cuộc gọi</button>
       </div>
     </footer>

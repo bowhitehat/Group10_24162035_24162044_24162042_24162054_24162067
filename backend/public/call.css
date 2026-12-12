@@ -144,6 +144,29 @@ figcaption {
 }
 
 .control .control-label { font-size: 12px; line-height: 1.2; }
+.filter-picker {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 112px;
+  min-height: 59px;
+  padding: 6px 9px;
+  border: 1px solid #52446f;
+  border-radius: 16px;
+  background: #292039;
+  color: #f5f2ff;
+  font-size: 12px;
+}
+.filter-picker select {
+  max-width: 105px;
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 5px;
+  background: #443565;
+  color: inherit;
+  font: inherit;
+}
 .sound-button {
   position: absolute;
   left: 12px;

@@ -10,6 +10,7 @@ public class ZoloApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        AdaptiveEmbedding.install(this);
         String mode = SettingsPreferences.getString(this, SettingsPreferences.THEME_MODE, "system");
         int nightMode = "dark".equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
                 : "light".equals(mode) ? AppCompatDelegate.MODE_NIGHT_NO

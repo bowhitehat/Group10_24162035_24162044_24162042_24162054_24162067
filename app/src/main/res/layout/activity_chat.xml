@@ -76,19 +76,18 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/chatAudioCallButton"
             android:layout_width="56dp"
             android:layout_height="48dp"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="4dp"
-            android:text="@string/chat_voice_call"
-            android:textAllCaps="false"
-            android:textColor="@color/zolo_on_primary"
-            android:textSize="14sp"
-            app:backgroundTint="@color/zolo_primary"
-            app:cornerRadius="16dp" />
+            android:padding="10dp"
+            android:contentDescription="@string/chat_voice_call"
+            android:src="@drawable/ic_call_phone"
+            android:scaleType="centerInside"
+            app:tint="@color/zolo_primary"
+            android:background="@drawable/preview_call_inset" />
 
         <ImageButton
             android:id="@+id/chatVideoCallButton"
