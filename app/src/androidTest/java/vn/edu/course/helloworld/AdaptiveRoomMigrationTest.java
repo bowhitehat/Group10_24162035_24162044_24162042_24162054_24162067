@@ -19,11 +19,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import static org.junit.Assert.*;
 
-/** Opens genuine exported v1/v2 SQLite files with the unchanged production migrations. */
+/** Opens genuine exported legacy SQLite files with the production migrations. */
 @RunWith(AndroidJUnit4.class)
 public class AdaptiveRoomMigrationTest {
-    @Test public void version1KeepsAccountBoundMessagesAfterUpgradeTo3() throws Exception { upgrade(1); }
-    @Test public void version2KeepsQueuedClientIdAndAddsRetryTimeAfterUpgradeTo3() throws Exception { upgrade(2); }
+    @Test public void version1KeepsAccountBoundMessagesAfterUpgradeTo4() throws Exception { upgrade(1); }
+    @Test public void version2KeepsQueuedClientIdAndAddsRetryTimeAfterUpgradeTo4() throws Exception { upgrade(2); }
     private Migration migration(String fieldName) throws Exception {
         // Do not expose or rewrite production migration fields just to let a test call them.
         Field field=ChatDatabase.class.getDeclaredField(fieldName); field.setAccessible(true);
@@ -69,10 +69,12 @@ public class AdaptiveRoomMigrationTest {
                 legacy.setVersion(version);
             }
             room=Room.databaseBuilder(context,ChatDatabase.class,name)
-                    .addMigrations(migration("MIGRATION_1_2"),migration("MIGRATION_2_3")).build();
-            assertEquals(3,room.getOpenHelper().getWritableDatabase().getVersion()); // Runs Room schema validation too.
+                    .addMigrations(migration("MIGRATION_1_2"),migration("MIGRATION_2_3"),
+                            migration("MIGRATION_3_4")).build();
+            assertEquals(4,room.getOpenHelper().getWritableDatabase().getVersion()); // Runs Room schema validation too.
             assertEquals("Migration kept this message",room.chatCacheDao().recentMessages(11,42,30).get(0).content);
             assertTrue(room.chatCacheDao().recentMessages(22,42,30).isEmpty());
+            assertTrue(room.chatCacheDao().outgoingFriendRequests(11).isEmpty());
             if(version==2) try(Cursor row=room.getOpenHelper().getReadableDatabase().query(
                     "SELECT clientMessageId,nextAttemptAtEpoch FROM pending_messages WHERE accountId=11")) {
                 assertTrue(row.moveToFirst()); assertEquals("legacy-client",row.getString(0)); assertEquals(0,row.getLong(1));

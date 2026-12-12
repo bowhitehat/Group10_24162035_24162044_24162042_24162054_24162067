@@ -39,8 +39,16 @@ export function createApp(container) {
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
   app.use(cors(corsOptions(config.corsOrigins)));
-  // One profile save may contain two bounded 320 KB images encoded as base64.
-  app.use(express.json({ limit: '1mb' }));
+  // A profile save may contain two bounded 320 KB images encoded as base64.
+  // Keep the existing 512 KB limit for every other endpoint, including TV4.
+  const profileJson = express.json({ limit: '1mb' });
+  app.use((request, response, next) => {
+    if (request.method === 'PATCH' && request.path === '/api/v1/me') {
+      return profileJson(request, response, next);
+    }
+    return next();
+  });
+  app.use(express.json({ limit: '512kb' }));
 
   const uploadDir = container.spaceIconStore?.directory ?? resolve(process.cwd(), 'uploads');
   const publicUploads = express.static(uploadDir, { maxAge: '1h' });

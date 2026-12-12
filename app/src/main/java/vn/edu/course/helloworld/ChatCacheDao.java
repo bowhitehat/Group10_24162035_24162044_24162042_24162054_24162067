@@ -25,6 +25,21 @@ public interface ChatCacheDao {
     @Query("DELETE FROM conversations WHERE accountId = :accountId AND id = :id")
     void deleteConversation(long accountId, long id);
 
+    @Query("SELECT * FROM outgoing_friend_requests WHERE accountId = :accountId ORDER BY createdAt DESC, id DESC")
+    LiveData<List<CachedOutgoingFriendRequest>> observeOutgoingFriendRequests(long accountId);
+
+    @Query("SELECT * FROM outgoing_friend_requests WHERE accountId = :accountId ORDER BY createdAt DESC, id DESC")
+    List<CachedOutgoingFriendRequest> outgoingFriendRequests(long accountId);
+
+    @Query("DELETE FROM outgoing_friend_requests WHERE accountId = :accountId")
+    void clearOutgoingFriendRequests(long accountId);
+
+    @Query("DELETE FROM outgoing_friend_requests WHERE accountId = :accountId AND id = :requestId")
+    void deleteOutgoingFriendRequest(long accountId, long requestId);
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void upsertOutgoingFriendRequests(List<CachedOutgoingFriendRequest> requests);
+
     @Upsert
     void upsertConversations(List<CachedConversation> conversations);
 
