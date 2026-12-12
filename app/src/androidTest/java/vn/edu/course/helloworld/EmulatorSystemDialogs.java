@@ -5,7 +5,7 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-/** Opt-in integration tests only: recover known API 37 emulator system-app ANR overlays. */
+/** Opt-in integration tests only: recover known emulator system-app ANR overlays. */
 final class EmulatorSystemDialogs implements AutoCloseable {
     private volatile boolean active = true;
     private final Thread watcher;
@@ -17,7 +17,8 @@ final class EmulatorSystemDialogs implements AutoCloseable {
                 try {
                     AccessibilityNodeInfo root = ui.getRootInActiveWindow();
                     if (root != null && "android".contentEquals(root.getPackageName())
-                            && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding"))) {
+                            && (contains(root, "System UI isn't responding") || contains(root, "Digital Wellbeing isn't responding")
+                            || contains(root, "Launcher3 isn't responding") || contains(root, "Pixel Launcher isn't responding"))) {
                         java.util.List<AccessibilityNodeInfo> buttons = root.findAccessibilityNodeInfosByText("Close app");
                         if (!buttons.isEmpty()) {
                             AccessibilityNodeInfo button = buttons.get(0);
