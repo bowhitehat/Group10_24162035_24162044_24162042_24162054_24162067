@@ -138,6 +138,8 @@
     <string name="chat_send_failed_retry">Thất bại · Chạm để thử lại</string>
     <string name="chat_sending">Đang gửi</string>
     <string name="chat_sent">Đã gửi</string>
+    <string name="chat_delivered">Đã nhận</string>
+    <string name="chat_read">Đã xem</string>
     <string name="chat_user">Người dùng</string>
     <string name="chat_more_avatar_placeholder">?</string>
     <string name="chat_more_default_user">Người dùng</string>

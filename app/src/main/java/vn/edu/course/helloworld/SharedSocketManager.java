@@ -29,6 +29,7 @@ final class SharedSocketManager {
     private volatile boolean reauthenticating;
     private MessageListener messageListener;
     private TypingListener typingListener;
+    private DeliveryListener deliveryListener;
     private ReadListener readListener;
     private volatile CallListener callListener;
     private Object callOwner;
@@ -37,6 +38,9 @@ final class SharedSocketManager {
 
     interface MessageListener { void onNewMessage(ChatApi.MessageDto message); }
     interface TypingListener { void onTyping(long userId, boolean isTyping); }
+    interface DeliveryListener {
+        void onDelivered(long conversationId, long userId, long lastDeliveredMessageId);
+    }
     interface ReadListener {
         void onRead(long conversationId, long userId, long lastReadMessageId);
     }
@@ -150,6 +154,13 @@ final class SharedSocketManager {
             listener.onRead(data.optLong("conversationId"), data.optLong("userId"),
                     data.optLong("lastReadMessageId"));
         });
+        target.on("message_delivered", args -> {
+            DeliveryListener listener = deliveryListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            listener.onDelivered(data.optLong("conversationId"), data.optLong("userId"),
+                    data.optLong("lastDeliveredMessageId"));
+        });
         target.on("call:incoming", args -> {
             CallListener listener = callListener;
             if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
@@ -161,6 +172,7 @@ final class SharedSocketManager {
     void claimChat(Object owner) { chatOwner = owner; }
     void setMessageListener(MessageListener listener) { messageListener = listener; }
     void setTypingListener(TypingListener listener) { typingListener = listener; }
+    void setDeliveryListener(DeliveryListener listener) { deliveryListener = listener; }
     void setReadListener(ReadListener listener) { readListener = listener; }
     void setCallListener(Object owner, CallListener listener) {
         callOwner = owner;
@@ -246,6 +258,17 @@ final class SharedSocketManager {
                     .put("lastReadMessageId", lastReadMessageId));
         } catch (JSONException error) {
             Log.e(TAG, "read error", error);
+        }
+    }
+
+    void markDelivered(long conversationId, long lastDeliveredMessageId) {
+        Socket current = socket;
+        if (!isConnected()) return;
+        try {
+            current.emit("mark_delivered", new JSONObject().put("conversationId", conversationId)
+                    .put("lastDeliveredMessageId", lastDeliveredMessageId));
+        } catch (JSONException error) {
+            Log.e(TAG, "delivery error", error);
         }
     }
 

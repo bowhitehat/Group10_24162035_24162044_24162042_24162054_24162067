@@ -1335,9 +1335,26 @@ public class ChatActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed()) return;
             if (msg.conversationId == conversationId) {
                 ChatCacheRepository.IO.execute(() -> persistConfirmedMessage(msg));
-                socketManager.markRead(conversationId, msg.id);
+                if (msg.senderId != myUserId) {
+                    socketManager.markDelivered(conversationId, msg.id);
+                    socketManager.markRead(conversationId, msg.id);
+                }
             }
         }));
+
+        socketManager.setDeliveryListener((readConversationId, userId, lastDeliveredMessageId) ->
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || readConversationId != conversationId
+                            || userId == myUserId) return;
+                    adapter.markDeliveredThrough(lastDeliveredMessageId);
+                }));
+
+        socketManager.setReadListener((readConversationId, userId, lastReadMessageId) ->
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || readConversationId != conversationId
+                            || userId == myUserId) return;
+                    adapter.markReadThrough(lastReadMessageId);
+                }));
 
         socketManager.setTypingListener((userId, isTyping) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -1908,10 +1925,8 @@ public class ChatActivity extends AppCompatActivity {
 
             if (holder instanceof SentVH) {
                 SentVH h = (SentVH) holder;
-                h.time.setText(failed ? h.itemView.getContext().getString(R.string.chat_send_failed_retry)
-                        : ("pending".equalsIgnoreCase(msg.deliveryState)
-                        || PendingMessage.STATE_SENDING.equalsIgnoreCase(msg.deliveryState))
-                        ? h.itemView.getContext().getString(R.string.chat_sending) : (isSticker ? h.itemView.getContext().getString(R.string.chat_sent) : timeStr));
+                h.time.setText(timeStr);
+                h.deliveryStatus.setText(deliveryLabel(h.itemView.getContext(), msg, failed));
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -2026,6 +2041,35 @@ public class ChatActivity extends AppCompatActivity {
                     h.content.setText(msg.deleted ? h.itemView.getContext().getString(R.string.message_deleted) : ZaloEmojiRenderer.render(h.content, msg.content));
                     h.content.setAlpha(msg.deleted ? 0.6f : 1.0f);
                 }
+            }
+        }
+
+        private String deliveryLabel(Context context, ChatApi.MessageDto msg, boolean failed) {
+            if (failed) return context.getString(R.string.chat_send_failed_retry);
+            if ("pending".equalsIgnoreCase(msg.deliveryState)
+                    || PendingMessage.STATE_SENDING.equalsIgnoreCase(msg.deliveryState)) {
+                return context.getString(R.string.chat_sending);
+            }
+            if ("READ".equalsIgnoreCase(msg.deliveryState)) return context.getString(R.string.chat_read);
+            if ("DELIVERED".equalsIgnoreCase(msg.deliveryState)) return context.getString(R.string.chat_delivered);
+            return context.getString(R.string.chat_sent);
+        }
+
+        void markDeliveredThrough(long lastDeliveredMessageId) {
+            updateReceiptThrough(lastDeliveredMessageId, "DELIVERED");
+        }
+
+        void markReadThrough(long lastReadMessageId) {
+            updateReceiptThrough(lastReadMessageId, "READ");
+        }
+
+        private void updateReceiptThrough(long lastMessageId, String state) {
+            for (int i = 0; i < messages.size(); i++) {
+                ChatApi.MessageDto message = messages.get(i);
+                if (message.senderId != myUserId || message.id <= 0 || message.id > lastMessageId) continue;
+                if ("READ".equalsIgnoreCase(message.deliveryState)) continue;
+                message.deliveryState = state;
+                notifyItemChanged(i);
             }
         }
 
@@ -2150,7 +2194,7 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         static class SentVH extends RecyclerView.ViewHolder {
-            TextView content, time;
+            TextView content, time, deliveryStatus;
             ImageView image;
             LinearLayout audioContainer;
             ImageButton playBtn;
@@ -2160,6 +2204,7 @@ public class ChatActivity extends AppCompatActivity {
                 bubbleContainer = v.findViewById(R.id.msgBubbleContainer);
                 content = v.findViewById(R.id.msgContent);
                 time = v.findViewById(R.id.msgTime);
+                deliveryStatus = v.findViewById(R.id.msgDeliveryStatus);
                 image = v.findViewById(R.id.msgImage);
                 audioContainer = v.findViewById(R.id.msgAudioContainer);
                 playBtn = v.findViewById(R.id.msgPlayBtn);

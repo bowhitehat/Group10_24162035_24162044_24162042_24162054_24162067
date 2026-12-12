@@ -138,6 +138,8 @@
     <string name="chat_send_failed_retry">Failed · Tap to retry</string>
     <string name="chat_sending">Sending</string>
     <string name="chat_sent">Sent</string>
+    <string name="chat_delivered">Delivered</string>
+    <string name="chat_read">Seen</string>
     <string name="chat_user">User</string>
     <string name="chat_more_avatar_placeholder">?</string>
     <string name="chat_more_default_user">User</string>

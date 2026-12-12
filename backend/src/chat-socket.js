@@ -144,6 +144,24 @@ export function setupChatSocket(io, container) {
       }
     });
 
+    // A delivery acknowledgement is deliberately separate from a read receipt:
+    // opening a conversation can then progress a sender's label from Sent to
+    // Delivered and finally Seen.
+    socket.on('mark_delivered', async ({ conversationId, lastDeliveredMessageId }) => {
+      try {
+        await authenticate(socket);
+        if (!conversationId || !lastDeliveredMessageId || !chatService) return;
+        await chatService._assertMember(Number(conversationId), userId);
+        await publishAuthorized(conversationId, 'message_delivered', {
+          conversationId: Number(conversationId),
+          userId,
+          lastDeliveredMessageId: Number(lastDeliveredMessageId),
+        });
+      } catch {
+        // Delivery labels are best-effort; a read receipt still supersedes one.
+      }
+    });
+
     const room = call => `call:${call.signalingRoomId}`;
     async function participant(callId) {
       const call = await callService.getCallById(Number(callId), userId);
