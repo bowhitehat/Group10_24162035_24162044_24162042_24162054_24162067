@@ -92,10 +92,8 @@ public class CollaborationSharedIntegrationTest {
         {
             onView(allOf(withId(R.id.nav_messages), isDisplayed())).perform(click());
             onView(withId(R.id.openUniSpaceButton)).perform(scrollTo(), click());
-            waitForText(space.getString("name"));
-            onView(withText(space.getString("name"))).perform(scrollTo(), click());
-            waitForText("Mở Cộng tác");
-            onView(withText("Mở Cộng tác")).perform(scrollTo(), click());
+            openUniSpaceScrollItem(space.getString("name"));
+            openUniSpaceScrollItem("Mở Cộng tác");
             waitForText(space.getString("name"));
             onView(withText("Đăng nhập Cộng tác")).check(doesNotExist());
             onView(withText("Đang dùng chung phiên đăng nhập Zolo")).check(doesNotExist());
@@ -402,6 +400,30 @@ public class CollaborationSharedIntegrationTest {
         assertNotNull(socket);
         for (int i = 0; i < 100 && !socket.connected(); i++) Thread.sleep(100);
         assertTrue("Shared socket should connect", socket.connected());
+    }
+
+    /** The UniSpace list is scrollable: wait for the actual row to be bound, then
+     * bring it into the viewport and require it to be visible before clicking.
+     * Requiring visibility before scrollTo deadlocks on smaller CI screens. */
+    private void openUniSpaceScrollItem(String text) throws Exception {
+        org.hamcrest.Matcher<android.view.View> item = allOf(withText(text),
+                isDescendantOfA(withId(R.id.spaceScroll)), withEffectiveVisibility(Visibility.VISIBLE));
+        long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
+        AtomicBoolean bound = new AtomicBoolean();
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            onView(isRoot()).check((root, error) -> {
+                if (error != null) throw error;
+                bound.set(hasDescendant(item).matches(root));
+            });
+            if (bound.get()) {
+                onView(item).perform(scrollTo()).check(matches(isDisplayed())).perform(click());
+                return;
+            }
+            Thread.sleep(100);
+        }
+        // Keep the failing assertion and Espresso hierarchy for a real missing row.
+        onView(item).check(matches(isDisplayed()));
+        fail("UniSpace item did not become available within 15 seconds: " + text);
     }
 
     private void waitForText(String text) throws Exception {
