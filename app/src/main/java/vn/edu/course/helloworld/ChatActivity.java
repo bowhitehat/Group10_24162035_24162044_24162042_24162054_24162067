@@ -169,6 +169,7 @@ public class ChatActivity extends AppCompatActivity {
     private TextView unblockBannerBtn;
 
     private TextView typingIndicator;
+    private TextView chatSubtitle;
     private ChatApi chatApi;
     private ChatCacheRepository chatCache;
     private SharedSocketManager socketManager;
@@ -263,6 +264,7 @@ public class ChatActivity extends AppCompatActivity {
         TextView title = findViewById(R.id.chatTitle);
         title.setText(convName != null && !convName.isEmpty() ? convName
                 : getString(R.string.chat_default_title));
+        chatSubtitle = findViewById(R.id.chatSubtitle);
 
         ImageButton backBtn = findViewById(R.id.chatBackButton);
         backBtn.setOnClickListener(v -> finish());
@@ -1167,7 +1169,26 @@ public class ChatActivity extends AppCompatActivity {
                     runOnUiThread(() -> updateChatTitleAndAvatar(convName));
                     isBlockedByMe = isDirectConversation && conv.isBlockedByMe;
                     isBlockedByOther = isDirectConversation && conv.isBlockedByOther;
-                    updateBlockUi();
+                    boolean showAddFriend = false;
+                    if (isDirectConversation && targetUserId > 0) {
+                        try {
+                            boolean alreadyFriends = false;
+                            for (ZoloApi.UserDto friend : zoloApi.friends()) {
+                                if (friend.id == targetUserId) {
+                                    alreadyFriends = true;
+                                    break;
+                                }
+                            }
+                            showAddFriend = !alreadyFriends;
+                        } catch (Exception ignored) {
+                            // Keep the subtitle hidden when the relationship cannot be verified.
+                        }
+                    }
+                    final boolean shouldShowAddFriend = showAddFriend;
+                    runOnUiThread(() -> {
+                        updateAddFriendSubtitle(shouldShowAddFriend);
+                        updateBlockUi();
+                    });
                 }
             } catch (Exception error) {
                 if (error instanceof CollaborationApi.ApiException
@@ -1178,6 +1199,44 @@ public class ChatActivity extends AppCompatActivity {
                         finish();
                     });
                 }
+            }
+        });
+    }
+
+    private void updateAddFriendSubtitle(boolean show) {
+        if (chatSubtitle == null) return;
+        if (!show || !isDirectConversation || targetUserId <= 0) {
+            chatSubtitle.setVisibility(View.GONE);
+            chatSubtitle.setOnClickListener(null);
+            return;
+        }
+        chatSubtitle.setText(R.string.action_add_friend);
+        chatSubtitle.setTextColor(ContextCompat.getColor(this, R.color.zolo_primary));
+        chatSubtitle.setVisibility(View.VISIBLE);
+        chatSubtitle.setEnabled(true);
+        chatSubtitle.setOnClickListener(v -> sendFriendRequestFromChat());
+    }
+
+    private void sendFriendRequestFromChat() {
+        if (!isDirectConversation || targetUserId <= 0 || chatSubtitle == null || !chatSubtitle.isEnabled()) return;
+        chatSubtitle.setEnabled(false);
+        ZoloApi.IO.execute(() -> {
+            try {
+                zoloApi.sendFriendRequest(targetUserId, "USERNAME", null);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || chatSubtitle == null) return;
+                    chatSubtitle.setText(R.string.tv1_sent);
+                    chatSubtitle.setOnClickListener(null);
+                    Toast.makeText(this, getString(R.string.tv1_request_sent_to, convName), Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || chatSubtitle == null) return;
+                    chatSubtitle.setEnabled(true);
+                    Toast.makeText(this, error instanceof ZoloApi.ApiException
+                                    ? error.getMessage() : getString(R.string.backend_unavailable),
+                            Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
