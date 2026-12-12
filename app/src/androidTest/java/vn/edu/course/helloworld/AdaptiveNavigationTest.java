@@ -46,11 +46,16 @@ public class AdaptiveNavigationTest {
     }
     @After public void cleanup() { if(api!=null) api.clearSession(); if(dialogs!=null) dialogs.close(); }
     private void waitMain(BooleanSupplier condition) throws Exception {
+        waitMain("Activity embedding/lifecycle", condition);
+    }
+    private void waitMain(String step, BooleanSupplier condition) throws Exception {
         long deadline=android.os.SystemClock.uptimeMillis()+20000;
         while(android.os.SystemClock.uptimeMillis()<deadline) {
             java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
             instrumentation.runOnMainSync(()->ready.set(condition.getAsBoolean()));
-            if(ready.get()) {instrumentation.waitForIdleSync(); return;}
+            // Dynamic Chat/Room/Socket rendering may continuously enqueue work;
+            // the explicit state predicate is the completion condition here.
+            if(ready.get()) return;
             Thread.sleep(100);
         }
         StringBuilder state=new StringBuilder();
@@ -62,7 +67,7 @@ public class AdaptiveNavigationTest {
                             .append(" widthDp=").append(activity.getResources().getConfiguration().screenWidthDp).append(';');
             }
         });
-        fail("Embedding/resize did not settle; activities="+state
+        fail("Step '"+step+"' did not settle; activities="+state
                 +"; wm size="+shellOutput("wm size").trim()
                 +"; wm density="+shellOutput("wm density").trim());
     }
@@ -73,7 +78,8 @@ public class AdaptiveNavigationTest {
     }
     private boolean embedded(Activity a) { return a!=null&&ActivityEmbeddingController.getInstance(context).isActivityEmbedded(a); }
     private void capture(String name) throws Exception {
-        Thread.sleep(400); instrumentation.waitForIdleSync();
+        // Let the last layout/draw finish without waiting for a perpetually active Chat.
+        Thread.sleep(400);
         Bitmap bitmap=instrumentation.getUiAutomation().takeScreenshot(); assertNotNull(bitmap);
         File directory=new File(context.getExternalFilesDir(null),"adaptive/navigation"); assertTrue(directory.exists()||directory.mkdirs());
         try(FileOutputStream output=new FileOutputStream(new File(directory,name+".png"))) {bitmap.compress(Bitmap.CompressFormat.PNG,100,output);}
@@ -112,7 +118,8 @@ public class AdaptiveNavigationTest {
         String preview="Adaptive selection "+System.nanoTime();
         api.authenticated("POST","/conversations/"+conversation+"/messages",new JSONObject().put("content",preview));
         String token=api.getAccessToken();
-        try(ActivityScenario<ConversationListActivity> screen=ActivityScenario.launch(ConversationListActivity.class)) {
+        ActivityScenario<ConversationListActivity> screen=ActivityScenario.launch(ConversationListActivity.class);
+        try {
             // With no selected conversation, the inbox owns the full window; do not
             // require a synthetic placeholder Activity to make it count as embedded.
             waitMain(()->current(ConversationListActivity.class)!=null);
@@ -128,18 +135,41 @@ public class AdaptiveNavigationTest {
                 fail("Newest conversation not found");
             });
             waitMain(()->embedded(current(ChatActivity.class)));
-            waitMain(()->{
-                ChatActivity chat=current(ChatActivity.class); if(chat==null) return false;
+            // Wait for the real Chat pane to own input focus and render the latest
+            // message. A launcher ANR can leave a RESUMED Activity behind an overlay.
+            waitMain("Focused Chat with history at latest message", ()->{
+                ChatActivity chat=current(ChatActivity.class);
+                if(chat==null || !chat.hasWindowFocus()) return false;
                 RecyclerView rows=chat.findViewById(R.id.chatRecycler);
-                return rows.getAdapter()!=null&&rows.getAdapter().getItemCount()>=30;
+                return rows.isShown() && rows.getHeight()>0 && rows.getAdapter()!=null
+                        && rows.getAdapter().getItemCount()>=30 && !rows.isComputingLayout()
+                        && rows.getScrollState()==RecyclerView.SCROLL_STATE_IDLE
+                        && rows.canScrollVertically(-1) && !rows.canScrollVertically(1)
+                        && text(rows,preview);
             });
-            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.chatRecycler))
-                    .perform(androidx.test.espresso.action.ViewActions.swipeDown());
-            java.util.concurrent.atomic.AtomicInteger anchor=new java.util.concurrent.atomic.AtomicInteger();
+            AtomicReference<Rect> swipeBounds=new AtomicReference<>();
+            instrumentation.runOnMainSync(()->{
+                View rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
+                Rect visible=new Rect();
+                assertTrue("Chat history must have a visible touch region",rows.getLocalVisibleRect(visible));
+                int[] location=new int[2]; rows.getLocationOnScreen(location);
+                visible.offset(location[0],location[1]);
+                swipeBounds.set(visible);
+            });
+            swipeDown(swipeBounds.get());
+            waitMain("Real user gesture moves Chat away from latest", ()->{
+                ChatActivity chat=current(ChatActivity.class);
+                if(chat==null || !chat.hasWindowFocus()) return false;
+                RecyclerView rows=chat.findViewById(R.id.chatRecycler);
+                return rows.getScrollState()==RecyclerView.SCROLL_STATE_IDLE && rows.canScrollVertically(1);
+            });
+            java.util.concurrent.atomic.AtomicLong anchor=new java.util.concurrent.atomic.AtomicLong();
             instrumentation.runOnMainSync(()->{
                 RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
                 assertTrue("Exercise a user-scrolled viewport, not the latest message",rows.canScrollVertically(1));
-                anchor.set(((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition());
+                int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                anchor.set(((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first));
+                assertTrue("The reading anchor must be a persisted message",anchor.get()>0);
             });
             instrumentation.runOnMainSync(()->((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).setText("Keep adaptive draft"));
             capture("tv2-two-pane");
@@ -152,23 +182,52 @@ public class AdaptiveNavigationTest {
                 if(line.startsWith("Override size:")) restoreSize="wm size "+line.substring(line.indexOf(':')+1).trim();
             try {
                 shell("wm size 720x1600");
-                waitMain(()->current(ChatActivity.class)!=null&&!embedded(current(ChatActivity.class))
+                waitMain("Chat collapses to compact", ()->current(ChatActivity.class)!=null&&!embedded(current(ChatActivity.class))
                         &&current(ChatActivity.class).getResources().getConfiguration().screenWidthDp<600);
-                waitMain(()->{
+                waitMain("Compact Chat retains first visible message ID "+anchor.get(), ()->{
                     RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
-                    return ((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition()==anchor.get();
+                    int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                    return ((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first)==anchor.get();
                 });
                 instrumentation.runOnMainSync(()->assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString()));
                 capture("tv2-resized-compact");
             } finally {shell(restoreSize);}
-            waitMain(()->embedded(current(ChatActivity.class)));
+            waitMain("Chat re-embeds after restoring tablet width", ()->embedded(current(ChatActivity.class)));
+            waitMain("Expanded Chat retains first visible message ID "+anchor.get(), ()->{
+                RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
+                int first=((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition();
+                return ((ChatActivity.MessageAdapter)rows.getAdapter()).messageIdAt(first)==anchor.get();
+            });
             instrumentation.runOnMainSync(()->{
                 assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString());
                 RecyclerView list=current(ConversationListActivity.class).findViewById(R.id.convListRecycler);
-                boolean selected=false; for(int i=0;i<list.getChildCount();i++) selected|=text(list.getChildAt(i),preview)&&list.getChildAt(i).isActivated();
+                // Preview text can change when a conversation is marked read or
+                // receives another message. Verify the activated bound conversation ID.
+                boolean selected=false;
+                try {
+                    java.lang.reflect.Field items=list.getAdapter().getClass().getDeclaredField("items");
+                    items.setAccessible(true);
+                    java.util.List<?> rows=(java.util.List<?>)items.get(list.getAdapter());
+                    for(int i=0;i<list.getChildCount();i++) {
+                        View row=list.getChildAt(i); int position=list.getChildAdapterPosition(row);
+                        if(position>=0 && row.isActivated())
+                            selected|=((ChatApi.ConversationDto)rows.get(position)).id==conversation;
+                    }
+                } catch(ReflectiveOperationException error) {throw new AssertionError(error);}
                 assertTrue("Selected conversation must remain highlighted",selected);
             });
             assertEquals(token,api.getAccessToken()); capture("tv2-resized-expanded");
+        } finally {
+            // Close only the test's Chat and inbox on the main thread, even if an
+            // assertion failed. Avoid ActivityScenario's global idle wait.
+            instrumentation.runOnMainSync(()->{
+                for(Stage stage:new Stage[]{Stage.RESUMED,Stage.STARTED,Stage.PAUSED,Stage.STOPPED}) {
+                    for(Activity activity:new java.util.ArrayList<>(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage))) {
+                        if((activity instanceof ChatActivity || activity instanceof ConversationListActivity)
+                                && !activity.isFinishing()) activity.finish();
+                    }
+                }
+            });
         }
     }
     @Test public void uniSpaceRetains64dpRailBesideChannelChat() throws Exception {
@@ -194,6 +253,14 @@ public class AdaptiveNavigationTest {
     }
     private void shell(String command) throws Exception {
         shellOutput(command);
+    }
+    private void swipeDown(Rect bounds) throws Exception {
+        int x=bounds.centerX();
+        int startY=bounds.top+Math.round(bounds.height()*.35f);
+        int endY=bounds.top+Math.round(bounds.height()*.72f);
+        // Android's input command emits an actual touchscreen gesture with a
+        // defined source, rather than MotionEvents with an unspecified source.
+        shell("input touchscreen swipe "+x+" "+startY+" "+x+" "+endY+" 450");
     }
     private String shellOutput(String command) throws Exception {
         ByteArrayOutputStream output=new ByteArrayOutputStream();
