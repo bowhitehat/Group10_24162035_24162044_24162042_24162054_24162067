@@ -46,6 +46,9 @@ public class AdaptiveNavigationTest {
     }
     @After public void cleanup() { if(api!=null) api.clearSession(); if(dialogs!=null) dialogs.close(); }
     private void waitMain(BooleanSupplier condition) throws Exception {
+        waitMain("Activity embedding/lifecycle", condition);
+    }
+    private void waitMain(String step, BooleanSupplier condition) throws Exception {
         long deadline=android.os.SystemClock.uptimeMillis()+20000;
         while(android.os.SystemClock.uptimeMillis()<deadline) {
             java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
@@ -62,7 +65,7 @@ public class AdaptiveNavigationTest {
                             .append(" widthDp=").append(activity.getResources().getConfiguration().screenWidthDp).append(';');
             }
         });
-        fail("Embedding/resize did not settle; activities="+state
+        fail("Step '"+step+"' did not settle; activities="+state
                 +"; wm size="+shellOutput("wm size").trim()
                 +"; wm density="+shellOutput("wm density").trim());
     }
@@ -152,16 +155,16 @@ public class AdaptiveNavigationTest {
                 if(line.startsWith("Override size:")) restoreSize="wm size "+line.substring(line.indexOf(':')+1).trim();
             try {
                 shell("wm size 720x1600");
-                waitMain(()->current(ChatActivity.class)!=null&&!embedded(current(ChatActivity.class))
+                waitMain("Chat collapses to compact", ()->current(ChatActivity.class)!=null&&!embedded(current(ChatActivity.class))
                         &&current(ChatActivity.class).getResources().getConfiguration().screenWidthDp<600);
-                waitMain(()->{
+                waitMain("Compact Chat retains first visible row "+anchor.get(), ()->{
                     RecyclerView rows=current(ChatActivity.class).findViewById(R.id.chatRecycler);
                     return ((androidx.recyclerview.widget.LinearLayoutManager)rows.getLayoutManager()).findFirstVisibleItemPosition()==anchor.get();
                 });
                 instrumentation.runOnMainSync(()->assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString()));
                 capture("tv2-resized-compact");
             } finally {shell(restoreSize);}
-            waitMain(()->embedded(current(ChatActivity.class)));
+            waitMain("Chat re-embeds after restoring tablet width", ()->embedded(current(ChatActivity.class)));
             instrumentation.runOnMainSync(()->{
                 assertEquals("Keep adaptive draft",((EditText)current(ChatActivity.class).findViewById(R.id.chatInput)).getText().toString());
                 RecyclerView list=current(ConversationListActivity.class).findViewById(R.id.convListRecycler);
