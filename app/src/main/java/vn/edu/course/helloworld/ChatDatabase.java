@@ -8,7 +8,8 @@ import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
-@Database(entities = {CachedConversation.class, CachedMessage.class, PendingMessage.class}, version = 3,
+@Database(entities = {CachedConversation.class, CachedMessage.class, PendingMessage.class,
+        CachedOutgoingFriendRequest.class}, version = 4,
         exportSchema = true)
 public abstract class ChatDatabase extends RoomDatabase {
     private static volatile ChatDatabase instance;
@@ -26,13 +27,19 @@ public abstract class ChatDatabase extends RoomDatabase {
             db.execSQL("ALTER TABLE `pending_messages` ADD COLUMN `nextAttemptAtEpoch` INTEGER NOT NULL DEFAULT 0");
         }
     };
+    private static final Migration MIGRATION_3_4 = new Migration(3, 4) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `outgoing_friend_requests` (`accountId` INTEGER NOT NULL, `id` INTEGER NOT NULL, `source` TEXT, `message` TEXT, `createdAt` TEXT, `addresseeId` INTEGER NOT NULL, `addresseeUsername` TEXT, `addresseeDisplayName` TEXT, `addresseeAvatarUrl` TEXT, PRIMARY KEY(`accountId`, `id`))");
+        }
+    };
 
     public static ChatDatabase get(Context context) {
         if (instance == null) {
             synchronized (ChatDatabase.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(),
-                            ChatDatabase.class, "zolo_chat.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build();
+                            ChatDatabase.class, "zolo_chat.db").addMigrations(
+                            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build();
                 }
             }
         }

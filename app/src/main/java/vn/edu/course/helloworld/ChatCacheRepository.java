@@ -57,6 +57,38 @@ final class ChatCacheRepository {
         return result;
     }
 
+    LiveData<List<ZoloApi.FriendRequestDto>> observeOutgoingFriendRequests() {
+        return Transformations.map(dao.observeOutgoingFriendRequests(accountId), rows -> {
+            List<ZoloApi.FriendRequestDto> requests = new ArrayList<>();
+            if (rows != null) for (CachedOutgoingFriendRequest row : rows) requests.add(row.toDto());
+            return requests;
+        });
+    }
+
+    /** Call on a background thread; the server remains authoritative for pending requests. */
+    void replaceOutgoingFriendRequests(List<ZoloApi.FriendRequestDto> requests) {
+        if (!isAvailable()) return;
+        List<CachedOutgoingFriendRequest> rows = new ArrayList<>();
+        if (requests != null) for (ZoloApi.FriendRequestDto request : requests) {
+            CachedOutgoingFriendRequest row = CachedOutgoingFriendRequest.from(accountId, request);
+            if (row != null) rows.add(row);
+        }
+        database.runInTransaction(() -> {
+            dao.clearOutgoingFriendRequests(accountId);
+            if (!rows.isEmpty()) dao.upsertOutgoingFriendRequests(rows);
+        });
+    }
+
+    void saveOutgoingFriendRequest(ZoloApi.FriendRequestDto request) {
+        if (!isAvailable() || request == null) return;
+        CachedOutgoingFriendRequest row = CachedOutgoingFriendRequest.from(accountId, request);
+        if (row != null) dao.upsertOutgoingFriendRequests(Collections.singletonList(row));
+    }
+
+    void removeOutgoingFriendRequest(long requestId) {
+        if (isAvailable() && requestId > 0) dao.deleteOutgoingFriendRequest(accountId, requestId);
+    }
+
     LiveData<List<ChatApi.MessageDto>> observeMessages(long conversationId) {
         MediatorLiveData<List<ChatApi.MessageDto>> result = new MediatorLiveData<>();
         final List<CachedMessage>[] confirmed = new List[]{Collections.emptyList()};

@@ -435,10 +435,18 @@ final class ZoloApi {
                 userId, category, details)));
     }
 
-    void sendFriendRequest(long targetUserId, String source, @Nullable String message)
+    FriendRequestDto sendFriendRequest(long targetUserId, String source, @Nullable String message)
             throws IOException {
-        executeAuthenticated(() -> service.sendFriendRequest(
+        FriendRequestCreated created = executeAuthenticated(() -> service.sendFriendRequest(
                 new SendFriendRequest(targetUserId, source, message)));
+        FriendRequestDto request = new FriendRequestDto();
+        if (created != null) {
+            request.id = created.id;
+            request.createdAt = created.createdAt;
+        }
+        request.source = source;
+        request.message = message;
+        return request;
     }
 
     void acceptFriendRequest(long requestId) throws IOException {
@@ -738,7 +746,7 @@ final class ZoloApi {
         Call<Envelope<JsonElement>> reportUser(@Body ReportUserRequest request);
 
         @POST("friends/requests")
-        Call<Envelope<JsonElement>> sendFriendRequest(@Body SendFriendRequest request);
+        Call<Envelope<FriendRequestCreated>> sendFriendRequest(@Body SendFriendRequest request);
 
         @POST("friends/requests/{id}/accept")
         Call<Envelope<JsonElement>> acceptRequest(@Path("id") long requestId);
@@ -922,6 +930,11 @@ final class ZoloApi {
             this.source = source;
             this.message = message;
         }
+    }
+
+    static final class FriendRequestCreated {
+        long id;
+        String createdAt;
     }
 
     static final class ProfileUpdate {

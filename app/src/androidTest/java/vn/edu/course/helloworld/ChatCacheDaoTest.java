@@ -61,6 +61,26 @@ public class ChatCacheDaoTest {
         }
     }
 
+    @Test
+    public void outgoingFriendRequestsRemainCachedAndAreAccountScoped() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ChatDatabase database = Room.inMemoryDatabaseBuilder(context, ChatDatabase.class).build();
+        try {
+            CachedOutgoingFriendRequest alice = outgoingRequest(11, 91, 27, "Bảo Trân");
+            CachedOutgoingFriendRequest anotherAlice = outgoingRequest(11, 92, 28, "Hà Linh");
+            CachedOutgoingFriendRequest bob = outgoingRequest(22, 91, 29, "Minh Nguyễn");
+            database.chatCacheDao().upsertOutgoingFriendRequests(Arrays.asList(alice, anotherAlice, bob));
+
+            List<CachedOutgoingFriendRequest> saved = database.chatCacheDao().outgoingFriendRequests(11);
+            assertEquals(2, saved.size());
+            assertEquals("Bảo Trân", saved.get(1).addresseeDisplayName);
+            assertEquals(1, database.chatCacheDao().outgoingFriendRequests(22).size());
+            assertEquals(27, database.chatCacheDao().outgoingFriendRequests(11).get(1).addresseeId);
+        } finally {
+            database.close();
+        }
+    }
+
     private static CachedConversation conversation(long accountId, long id, long otherMemberId) {
         CachedConversation row = new CachedConversation();
         row.accountId = accountId;
@@ -78,6 +98,17 @@ public class ChatCacheDaoTest {
         row.conversationId = conversationId;
         row.content = "Tin đã lưu " + id;
         row.type = "TEXT";
+        return row;
+    }
+
+    private static CachedOutgoingFriendRequest outgoingRequest(long accountId, long id,
+                                                               long addresseeId, String name) {
+        CachedOutgoingFriendRequest row = new CachedOutgoingFriendRequest();
+        row.accountId = accountId;
+        row.id = id;
+        row.addresseeId = addresseeId;
+        row.addresseeDisplayName = name;
+        row.createdAt = "2026-12-12T00:00:00Z";
         return row;
     }
 }
