@@ -54,7 +54,9 @@ public class AdaptiveNavigationTest {
         while(android.os.SystemClock.uptimeMillis()<deadline) {
             java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
             instrumentation.runOnMainSync(()->ready.set(condition.getAsBoolean()));
-            if(ready.get()) {instrumentation.waitForIdleSync(); return;}
+            // Dynamic Chat/Room/Socket rendering may continuously enqueue work;
+            // the explicit state predicate is the completion condition here.
+            if(ready.get()) return;
             Thread.sleep(100);
         }
         StringBuilder state=new StringBuilder();
@@ -77,7 +79,8 @@ public class AdaptiveNavigationTest {
     }
     private boolean embedded(Activity a) { return a!=null&&ActivityEmbeddingController.getInstance(context).isActivityEmbedded(a); }
     private void capture(String name) throws Exception {
-        Thread.sleep(400); instrumentation.waitForIdleSync();
+        // Let the last layout/draw finish without waiting for a perpetually active Chat.
+        Thread.sleep(400);
         Bitmap bitmap=instrumentation.getUiAutomation().takeScreenshot(); assertNotNull(bitmap);
         File directory=new File(context.getExternalFilesDir(null),"adaptive/navigation"); assertTrue(directory.exists()||directory.mkdirs());
         try(FileOutputStream output=new FileOutputStream(new File(directory,name+".png"))) {bitmap.compress(Bitmap.CompressFormat.PNG,100,output);}
