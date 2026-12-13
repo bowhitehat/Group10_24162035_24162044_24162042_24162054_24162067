@@ -36,6 +36,7 @@ public class HomeActivity extends AppCompatActivity {
 
     private ActivityHomeBinding binding;
     private ZoloApi api;
+    private ChatCacheRepository chatCache;
     private FriendAdapter friendAdapter;
     private FriendRequestAdapter requestAdapter;
     private OutgoingFriendRequestAdapter outgoingAdapter;
@@ -69,11 +70,21 @@ public class HomeActivity extends AppCompatActivity {
         }
         binding = ActivityHomeBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        chatCache = new ChatCacheRepository(this, api.getAccessToken());
+        chatCache.observeOutgoingFriendRequests().observe(this, cached -> {
+            if (!isUsable()) return;
+            outgoingRequests = cached == null ? Collections.emptyList() : cached;
+            renderDashboard();
+        });
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         setupContactLists();
         setupNavigation(savedInstanceState);
         setupSearchAndFilters();
         setupPushNotifications();
+        if (HistoryPinState.shouldPrompt(this, api.getAccessToken())) {
+            HistoryPinState.markPrompted(this, api.getAccessToken());
+            startActivity(new Intent(this, HistoryPinActivity.class));
+        }
 
         binding.openUniSpaceButton.setOnClickListener(view ->
                 startActivity(new Intent(this, UniSpaceActivity.class)));
@@ -258,6 +269,7 @@ public class HomeActivity extends AppCompatActivity {
                 List<ZoloApi.UserDto> loadedFriends = api.friends();
                 List<ZoloApi.FriendRequestDto> loadedRequests = api.incomingRequests();
                 List<ZoloApi.FriendRequestDto> loadedOutgoing = api.outgoingRequests();
+                chatCache.replaceOutgoingFriendRequests(loadedOutgoing);
                 List<ZoloApi.UserDto> loadedSuggestions = api.friendSuggestions();
                 List<ZoloApi.NotificationDto> loadedNotifications = api.notifications();
                 ZoloApi.UserDto loadedProfile = api.me();
@@ -290,7 +302,10 @@ public class HomeActivity extends AppCompatActivity {
         requestActionInProgress = true;
         ZoloApi.IO.execute(() -> {
             try {
-                api.sendFriendRequest(user.id, "USERNAME", getString(R.string.tv1_home_suggestion_note));
+                ZoloApi.FriendRequestDto sent = api.sendFriendRequest(user.id, "USERNAME",
+                        getString(R.string.tv1_home_suggestion_note));
+                sent.addressee = user;
+                chatCache.saveOutgoingFriendRequest(sent);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
@@ -349,6 +364,7 @@ public class HomeActivity extends AppCompatActivity {
         ZoloApi.IO.execute(() -> {
             try {
                 api.cancelFriendRequest(requestId);
+                chatCache.removeOutgoingFriendRequest(requestId);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
@@ -499,6 +515,7 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void showSection(int itemId) {
+        binding.homeRoot.post(binding.homeRoot::syncSelection);
         binding.messagesContent.setVisibility(itemId == R.id.nav_messages ? View.VISIBLE : View.GONE);
         binding.contactsContent.setVisibility(itemId == R.id.nav_contacts ? View.VISIBLE : View.GONE);
         binding.profileContent.setVisibility(itemId == R.id.nav_profile ? View.VISIBLE : View.GONE);

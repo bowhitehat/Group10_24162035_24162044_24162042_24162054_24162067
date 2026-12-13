@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_pin_title">PIN đồng bộ tin nhắn</string>
+    <string name="history_pin_explanation">Nhập PIN để đồng bộ tin nhắn trước lần đăng nhập này. Bỏ qua vẫn nhắn và nhận tin mới bình thường. Lịch sử cũ không bị xóa.</string>
+    <string name="history_pin_loading">Đang kiểm tra…</string>
+    <string name="history_pin_later">Để sau / Quay lại</string>
+    <string name="history_pin_setup_description">Bạn chưa có PIN. Xác nhận mật khẩu tài khoản và tạo PIN 6 số để bảo vệ lịch sử ở các lần đăng nhập sau.</string>
+    <string name="history_pin_unlocked_description">Phiên này đã được mở lịch sử. Bạn có thể đổi PIN bằng PIN hiện tại.</string>
+    <string name="history_pin_locked_description">Lịch sử cũ đang khóa trên phiên đăng nhập này.</string>
+    <string name="history_pin_password">Mật khẩu tài khoản hiện tại</string>
+    <string name="history_pin_old">PIN hiện tại</string>
+    <string name="history_pin_enter">Nhập PIN 6 số</string>
+    <string name="history_pin_new">PIN mới (6 số)</string>
+    <string name="history_pin_confirm">Nhập lại PIN mới</string>
+    <string name="history_pin_create">Tạo PIN và đồng bộ lịch sử</string>
+    <string name="history_pin_change">Đổi PIN</string>
+    <string name="history_pin_restore">Nhập PIN để đồng bộ tin nhắn cũ</string>
+    <string name="history_pin_forgot_hint">Quên PIN? Bạn vẫn có thể nhắn tin mới. Hiện chưa hỗ trợ đặt lại PIN; đừng xóa lịch sử hoặc dữ liệu tài khoản.</string>
+    <string name="history_pin_six_digits">PIN phải gồm đúng 6 chữ số</string>
+    <string name="history_pin_mismatch">Hai PIN không trùng nhau</string>
+    <string name="history_pin_success">Đã mở lịch sử. Mở hội thoại để đồng bộ tin nhắn cũ.</string>
+    <string name="history_pin_rate_limit">Nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.</string>
+    <string name="history_pin_wrong">PIN không đúng. Vui lòng thử lại.</string>
+    <string name="history_pin_password_wrong">Mật khẩu tài khoản không đúng.</string>
+    <string name="history_pin_exists">Tài khoản đã có PIN. Quay lại và mở màn hình này để nhập PIN.</string>
+    <string name="history_pin_error">Không thể kiểm tra PIN. Kiểm tra kết nối và thử lại.</string>
+</resources>

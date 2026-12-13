@@ -25,9 +25,17 @@ final class ChatCacheRepository {
     private final ChatDatabase database;
     private final ChatCacheDao dao;
     private final long accountId;
+    private final Context context;
+    private final String accessToken;
 
     ChatCacheRepository(Context context, String accessToken) {
-        database = ChatDatabase.get(context);
+        this(context, accessToken, ChatDatabase.get(context));
+    }
+
+    ChatCacheRepository(Context context, String accessToken, ChatDatabase database) {
+        this.context = context.getApplicationContext();
+        this.accessToken = accessToken;
+        this.database = database;
         dao = database.chatCacheDao();
         accountId = accountIdFromToken(accessToken);
     }
@@ -35,7 +43,50 @@ final class ChatCacheRepository {
     boolean isAvailable() { return accountId > 0; }
 
     LiveData<List<CachedConversation>> observeConversations() {
-        return dao.observeConversations(accountId);
+        MediatorLiveData<List<CachedConversation>> result = new MediatorLiveData<>();
+        final List<CachedConversation>[] latest = new List[]{Collections.emptyList()};
+        Runnable publish = () -> {
+            List<CachedConversation> visible = new ArrayList<>();
+            for (CachedConversation row : latest[0]) visible.add(visibleConversation(row));
+            result.setValue(visible);
+        };
+        result.addSource(dao.observeConversations(accountId), rows -> {
+            latest[0] = rows == null ? Collections.emptyList() : rows; publish.run();
+        });
+        result.addSource(HistoryPinState.changes, ignored -> publish.run());
+        return result;
+    }
+
+    LiveData<List<ZoloApi.FriendRequestDto>> observeOutgoingFriendRequests() {
+        return Transformations.map(dao.observeOutgoingFriendRequests(accountId), rows -> {
+            List<ZoloApi.FriendRequestDto> requests = new ArrayList<>();
+            if (rows != null) for (CachedOutgoingFriendRequest row : rows) requests.add(row.toDto());
+            return requests;
+        });
+    }
+
+    /** Call on a background thread; the server remains authoritative for pending requests. */
+    void replaceOutgoingFriendRequests(List<ZoloApi.FriendRequestDto> requests) {
+        if (!isAvailable()) return;
+        List<CachedOutgoingFriendRequest> rows = new ArrayList<>();
+        if (requests != null) for (ZoloApi.FriendRequestDto request : requests) {
+            CachedOutgoingFriendRequest row = CachedOutgoingFriendRequest.from(accountId, request);
+            if (row != null) rows.add(row);
+        }
+        database.runInTransaction(() -> {
+            dao.clearOutgoingFriendRequests(accountId);
+            if (!rows.isEmpty()) dao.upsertOutgoingFriendRequests(rows);
+        });
+    }
+
+    void saveOutgoingFriendRequest(ZoloApi.FriendRequestDto request) {
+        if (!isAvailable() || request == null) return;
+        CachedOutgoingFriendRequest row = CachedOutgoingFriendRequest.from(accountId, request);
+        if (row != null) dao.upsertOutgoingFriendRequests(Collections.singletonList(row));
+    }
+
+    void removeOutgoingFriendRequest(long requestId) {
+        if (isAvailable() && requestId > 0) dao.deleteOutgoingFriendRequest(accountId, requestId);
     }
 
     LiveData<List<ChatApi.MessageDto>> observeMessages(long conversationId) {
@@ -45,24 +96,38 @@ final class ChatCacheRepository {
         Runnable publish = () -> {
             List<ChatApi.MessageDto> messages = new ArrayList<>();
             Set<String> confirmedIds = new HashSet<>();
-            for (CachedMessage row : confirmed[0]) { messages.add(row.toDto()); if (row.clientMessageId != null) confirmedIds.add(row.clientMessageId); }
-            for (PendingMessage row : pending[0]) if (!confirmedIds.contains(row.clientMessageId)) messages.add(row.toDto());
+            for (CachedMessage row : confirmed[0]) { if (row.id <= minimumMessageId()) continue; messages.add(row.toDto()); if (row.clientMessageId != null) confirmedIds.add(row.clientMessageId); }
+            for (PendingMessage row : pending[0]) if (pendingVisible(row) && !confirmedIds.contains(row.clientMessageId)) messages.add(row.toDto());
             result.setValue(messages);
         };
         result.addSource(dao.observeMessages(accountId, conversationId), rows -> { confirmed[0] = rows == null ? Collections.emptyList() : rows; publish.run(); });
         result.addSource(dao.observePendingMessages(accountId, conversationId), rows -> { pending[0] = rows == null ? Collections.emptyList() : rows; publish.run(); });
+        result.addSource(HistoryPinState.changes, ignored -> publish.run());
         return result;
     }
 
     void enqueue(PendingMessage message) { if (isAvailable()) dao.upsertPending(message); }
-    List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? dao.pendingMessages(accountId, conversationId) : Collections.emptyList(); }
-    List<PendingMessage> pendingOutboxMessages() { return isAvailable() ? dao.pendingOutboxMessages(accountId) : Collections.emptyList(); }
-    Long nextOutboxHeadAttemptAt() { return isAvailable() ? dao.nextOutboxHeadAttemptAt(accountId) : null; }
+    List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? visiblePending(dao.pendingMessages(accountId, conversationId)) : Collections.emptyList(); }
+    List<PendingMessage> pendingOutboxMessages() { return isAvailable() ? visiblePending(dao.pendingOutboxMessages(accountId)) : Collections.emptyList(); }
+    Long nextOutboxHeadAttemptAt() {
+        if (!isAvailable()) return null;
+        if (!HistoryPinState.locked(context, accessToken)) return dao.nextOutboxHeadAttemptAt(accountId);
+        Long next = null;
+        Set<Long> heads = new HashSet<>();
+        for (PendingMessage row : pendingOutboxMessages()) {
+            if (heads.add(row.conversationId)) next = next == null
+                    ? row.nextAttemptAtEpoch : Math.min(next, row.nextAttemptAtEpoch);
+        }
+        return next;
+    }
     void markSending(PendingMessage message) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_SENDING, message.retryCount + 1, null); }
     void markPending(PendingMessage message, String error, long nextAttemptAtEpoch) { dao.schedulePending(accountId, message.clientMessageId, message.retryCount + 1, error, nextAttemptAtEpoch); }
     void markFailed(PendingMessage message, String error) { dao.updatePendingState(accountId, message.clientMessageId, PendingMessage.STATE_FAILED, message.retryCount + 1, error); }
     void markUploaded(PendingMessage message, String content, long attachmentId) { dao.markPendingUploaded(accountId, message.clientMessageId, content, attachmentId); }
-    PendingMessage pendingMessage(String clientMessageId) { return isAvailable() ? dao.pendingMessage(accountId, clientMessageId) : null; }
+    PendingMessage pendingMessage(String clientMessageId) {
+        PendingMessage row = isAvailable() ? dao.pendingMessage(accountId, clientMessageId) : null;
+        return row != null && pendingVisible(row) ? row : null;
+    }
     void retryPending(String clientMessageId) { if (isAvailable()) dao.retryPending(accountId, clientMessageId); }
     void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
     long accountId() { return accountId; }
@@ -71,7 +136,7 @@ final class ChatCacheRepository {
     ChatApi.ConversationDto directConversation(long targetUserId) {
         if (!isAvailable() || targetUserId <= 0) return null;
         CachedConversation row = dao.directConversation(accountId, targetUserId);
-        return row == null ? null : row.toDto();
+        return row == null ? null : visibleConversation(row).toDto();
     }
 
     void saveConversation(ChatApi.ConversationDto conversation) {
@@ -123,8 +188,32 @@ final class ChatCacheRepository {
         if (!isAvailable()) return Collections.emptyList();
         List<CachedMessage> rows = dao.recentMessages(accountId, conversationId, limit);
         List<ChatApi.MessageDto> messages = new ArrayList<>();
-        for (int i = rows.size() - 1; i >= 0; i--) messages.add(rows.get(i).toDto());
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            if (rows.get(i).id > minimumMessageId()) messages.add(rows.get(i).toDto());
+        }
         return messages;
+    }
+
+    private boolean pendingVisible(PendingMessage row) {
+        return !HistoryPinState.locked(context, accessToken)
+                || row.createdAtEpoch >= HistoryPinState.startedAt(accessToken);
+    }
+
+    private List<PendingMessage> visiblePending(List<PendingMessage> rows) {
+        List<PendingMessage> result = new ArrayList<>();
+        for (PendingMessage row : rows) if (pendingVisible(row)) result.add(row);
+        return result;
+    }
+
+    long minimumMessageId() { return HistoryPinState.minimum(context, accessToken); }
+
+    private CachedConversation visibleConversation(CachedConversation row) {
+        if (row.lastMessageId <= 0 || row.lastMessageId > minimumMessageId()) return row;
+        ChatApi.ConversationDto dto = row.toDto();
+        dto.lastMessage = null;
+        dto.lastMessageAt = null;
+        dto.unreadCount = 0;
+        return CachedConversation.from(accountId, dto);
     }
 
     static long accountIdFromToken(String token) {

@@ -1,7 +1,8 @@
+import { historyScope } from '../services/history-pin-service.js';
 import jwt from 'jsonwebtoken';
 import { ApiError } from '../utils/api-error.js';
 
-export function requireAuth({ config, repository }) {
+export function requireAuth({ config, repository, historyPinService }) {
   return async (request, _response, next) => {
     try {
       const authorization = request.headers.authorization ?? '';
@@ -32,7 +33,8 @@ export function requireAuth({ config, repository }) {
       }
 
       request.auth = { userId: Number(payload.sub), sessionId: Number(payload.sid) };
-      next();
+      const history = await historyPinService?.status(request.auth.userId, request.auth.sessionId);
+      historyScope.run(history ?? { minMessageId: 0 }, next);
     } catch (error) {
       next(error);
     }

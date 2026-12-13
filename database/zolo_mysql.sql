@@ -1018,3 +1018,17 @@ DELIMITER ;
 -- UPDATE auth_sessions
 -- SET revoked_at = CURRENT_TIMESTAMP(3)
 -- WHERE user_id = ? AND id <> ? AND revoked_at IS NULL;
+
+-- Per-account history PIN and per-login history authorization. No message is deleted.
+CREATE TABLE IF NOT EXISTS chat_history_pins (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  pin_hash VARCHAR(255) NOT NULL,
+  failed_attempts INT NOT NULL DEFAULT 0,
+  locked_until DATETIME(3) NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS chat_history_sessions (
+  session_id BIGINT UNSIGNED PRIMARY KEY,
+  cutoff_message_id BIGINT UNSIGNED NOT NULL,
+  unlocked BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB;

@@ -7,7 +7,8 @@
     android:background="@color/zolo_background"
     android:fillViewport="true">
 
-    <LinearLayout
+    <vn.edu.course.helloworld.AdaptiveColumn
+        android:layout_gravity="center_horizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
@@ -62,21 +63,27 @@
             android:textColor="@color/zolo_text_secondary"
             android:textSize="15sp" />
 
-        <LinearLayout
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="34dp"
+            android:fillViewport="true"
+            android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="horizontal"
             android:weightSum="6">
 
-            <EditText android:id="@+id/otp1" style="@style/OtpDigit" />
-            <EditText android:id="@+id/otp2" style="@style/OtpDigit" />
-            <EditText android:id="@+id/otp3" style="@style/OtpDigit" />
-            <EditText android:id="@+id/otp4" style="@style/OtpDigit" />
-            <EditText android:id="@+id/otp5" style="@style/OtpDigit" />
-            <EditText android:id="@+id/otp6" style="@style/OtpDigit" />
+            <EditText android:id="@+id/otp1" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
+            <EditText android:id="@+id/otp2" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
+            <EditText android:id="@+id/otp3" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
+            <EditText android:id="@+id/otp4" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
+            <EditText android:id="@+id/otp5" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
+            <EditText android:id="@+id/otp6" style="@style/Widget.Zolo.AdaptiveOtpDigit" />
         </LinearLayout>
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/otpError"
@@ -165,5 +172,5 @@
             android:text="@string/tv1_otp_help"
             android:textColor="@color/zolo_text_secondary"
             android:textSize="12sp" />
-    </LinearLayout>
+    </vn.edu.course.helloworld.AdaptiveColumn>
 </ScrollView>

@@ -29,7 +29,7 @@ function corsOptions(origins) {
 export function createApp(container) {
   const app = express();
   const { config, repository, authService, userService, friendService, spaceService, chatService, mediaService, callService } = container;
-  const requireAuth = createRequireAuth({ config, repository });
+  const requireAuth = createRequireAuth({ config, repository, historyPinService: container.historyPinService });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -39,6 +39,15 @@ export function createApp(container) {
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
   app.use(cors(corsOptions(config.corsOrigins)));
+  // A profile save may contain two bounded 320 KB images encoded as base64.
+  // Keep the existing 512 KB limit for every other endpoint, including TV4.
+  const profileJson = express.json({ limit: '1mb' });
+  app.use((request, response, next) => {
+    if (request.method === 'PATCH' && request.path === '/api/v1/me') {
+      return profileJson(request, response, next);
+    }
+    return next();
+  });
   app.use(express.json({ limit: '512kb' }));
 
   const uploadDir = container.spaceIconStore?.directory ?? resolve(process.cwd(), 'uploads');
@@ -89,7 +98,7 @@ export function createApp(container) {
     });
   });
 
-  app.use('/api/v1/auth', createAuthRouter({ authService, requireAuth }));
+  app.use('/api/v1/auth', createAuthRouter({ authService, requireAuth, historyPinService: container.historyPinService }));
   app.use('/api/v1/collaboration/groups', createCollaborationRouter({
     collaboration: container.collaboration, requireAuth,
   }));

@@ -40,6 +40,7 @@ public class RegisterActivity extends AppCompatActivity {
         api = ZoloApi.get(this);
 
         binding.backButton.setOnClickListener(view -> finish());
+        binding.readPolicyButton.setOnClickListener(view -> startActivity(new Intent(this, PolicyActivity.class)));
         binding.createAccountButton.setOnClickListener(view -> createAccount());
     }
 

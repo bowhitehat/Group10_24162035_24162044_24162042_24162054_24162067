@@ -1,0 +1,12 @@
+<resources>
+    <string name="location_attach_file">Photo, video, audio or file</string>
+    <string name="location_current">Current location</string>
+    <string name="location_permission_reason">Allow location access to create a map link. You can review it before sending. Approximate location also works.</string>
+    <string name="location_denied">Location permission was not granted. You can still chat or paste a map link. If permission was denied repeatedly, enable it in app settings.</string>
+    <string name="location_enable">Enable location services in Settings, then select Current location again.</string>
+    <string name="location_settings">Open Settings</string>
+    <string name="location_unavailable">Location is unavailable. Check location services and try again.</string>
+    <string name="location_loading">Getting location…</string>
+    <string name="location_preview">%1$s\nAccuracy: about %2$d m. This is a snapshot of your location, not live tracking. The link will be added to your draft for you to send.</string>
+    <string name="location_insert">Add to message</string>
+</resources>

@@ -20,11 +20,12 @@ function addDays(days) {
 }
 
 export class AuthService {
-  constructor({ repository, otpProvider, config, notificationService = null }) {
+  constructor({ repository, otpProvider, config, notificationService = null, historyPinService = null }) {
     this.repository = repository;
     this.otpProvider = otpProvider;
     this.config = config;
     this.notificationService = notificationService;
+    this.historyPinService = historyPinService;
   }
 
   async requestRegistrationOtp({ destination, channel, requestIp }) {
@@ -256,8 +257,10 @@ export class AuthService {
     const nextRefreshToken = generateRefreshToken();
     const expiresAt = addDays(this.config.jwt.refreshTtlDays);
     await this.repository.rotateSession(session.id, sha256(nextRefreshToken), expiresAt);
+    const history = await this.historyPinService?.status(user.id, session.id);
     return {
-      accessToken: this.signAccessToken(user.id, session.id),
+      history,
+      accessToken: this.signAccessToken(user.id, session.id, history),
       refreshToken: nextRefreshToken,
       accessTokenExpiresIn: this.config.jwt.accessTtl,
       refreshTokenExpiresAt: expiresAt.toISOString(),
@@ -334,8 +337,11 @@ export class AuthService {
       refreshTokenHash: sha256(refreshToken),
       expiresAt,
     });
+    await this.historyPinService?.beginSession(session.id);
+    const history = await this.historyPinService?.status(user.id, session.id);
     const result = {
-      accessToken: this.signAccessToken(user.id, session.id),
+      history,
+      accessToken: this.signAccessToken(user.id, session.id, history),
       refreshToken,
       accessTokenExpiresIn: this.config.jwt.accessTtl,
       refreshTokenExpiresAt: expiresAt.toISOString(),
@@ -352,9 +358,10 @@ export class AuthService {
     return result;
   }
 
-  signAccessToken(userId, sessionId) {
+  signAccessToken(userId, sessionId, history) {
     return jwt.sign(
-      { sub: String(userId), sid: String(sessionId), scope: 'access' },
+      { sub: String(userId), sid: String(sessionId), scope: 'access',
+        ...(history ? { hmin: history.minMessageId, hlocked: !history.unlocked, hstart: history.startedAtEpoch } : {}) },
       this.config.jwt.accessSecret,
       { expiresIn: this.config.jwt.accessTtl, issuer: 'zolo-api', audience: 'zolo-android' },
     );

@@ -2,6 +2,8 @@ package vn.edu.course.helloworld;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
+import android.os.ParcelFileDescriptor;
 import androidx.test.core.app.ActivityScenario;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -28,7 +30,6 @@ import android.os.Handler;
 import android.os.Looper;
 import io.socket.client.Socket;
 import static androidx.test.espresso.Espresso.onView;
-import static androidx.test.espresso.Espresso.pressBackUnconditionally;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.longClick;
 import static androidx.test.espresso.action.ViewActions.scrollTo;
@@ -87,20 +88,21 @@ public class CollaborationSharedIntegrationTest {
 
     @Test public void homeUniSpaceCollaborationUsesMainSession() throws Exception {
         JSONObject space = newSpace();
-        try (ActivityScenario<HomeActivity> home = ActivityScenario.launch(HomeActivity.class)) {
-            onView(withId(R.id.nav_messages)).perform(click());
+        context.startActivity(new Intent(context, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        {
+            onView(allOf(withId(R.id.nav_messages), isDisplayed())).perform(click());
             onView(withId(R.id.openUniSpaceButton)).perform(scrollTo(), click());
-            waitForText(space.getString("name"));
-            onView(withText(space.getString("name"))).perform(scrollTo(), click());
-            waitForText("Mở Cộng tác");
-            onView(withText("Mở Cộng tác")).perform(scrollTo(), click());
+            openUniSpaceScrollItem(space.getString("name"));
+            openUniSpaceScrollItem("Mở Cộng tác");
             waitForText(space.getString("name"));
             onView(withText("Đăng nhập Cộng tác")).check(doesNotExist());
             onView(withText("Đang dùng chung phiên đăng nhập Zolo")).check(doesNotExist());
-            pressBackUnconditionally();
+            pressSystemBack();
             waitForText("UniSpace của bạn");
-            pressBackUnconditionally();
+            pressSystemBack();
             waitForText("Mở Cộng tác");
+            pressSystemBack();
+            instrumentation.waitForIdleSync();
         }
     }
 
@@ -171,7 +173,7 @@ public class CollaborationSharedIntegrationTest {
                         throw new AssertionError("Source navigation after Room update: " + position.get(), missingSource);
                     }
                     onView(withText(text)).check(matches(isDescendantOfA(isActivated())));
-                    pressBackUnconditionally();
+                    instrumentation.runOnMainSync(() -> sourceChat.getOnBackPressedDispatcher().onBackPressed());
                     instrumentation.waitForIdleSync();
                     instrumentation.runOnMainSync(() -> {
                         CollaborationViewModel model = new ViewModelProvider(collaboration).get(CollaborationViewModel.class);
@@ -211,7 +213,11 @@ public class CollaborationSharedIntegrationTest {
                 waitForText(text);
                 instrumentation.runOnMainSync(() -> assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED,
                         sourceScreen.getLifecycle().getCurrentState()));
-                pressBackUnconditionally();
+                pressSystemBack();
+                // A shell Back event is asynchronous: ActivityScenario can still
+                // expose the original stopped Activity before it resumes. Wait
+                // for the same instance, not a replacement Chat or a fixed sleep.
+                waitForOriginalChatResume(originalScreen.get(), sourceScreen);
                 original.onActivity(screen -> {
                     assertSame(originalScreen.get(), screen);
                     assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, screen.getLifecycle().getCurrentState());
@@ -400,6 +406,30 @@ public class CollaborationSharedIntegrationTest {
         assertTrue("Shared socket should connect", socket.connected());
     }
 
+    /** The UniSpace list is scrollable: wait for the actual row to be bound, then
+     * bring it into the viewport and require it to be visible before clicking.
+     * Requiring visibility before scrollTo deadlocks on smaller CI screens. */
+    private void openUniSpaceScrollItem(String text) throws Exception {
+        org.hamcrest.Matcher<android.view.View> item = allOf(withText(text),
+                isDescendantOfA(withId(R.id.spaceScroll)), withEffectiveVisibility(Visibility.VISIBLE));
+        long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
+        AtomicBoolean bound = new AtomicBoolean();
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            onView(isRoot()).check((root, error) -> {
+                if (error != null) throw error;
+                bound.set(hasDescendant(item).matches(root));
+            });
+            if (bound.get()) {
+                onView(item).perform(scrollTo()).check(matches(isDisplayed())).perform(click());
+                return;
+            }
+            Thread.sleep(100);
+        }
+        // Keep the failing assertion and Espresso hierarchy for a real missing row.
+        onView(item).check(matches(isDisplayed()));
+        fail("UniSpace item did not become available within 15 seconds: " + text);
+    }
+
     private void waitForText(String text) throws Exception {
         long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
         AtomicBoolean visible = new AtomicBoolean();
@@ -414,5 +444,34 @@ public class CollaborationSharedIntegrationTest {
             Thread.sleep(100);
         }
         fail("Text must become visible within 15 seconds: " + text);
+    }
+
+    private void waitForOriginalChatResume(ChatActivity original, ChatActivity source) throws Exception {
+        long deadline = android.os.SystemClock.uptimeMillis() + 15_000;
+        AtomicBoolean ready = new AtomicBoolean();
+        AtomicReference<String> states = new AtomicReference<>();
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            instrumentation.runOnMainSync(() -> {
+                androidx.lifecycle.Lifecycle.State originalState = original.getLifecycle().getCurrentState();
+                androidx.lifecycle.Lifecycle.State sourceState = source.getLifecycle().getCurrentState();
+                states.set("original=" + originalState + ", source=" + sourceState
+                        + ", sourceFinishing=" + source.isFinishing());
+                ready.set(originalState == androidx.lifecycle.Lifecycle.State.RESUMED
+                        && !original.isFinishing() && !original.isDestroyed()
+                        && sourceState == androidx.lifecycle.Lifecycle.State.DESTROYED);
+            });
+            if (ready.get()) return;
+            Thread.sleep(100);
+        }
+        fail("Back must finish the source Chat and resume the original instance within 15 seconds: "
+                + states.get());
+    }
+
+    private void pressSystemBack() throws Exception {
+        try (ParcelFileDescriptor fd = instrumentation.getUiAutomation().executeShellCommand("input keyevent KEYCODE_BACK");
+             ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+            byte[] buffer = new byte[256];
+            while (input.read(buffer) != -1) { /* Drain the shell process output. */ }
+        }
     }
 }

@@ -37,6 +37,8 @@ public class SecurityActivity extends AppCompatActivity {
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api = ZoloApi.get(this);
 
+        binding.historyPinSecurityButton.setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryPinActivity.class)));
         binding.backButton.setOnClickListener(view -> finish());
         binding.personalInfoCard.setOnClickListener(view ->
                 startActivity(new Intent(this, EditProfileActivity.class)));

@@ -46,7 +46,7 @@
             <ScrollView android:id="@+id/spaceScroll" android:layout_width="match_parent" android:layout_height="0dp"
                 android:layout_weight="1" android:clipToPadding="false" android:fillViewport="true"
                 android:paddingHorizontal="16dp" android:paddingBottom="24dp">
-                <LinearLayout android:id="@+id/spaceContent" android:layout_width="match_parent"
+                <vn.edu.course.helloworld.AdaptiveReadingColumn android:layout_gravity="center_horizontal" android:id="@+id/spaceContent" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:orientation="vertical"/>
             </ScrollView>
         </LinearLayout>

@@ -1,4 +1,5 @@
-﻿import { createPool } from './db/pool.js';
+﻿import { HistoryPinService } from './services/history-pin-service.js';
+import { createPool } from './db/pool.js';
 import { MemoryRepository } from './repositories/memory-repository.js';
 import { MySqlRepository } from './repositories/mysql-repository.js';
 import { OtpProvider } from './providers/otp-provider.js';
@@ -27,6 +28,7 @@ export function createContainer(config, overrides = {}) {
     : new MySqlSpaceRepository(repository.pool, {
       includeCollaborationGroups: config.collaboration.unispaceEnabled,
     }));
+  const historyPinService = new HistoryPinService(repository);
   const otpProvider = overrides.otpProvider ?? new OtpProvider(config);
   const fcmProvider = overrides.fcmProvider ?? new FcmProvider(config);
   const notificationService = new NotificationService(repository, fcmProvider);
@@ -46,7 +48,8 @@ export function createContainer(config, overrides = {}) {
     config,
     repository,
     otpProvider,
-    authService: new AuthService({ repository, otpProvider, config, notificationService }),
+    historyPinService,
+    authService: new AuthService({ repository, otpProvider, config, notificationService, historyPinService }),
     userService: new UserService(repository),
     friendService,
     notificationService,

@@ -60,6 +60,7 @@ public class CollaborationActivity extends AppCompatActivity {
     private static final ZoneId TASK_TIME_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter TASK_DATE_LABEL = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
     private ActivityCollaborationBinding binding;
+    private String selectedPollKey, selectedTaskKey;
     private CollaborationViewModel model;
     private long shownGroupId;
     private AlertDialog draftDialog;
@@ -99,6 +100,8 @@ public class CollaborationActivity extends AppCompatActivity {
             pendingVotePollId = savedInstanceState.getLong("ui.pending_vote");
             failedVotePollId = savedInstanceState.getLong("ui.failed_vote");
             shownGroupId = savedInstanceState.getLong("ui.shown_group");
+            selectedPollKey = savedInstanceState.getString("ui.selected_poll");
+            selectedTaskKey = savedInstanceState.getString("ui.selected_task");
         }
         if (pendingVotePollId != 0 && !Boolean.TRUE.equals(model.busy().getValue())) {
             failedVotePollId = pendingVotePollId; pendingVotePollId = 0;
@@ -321,14 +324,30 @@ public class CollaborationActivity extends AppCompatActivity {
                 R.drawable.ic_poll, group.optBoolean("canCreatePoll", true) ? this::newPoll : null);
         if (!channelAvailable) label(card(content), getString(R.string.collab_poll_channel_unavailable), 15);
         if (polls.length() == 0) compactEmptyState(card(content), getString(R.string.collab_empty_polls), getString(R.string.collab_empty_polls_help));
-        for (int i = 0; i < polls.length(); i++) renderPoll(content, polls.optJSONObject(i));
+        AdaptiveDetailLayout pollDetails = new AdaptiveDetailLayout(this, selectedPollKey, key -> selectedPollKey=key);
+        pollDetails.setId(R.id.adaptive_poll_board);
+        content.addView(pollDetails);
+        for (int i = 0; i < polls.length(); i++) {
+            JSONObject poll=polls.optJSONObject(i);
+            LinearLayout holder=new LinearLayout(this); renderPoll(holder,poll);
+            View card=holder.getChildAt(0); holder.removeView(card);
+            pollDetails.addItem(group.optLong("id")+":poll:"+poll.optLong("id"),poll.optString("question"),card);
+        }
 
         JSONArray tasks = group.optJSONArray("tasks");
         if (tasks == null) tasks = new JSONArray();
         sectionHeader(content, getString(R.string.collab_tasks), group.optBoolean("canCreateTask", true) ? getString(R.string.collab_create_task) : null,
                 R.drawable.ic_task, group.optBoolean("canCreateTask", true) ? () -> editTask(null) : null);
         if (tasks.length() == 0) compactEmptyState(card(content), getString(R.string.collab_empty_tasks), getString(R.string.collab_empty_tasks_help));
-        for (int i = 0; i < tasks.length(); i++) renderTask(content, tasks.optJSONObject(i));
+        AdaptiveDetailLayout taskDetails = new AdaptiveDetailLayout(this, selectedTaskKey, key -> selectedTaskKey=key);
+        taskDetails.setId(R.id.adaptive_task_board);
+        content.addView(taskDetails);
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task=tasks.optJSONObject(i);
+            LinearLayout holder=new LinearLayout(this); renderTask(holder,task);
+            View card=holder.getChildAt(0); holder.removeView(card);
+            taskDetails.addItem(group.optLong("id")+":task:"+task.optLong("id"),task.optString("title"),card);
+        }
         restoreDraft();
         restoreAuxiliary();
     }
@@ -404,7 +423,9 @@ public class CollaborationActivity extends AppCompatActivity {
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putLong("ui.pending_vote", pendingVotePollId); out.putLong("ui.failed_vote", failedVotePollId);
-        out.putLong("ui.shown_group", shownGroupId); super.onSaveInstanceState(out);
+        out.putLong("ui.shown_group", shownGroupId);
+        out.putString("ui.selected_poll", selectedPollKey); out.putString("ui.selected_task", selectedTaskKey);
+        super.onSaveInstanceState(out);
     }
 
     private void renderTask(LinearLayout parent, JSONObject task) {
@@ -723,6 +744,9 @@ public class CollaborationActivity extends AppCompatActivity {
                     available.right - bars.right, available.bottom - bottom);
         }
         android.view.WindowManager.LayoutParams attributes = window.getAttributes();
+        int width = available.width() / getResources().getDisplayMetrics().density >= 600
+                ? Math.min(available.width(), getResources().getDimensionPixelSize(R.dimen.adaptive_dialog_max_width))
+                : original.width;
         int height = original.height, gravity = original.gravity, y = original.y;
         boolean compact = keyboard && available.height() < dp(240) * getResources().getConfiguration().fontScale;
         View titlePanel = window.findViewById(androidx.appcompat.R.id.topPanel);
@@ -775,8 +799,8 @@ public class CollaborationActivity extends AppCompatActivity {
             height = maxHeight;
             gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; y = gap;
         }
-        if (attributes.height != height || attributes.gravity != gravity || attributes.y != y) {
-            attributes.height = height; attributes.gravity = gravity; attributes.y = y; window.setAttributes(attributes);
+        if (attributes.width != width || attributes.height != height || attributes.gravity != gravity || attributes.y != y) {
+            attributes.width = width; attributes.height = height; attributes.gravity = gravity; attributes.y = y; window.setAttributes(attributes);
             if (compact) window.getDecorView().post(() -> {
                 View focus = window.getCurrentFocus();
                 if (focus instanceof EditText) {

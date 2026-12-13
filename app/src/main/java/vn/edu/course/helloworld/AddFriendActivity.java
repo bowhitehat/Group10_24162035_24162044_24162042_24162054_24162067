@@ -390,8 +390,10 @@ public class AddFriendActivity extends AppCompatActivity {
         setBusy(true);
         ZoloApi.IO.execute(() -> {
             try {
-                api.sendFriendRequest(target.id, selectedSource,
+                ZoloApi.FriendRequestDto sent = api.sendFriendRequest(target.id, selectedSource,
                         message.isEmpty() ? null : message);
+                sent.addressee = target;
+                new ChatCacheRepository(this, api.getAccessToken()).saveOutgoingFriendRequest(sent);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);

@@ -44,10 +44,12 @@ public class ConversationListActivity extends AppCompatActivity {
     private RecyclerView searchResultsRecycler;
 
     private ConvAdapter adapter;
+    private long selectedConversationId;
     private UserSearchAdapter searchAdapter;
     private ChatApi chatApi;
     private ZoloApi zoloApi;
     private ChatCacheRepository chatCache;
+    private long chatSessionGeneration;
 
     private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
     private List<ZoloApi.UserDto> friendList = new ArrayList<>();
@@ -67,6 +69,7 @@ public class ConversationListActivity extends AppCompatActivity {
         String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
+        chatSessionGeneration = zoloApi.sessionGeneration();
 
         // Views
         ImageButton backButton = findViewById(R.id.convListBackButton);
@@ -84,7 +87,10 @@ public class ConversationListActivity extends AppCompatActivity {
         emptyText = findViewById(R.id.convListEmptyText);
 
         // Conversation adapter
+        selectedConversationId = savedInstanceState == null ? 0 : savedInstanceState.getLong("adaptive.selectedConversation");
         adapter = new ConvAdapter(this::openChat);
+        adapter.selectedId = selectedConversationId;
+        adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
         if (chatCache.isAvailable()) {
@@ -128,6 +134,14 @@ public class ConversationListActivity extends AppCompatActivity {
             searchInput.clearFocus();
         });
 
+        findViewById(R.id.historyPinButton).setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryPinActivity.class)));
+        HistoryPinState.changes.observe(this, ignored -> {
+            if (!isCurrentSession()) { finish(); return; }
+            findViewById(R.id.historyPinButton).setVisibility(
+                    HistoryPinState.locked(this, zoloApi.getAccessToken()) ? View.VISIBLE : View.GONE);
+            loadConversations();
+        });
         loadConversations();
         loadFriends();
     }
@@ -140,11 +154,19 @@ public class ConversationListActivity extends AppCompatActivity {
 
     // ─── Conversations ────────────────────────────────────────────────────────
 
+    private boolean isCurrentSession() {
+        return zoloApi != null && zoloApi.sessionGeneration() == chatSessionGeneration
+                && chatCache.accountId() == ChatCacheRepository.accountIdFromToken(zoloApi.getAccessToken());
+    }
+
     private void loadConversations() {
+        if (!isCurrentSession()) { finish(); return; }
         swipeRefresh.setRefreshing(true);
         ZoloApi.IO.execute(() -> {
             try {
+                if (!isCurrentSession()) return;
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
+                if (!isCurrentSession()) return;
                 chatCache.replaceConversations(convs);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -179,7 +201,15 @@ public class ConversationListActivity extends AppCompatActivity {
         emptyText.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
+    @Override protected void onSaveInstanceState(@NonNull Bundle state) {
+        state.putLong("adaptive.selectedConversation", selectedConversationId);
+        super.onSaveInstanceState(state);
+    }
+
     private void openChat(ChatApi.ConversationDto conv) {
+        selectedConversationId = conv.id;
+        adapter.selectedId = conv.id;
+        adapter.notifyDataSetChanged();
         long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
         String savedNick = sp.getString("nick_" + conv.id, null);
@@ -365,6 +395,7 @@ public class ConversationListActivity extends AppCompatActivity {
         interface OnClick { void onClick(ChatApi.ConversationDto conv); }
         private final List<ChatApi.ConversationDto> items = new ArrayList<>();
         private final OnClick onClick;
+        private long selectedId;
 
         ConvAdapter(OnClick onClick) { this.onClick = onClick; }
 
@@ -384,6 +415,8 @@ public class ConversationListActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull VH h, int pos) {
             ChatApi.ConversationDto conv = items.get(pos);
+            h.itemView.setActivated(conv.id == selectedId);
+            h.itemView.setBackgroundResource(R.drawable.adaptive_conversation_background);
             long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
             android.content.SharedPreferences sp = h.itemView.getContext()
                     .getSharedPreferences("zolo_chat_nicknames", Context.MODE_PRIVATE);
