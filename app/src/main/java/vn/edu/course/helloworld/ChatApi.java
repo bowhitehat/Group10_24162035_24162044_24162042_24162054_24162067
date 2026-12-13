@@ -356,6 +356,7 @@ final class ChatApi {
 
     static final class MemberDto {
         long id;
+        long lastReadMessageId;
         String displayName;
         String avatarUrl;
         String username;
@@ -364,6 +365,7 @@ final class ChatApi {
         static MemberDto from(JSONObject j) throws JSONException {
             MemberDto m = new MemberDto();
             m.id = j.getLong("id");
+            m.lastReadMessageId = j.optLong("lastReadMessageId", 0);
             String rawDisplayName = j.has("displayName") && !j.isNull("displayName") ? j.optString("displayName", null) : null;
             m.displayName = (rawDisplayName != null && !rawDisplayName.trim().isEmpty() && !"null".equalsIgnoreCase(rawDisplayName.trim()))
                     ? rawDisplayName.trim() : null;
@@ -433,6 +435,7 @@ final class ChatApi {
             m.type = j.optString("type", "TEXT");
             m.attachmentId = j.isNull("attachmentId") ? null : j.optLong("attachmentId", 0);
             m.createdAt = j.optString("createdAt", null);
+            m.deliveryState = j.optString("deliveryState", null);
             return m;
         }
     }

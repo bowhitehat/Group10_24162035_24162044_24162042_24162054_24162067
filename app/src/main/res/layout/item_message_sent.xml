@@ -21,7 +21,7 @@
         android:paddingTop="10dp"
         android:paddingEnd="14dp"
         android:paddingBottom="8dp"
-        android:maxWidth="260dp">
+        android:maxWidth="@dimen/chat_message_bubble_max_width">
 
         <ImageView
             android:id="@+id/msgImage"
@@ -120,6 +120,7 @@
             android:autoLink="web"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxWidth="@dimen/chat_message_bubble_max_width"
             android:textColor="@color/white"
             android:textColorLink="@color/zolo_link_on_primary"
             android:textSize="15sp"

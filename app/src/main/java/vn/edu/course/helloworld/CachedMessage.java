@@ -25,6 +25,7 @@ public class CachedMessage {
     @NonNull public String type = "TEXT";
     public Long attachmentId;
     public String createdAt;
+    public String deliveryState;
 
     static CachedMessage from(long accountId, ChatApi.MessageDto dto) {
         CachedMessage item = new CachedMessage();
@@ -41,6 +42,7 @@ public class CachedMessage {
         item.type = dto.type == null ? "TEXT" : dto.type;
         item.attachmentId = dto.attachmentId;
         item.createdAt = dto.createdAt;
+        item.deliveryState = dto.deliveryState;
         return item;
     }
 
@@ -58,6 +60,7 @@ public class CachedMessage {
         dto.type = type;
         dto.attachmentId = attachmentId;
         dto.createdAt = createdAt;
+        dto.deliveryState = deliveryState;
         return dto;
     }
 }

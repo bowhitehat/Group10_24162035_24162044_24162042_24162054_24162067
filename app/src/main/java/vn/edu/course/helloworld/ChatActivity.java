@@ -110,6 +110,8 @@ public class ChatActivity extends AppCompatActivity {
     private boolean quickReplyPickerOpen;
     private boolean isBlockedByOther = false;
     private boolean isDirectConversation;
+    private final java.util.Map<Long, Long> memberReadCursors = new java.util.HashMap<>();
+    private int activeOtherMemberCount;
 
     private View chatRoot;
     private RecyclerView recyclerView;
@@ -396,6 +398,7 @@ public class ChatActivity extends AppCompatActivity {
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
                     followingLatest = !rv.canScrollVertically(1);
                     userScrolling = false;
+                    if (followingLatest) markReadIfActivelyViewing(adapter.newestServerMessageId());
                 }
             }
 
@@ -1165,6 +1168,19 @@ public class ChatActivity extends AppCompatActivity {
                     chatCache.saveConversation(conv);
                     channelCanSend = conv.canSend;
                     isDirectConversation = "DIRECT".equals(conv.type);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        memberReadCursors.clear();
+                        activeOtherMemberCount = 0;
+                        for (ChatApi.MemberDto member : conv.members) {
+                            if (member.id == myUserId) continue;
+                            activeOtherMemberCount++;
+                            memberReadCursors.put(member.id, member.lastReadMessageId);
+                        }
+                        adapter.refreshGroupReadReceipts(this::allOtherMembersReadThrough);
+                        ChatCacheRepository.IO.execute(() -> chatCache.reconcileGroupReadState(
+                                conversationId, myUserId, minimumOtherMemberReadCursor()));
+                    });
                     if (isDirectConversation && targetUserId <= 0 && !conv.otherMembers.isEmpty()) {
                         targetUserId = conv.otherMembers.get(0).id;
                     }
@@ -1203,7 +1219,18 @@ public class ChatActivity extends AppCompatActivity {
                                     break;
                                 }
                             }
-                            showAddFriend = !alreadyFriends;
+                            // A pending outgoing request is neither a friend nor an action the
+                            // user can repeat. Keep the Room copy in sync for offline screens.
+                            List<ZoloApi.FriendRequestDto> outgoing = zoloApi.outgoingRequests();
+                            chatCache.replaceOutgoingFriendRequests(outgoing);
+                            boolean requestPending = false;
+                            for (ZoloApi.FriendRequestDto request : outgoing) {
+                                if (request.addressee != null && request.addressee.id == targetUserId) {
+                                    requestPending = true;
+                                    break;
+                                }
+                            }
+                            showAddFriend = !alreadyFriends && !requestPending;
                         } catch (Exception ignored) {
                             // Keep the subtitle hidden when the relationship cannot be verified.
                         }
@@ -1246,7 +1273,14 @@ public class ChatActivity extends AppCompatActivity {
         chatSubtitle.setEnabled(false);
         ZoloApi.IO.execute(() -> {
             try {
-                zoloApi.sendFriendRequest(targetUserId, "USERNAME", null);
+                ZoloApi.FriendRequestDto request = zoloApi.sendFriendRequest(targetUserId, "USERNAME", null);
+                // The create response intentionally contains only the request metadata. Add
+                // the known direct-chat recipient so the new request is immediately usable
+                // by the account-scoped Room cache while offline.
+                request.addressee = new ZoloApi.UserDto();
+                request.addressee.id = targetUserId;
+                request.addressee.displayName = convName;
+                chatCache.saveOutgoingFriendRequest(request);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || chatSubtitle == null) return;
                     chatSubtitle.setText(R.string.tv1_sent);
@@ -1387,6 +1421,7 @@ public class ChatActivity extends AppCompatActivity {
         // Reclaim them when returning to this Activity without replacing the socket.
         setupSocket();
         drainPendingMessages();
+        if (adapter != null) markReadIfActivelyViewing(adapter.newestServerMessageId());
     }
 
     private void showQuickReplyPicker() {
@@ -1420,7 +1455,7 @@ public class ChatActivity extends AppCompatActivity {
                 ChatCacheRepository.IO.execute(() -> persistConfirmedMessage(msg));
                 if (msg.senderId != myUserId) {
                     socketManager.markDelivered(conversationId, msg.id);
-                    socketManager.markRead(conversationId, msg.id);
+                    markReadIfActivelyViewing(msg.id);
                 }
             }
         }));
@@ -1430,13 +1465,25 @@ public class ChatActivity extends AppCompatActivity {
                     if (isFinishing() || isDestroyed() || readConversationId != conversationId
                             || userId == myUserId) return;
                     adapter.markDeliveredThrough(lastDeliveredMessageId);
+                    ChatCacheRepository.IO.execute(() -> chatCache.updateDeliveryStateThrough(
+                            readConversationId, myUserId, lastDeliveredMessageId, "DELIVERED"));
                 }));
 
         socketManager.setReadListener((readConversationId, userId, lastReadMessageId) ->
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || readConversationId != conversationId
                             || userId == myUserId) return;
-                    adapter.markReadThrough(lastReadMessageId);
+                    if (isDirectConversation) {
+                        adapter.markReadThrough(lastReadMessageId);
+                        ChatCacheRepository.IO.execute(() -> chatCache.updateDeliveryStateThrough(
+                                readConversationId, myUserId, lastReadMessageId, "READ"));
+                    } else {
+                        memberReadCursors.merge(userId, lastReadMessageId, Math::max);
+                        adapter.refreshGroupReadReceipts(this::allOtherMembersReadThrough);
+                        long minimumReadCursor = minimumOtherMemberReadCursor();
+                        ChatCacheRepository.IO.execute(() -> chatCache.reconcileGroupReadState(
+                                readConversationId, myUserId, minimumReadCursor));
+                    }
                 }));
 
         socketManager.setTypingListener((userId, isTyping) -> runOnUiThread(() -> {
@@ -1725,6 +1772,12 @@ public class ChatActivity extends AppCompatActivity {
         boolean followBottom = followingLatest && !sourceNavigationActive;
 
         adapter.setCachedMessages(cached);
+        if (!isDirectConversation && activeOtherMemberCount > 0) {
+            adapter.refreshGroupReadReceipts(this::allOtherMembersReadThrough);
+            long minimumReadCursor = minimumOtherMemberReadCursor();
+            ChatCacheRepository.IO.execute(() -> chatCache.reconcileGroupReadState(
+                    conversationId, myUserId, minimumReadCursor));
+        }
         oldestMessageId = adapter.oldestServerMessageId();
         previewMessagesLoaded = true;
         updatePreviewEmptyState();
@@ -1813,7 +1866,7 @@ public class ChatActivity extends AppCompatActivity {
                     }
                     if (!msgs.isEmpty()) {
                         ChatApi.MessageDto last = msgs.get(msgs.size() - 1);
-                        if (socketManager != null) socketManager.markRead(conversationId, last.id);
+                        markReadIfActivelyViewing(last.id);
                     }
                 });
             } catch (IOException | JSONException error) {
@@ -1889,8 +1942,37 @@ public class ChatActivity extends AppCompatActivity {
                 && extractUserIdFromToken(zoloApi.getAccessToken()) == chatAccountId;
     }
 
+    private boolean allOtherMembersReadThrough(long messageId) {
+        if (activeOtherMemberCount <= 0) return false;
+        int readCount = 0;
+        for (long cursor : memberReadCursors.values()) if (cursor >= messageId) readCount++;
+        return readCount >= activeOtherMemberCount;
+    }
+
+    private long minimumOtherMemberReadCursor() {
+        if (activeOtherMemberCount <= 0 || memberReadCursors.size() < activeOtherMemberCount) return 0;
+        long minimum = Long.MAX_VALUE;
+        for (long cursor : memberReadCursors.values()) minimum = Math.min(minimum, cursor);
+        return minimum == Long.MAX_VALUE ? 0 : minimum;
+    }
+
     private void drainPendingMessages() {
         ChatOutboxManager.request(getApplicationContext(), chatCache, zoloApi, chatSessionGeneration);
+    }
+
+    /** A socket callback only means data arrived; it is not proof that the user read it. */
+    private void markReadIfActivelyViewing(long messageId) {
+        if (messageId <= 0 || socketManager == null || recyclerView == null
+                || sourceNavigationActive || !followingLatest || !hasWindowFocus()
+                || !getLifecycle().getCurrentState().isAtLeast(
+                        androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+        socketManager.markRead(conversationId, messageId);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && adapter != null) markReadIfActivelyViewing(adapter.newestServerMessageId());
     }
 
     /** A user retry preserves the original clientMessageId for server-side idempotency. */
@@ -2282,6 +2364,26 @@ public class ChatActivity extends AppCompatActivity {
 
         void markReadThrough(long lastReadMessageId) {
             updateReceiptThrough(lastReadMessageId, "READ");
+        }
+
+        void refreshGroupReadReceipts(java.util.function.LongPredicate allMembersRead) {
+            for (int i = 0; i < messages.size(); i++) {
+                ChatApi.MessageDto message = messages.get(i);
+                if (message.senderId != myUserId || message.id <= 0) continue;
+                String state = message.deliveryState == null ? "" : message.deliveryState;
+                String expected = allMembersRead.test(message.id) ? "READ"
+                        : ("READ".equalsIgnoreCase(state) ? "DELIVERED" : state);
+                if (!expected.equalsIgnoreCase(state)) {
+                    message.deliveryState = expected.isEmpty() ? null : expected;
+                    notifyItemChanged(i);
+                }
+            }
+        }
+
+        long newestServerMessageId() {
+            long newest = 0;
+            for (ChatApi.MessageDto message : messages) if (message.id > newest) newest = message.id;
+            return newest;
         }
 
         private void updateReceiptThrough(long lastMessageId, String state) {

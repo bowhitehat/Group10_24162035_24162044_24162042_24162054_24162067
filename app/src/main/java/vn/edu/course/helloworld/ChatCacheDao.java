@@ -49,6 +49,26 @@ public interface ChatCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void upsertMessages(List<CachedMessage> messages);
 
+    /** Receipts are socket events, so persist them instead of only repainting the adapter. */
+    @Query("UPDATE messages SET deliveryState = :state WHERE accountId = :accountId "
+            + "AND conversationId = :conversationId AND senderId = :senderId "
+            + "AND id > 0 AND id <= :lastMessageId "
+            + "AND (deliveryState IS NULL OR deliveryState != 'READ' OR :state = 'READ')")
+    void updateDeliveryStateThrough(long accountId, long conversationId, long senderId,
+                                    long lastMessageId, String state);
+
+    @Query("UPDATE messages SET deliveryState = 'READ' WHERE accountId = :accountId "
+            + "AND conversationId = :conversationId AND senderId = :senderId "
+            + "AND id > 0 AND id <= :lastReadMessageId")
+    void markGroupReadThrough(long accountId, long conversationId, long senderId,
+                              long lastReadMessageId);
+
+    @Query("UPDATE messages SET deliveryState = 'DELIVERED' WHERE accountId = :accountId "
+            + "AND conversationId = :conversationId AND senderId = :senderId "
+            + "AND id > :lastReadMessageId AND deliveryState = 'READ'")
+    void clearStaleGroupReadThrough(long accountId, long conversationId, long senderId,
+                                    long lastReadMessageId);
+
     @Query("SELECT * FROM messages WHERE accountId = :accountId "
             + "AND conversationId = :conversationId ORDER BY id DESC LIMIT :limit")
     List<CachedMessage> recentMessages(long accountId, long conversationId, int limit);

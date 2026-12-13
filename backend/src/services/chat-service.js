@@ -730,7 +730,13 @@ export class ChatService {
                u.avatar_url,
                u.username,
                cm.role,
-               cm.joined_at
+               cm.joined_at,
+               (SELECT MAX(msg.id) FROM messages msg
+                WHERE msg.conversation_id = cm.conversation_id
+                  AND msg.deleted_at IS NULL
+                  AND msg.created_at >= cm.joined_at
+                  AND cm.last_read_at IS NOT NULL
+                  AND msg.created_at <= cm.last_read_at) AS last_read_message_id
         FROM conversation_members cm
         JOIN users u ON u.id = cm.user_id
         LEFT JOIN friend_preferences fp ON fp.owner_id = ? AND fp.friend_id = u.id
@@ -745,7 +751,13 @@ export class ChatService {
                u.avatar_url,
                u.username,
                cm.role,
-               cm.joined_at
+               cm.joined_at,
+               (SELECT MAX(msg.id) FROM messages msg
+                WHERE msg.conversation_id = cm.conversation_id
+                  AND msg.deleted_at IS NULL
+                  AND msg.created_at >= cm.joined_at
+                  AND cm.last_read_at IS NOT NULL
+                  AND msg.created_at <= cm.last_read_at) AS last_read_message_id
         FROM conversation_members cm
         JOIN users u ON u.id = cm.user_id
         WHERE cm.conversation_id = ? AND cm.left_at IS NULL
@@ -759,6 +771,7 @@ export class ChatService {
       avatarUrl: r.avatar_url,
       username: r.username,
       role: r.role || 'MEMBER',
+      lastReadMessageId: Number(r.last_read_message_id || 0),
     }));
   }
 

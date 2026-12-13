@@ -190,6 +190,7 @@ final class SharedSocketManager {
         chatOwner = null;
         messageListener = null;
         typingListener = null;
+        deliveryListener = null;
         readListener = null;
     }
 

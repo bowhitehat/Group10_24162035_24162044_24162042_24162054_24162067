@@ -180,6 +180,22 @@ final class ChatCacheRepository {
         });
     }
 
+    void updateDeliveryStateThrough(long conversationId, long senderId, long lastMessageId,
+                                    String state) {
+        if (isAvailable() && conversationId > 0 && senderId > 0 && lastMessageId > 0) {
+            dao.updateDeliveryStateThrough(accountId, conversationId, senderId, lastMessageId, state);
+        }
+    }
+
+    void reconcileGroupReadState(long conversationId, long senderId, long lastReadMessageId) {
+        if (!isAvailable() || conversationId <= 0 || senderId <= 0) return;
+        long cursor = Math.max(0, lastReadMessageId);
+        database.runInTransaction(() -> {
+            dao.markGroupReadThrough(accountId, conversationId, senderId, cursor);
+            dao.clearStaleGroupReadThrough(accountId, conversationId, senderId, cursor);
+        });
+    }
+
     void clearMessages(long conversationId) {
         if (isAvailable()) dao.clearMessages(accountId, conversationId);
     }

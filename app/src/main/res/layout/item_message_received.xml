@@ -35,12 +35,13 @@
         android:paddingTop="10dp"
         android:paddingEnd="14dp"
         android:paddingBottom="8dp"
-        android:maxWidth="260dp">
+        android:maxWidth="@dimen/chat_message_bubble_max_width">
 
         <TextView
             android:id="@+id/msgSenderName"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxWidth="@dimen/chat_message_bubble_max_width"
             android:textColor="@color/zolo_primary"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -145,6 +146,7 @@
             android:autoLink="web"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxWidth="@dimen/chat_message_bubble_max_width"
             android:textColor="@color/zolo_text"
             android:textColorLink="@color/zolo_link"
             android:textSize="15sp"
