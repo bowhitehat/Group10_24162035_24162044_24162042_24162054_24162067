@@ -11,6 +11,12 @@ import java.util.List;
 
 @Dao
 public interface ChatCacheDao {
+    @Query("SELECT * FROM conversation_ui_state WHERE accountId = :accountId AND conversationId = :conversationId LIMIT 1")
+    ConversationUiState conversationUiState(long accountId, long conversationId);
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void upsertConversationUiState(ConversationUiState state);
+
     @Query("SELECT * FROM conversations WHERE accountId = :accountId AND isListed = 1 "
             + "ORDER BY lastMessageAt DESC, id DESC")
     LiveData<List<CachedConversation>> observeConversations(long accountId);

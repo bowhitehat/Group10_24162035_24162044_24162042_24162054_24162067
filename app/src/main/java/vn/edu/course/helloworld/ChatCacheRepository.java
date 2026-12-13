@@ -132,6 +132,27 @@ final class ChatCacheRepository {
     void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
     long accountId() { return accountId; }
 
+    ConversationUiState conversationUiState(long conversationId) {
+        return isAvailable() && conversationId > 0
+                ? dao.conversationUiState(accountId, conversationId) : null;
+    }
+
+    void saveConversationUiState(long conversationId, String draftText, int cursorStart,
+                                 int cursorEnd, long anchorMessageId, int anchorOffset,
+                                 boolean atBottom) {
+        if (!isAvailable() || conversationId <= 0) return;
+        ConversationUiState state = new ConversationUiState();
+        state.accountId = accountId;
+        state.conversationId = conversationId;
+        state.draftText = draftText;
+        state.cursorStart = Math.max(0, cursorStart);
+        state.cursorEnd = Math.max(0, cursorEnd);
+        state.anchorMessageId = anchorMessageId;
+        state.anchorOffset = anchorOffset;
+        state.atBottom = atBottom;
+        dao.upsertConversationUiState(state);
+    }
+
     /** Call on IO only. An existing direct chat can open without a server request. */
     ChatApi.ConversationDto directConversation(long targetUserId) {
         if (!isAvailable() || targetUserId <= 0) return null;

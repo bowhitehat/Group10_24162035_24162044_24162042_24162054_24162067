@@ -104,6 +104,8 @@ public class ChatActivity extends AppCompatActivity {
     private boolean followingLatest = true;
     private long restoredReadingMessageId;
     private int restoredReadingOffset;
+    private boolean uiStateRestorePending;
+    private List<ChatApi.MessageDto> pendingUiStateMessages;
     private boolean userScrolling;
     private long targetUserId = 0;
     private boolean isBlockedByMe = false;
@@ -256,6 +258,7 @@ public class ChatActivity extends AppCompatActivity {
                 restoredReadingOffset = savedInstanceState.getInt("chat.readingOffset", 0);
             }
         }
+       uiStateRestorePending = savedInstanceState == null && !sourceNavigationActive;
         targetUserId = getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0);
 
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
@@ -326,6 +329,8 @@ public class ChatActivity extends AppCompatActivity {
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
         chatAccountId = chatCache.accountId();
         chatSessionGeneration = zoloApi.sessionGeneration();
+       if (uiStateRestorePending && chatCache.isAvailable()) restoreConversationUiState();
+       else uiStateRestorePending = false;
 
         connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         networkCallback = new ConnectivityManager.NetworkCallback() {
@@ -1762,7 +1767,38 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
-    private void renderCachedMessages(List<ChatApi.MessageDto> cached) {
+   private void restoreConversationUiState() {
+       ChatCacheRepository.IO.execute(() -> {
+           ConversationUiState state = chatCache.conversationUiState(conversationId);
+           runOnUiThread(() -> {
+               if (isFinishing() || isDestroyed()) return;
+               if (state != null && !sourceNavigationActive) {
+                   followingLatest = state.atBottom;
+                   if (!state.atBottom) {
+                       restoredReadingMessageId = state.anchorMessageId;
+                       restoredReadingOffset = state.anchorOffset;
+                   }
+                   if (inputField != null) {
+                       inputField.setText(state.draftText == null ? "" : state.draftText);
+                       int length = inputField.length();
+                       int start = Math.min(length, Math.max(0, state.cursorStart));
+                       int end = Math.min(length, Math.max(0, state.cursorEnd));
+                       inputField.setSelection(Math.min(start, end), Math.max(start, end));
+                   }
+               }
+               uiStateRestorePending = false;
+               List<ChatApi.MessageDto> cached = pendingUiStateMessages;
+               pendingUiStateMessages = null;
+               if (cached != null) renderCachedMessages(cached);
+           });
+       });
+   }
+
+   private void renderCachedMessages(List<ChatApi.MessageDto> cached) {
+       if (uiStateRestorePending) {
+           pendingUiStateMessages = cached;
+           return;
+       }
         if (isFinishing() || isDestroyed()) return;
         LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
         int first = manager.findFirstVisibleItemPosition();
@@ -2020,10 +2056,40 @@ public class ChatActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+       persistConversationUiState();
         cancelChatLocation();
         if (adapter != null) adapter.voicePlayer.release();
         super.onStop();
     }
+
+   private void persistConversationUiState() {
+       if (chatCache == null || !chatCache.isAvailable() || conversationId <= 0
+               || inputField == null || sourceNavigationActive) return;
+       String draft = inputField.getText() == null ? "" : inputField.getText().toString();
+       int cursorStart = Math.max(0, inputField.getSelectionStart());
+       int cursorEnd = Math.max(0, inputField.getSelectionEnd());
+       long anchorMessageId = 0;
+       int anchorOffset = 0;
+       if (!followingLatest && recyclerView != null && adapter != null) {
+           if (restoredReadingMessageId > 0) {
+               anchorMessageId = restoredReadingMessageId;
+               anchorOffset = restoredReadingOffset;
+           } else if (recyclerView.getLayoutManager() instanceof LinearLayoutManager) {
+               LinearLayoutManager manager = (LinearLayoutManager) recyclerView.getLayoutManager();
+               int first = manager.findFirstVisibleItemPosition();
+               View row = manager.findViewByPosition(first);
+               if (first >= 0) {
+                   anchorMessageId = adapter.messageIdAt(first);
+                   anchorOffset = row == null ? 0 : row.getTop() - recyclerView.getPaddingTop();
+               }
+           }
+       }
+       final long savedAnchor = anchorMessageId;
+       final int savedOffset = anchorOffset;
+       final boolean atBottom = followingLatest;
+       ChatCacheRepository.IO.execute(() -> chatCache.saveConversationUiState(conversationId,
+               draft, cursorStart, cursorEnd, savedAnchor, savedOffset, atBottom));
+   }
 
     @Override
     protected void onDestroy() {
