@@ -340,9 +340,12 @@ export class MySqlRepository {
     try {
       await connection.beginTransaction();
       // Include consumed rows: an older code must never become current again.
+      // DATETIME values are written in mysql2's configured +07:00 timezone, so
+      // compare them to the same wall clock independently of MySQL's server TZ.
       const [rows] = await connection.execute(
         `SELECT id, code_hash AS codeHash, attempt_count AS attemptCount,
-                max_attempts AS maxAttempts, expires_at AS expiresAt, verified_at AS verifiedAt
+                max_attempts AS maxAttempts, expires_at AS expiresAt, verified_at AS verifiedAt,
+                expires_at <= DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 7 HOUR) AS expired
          FROM otp_codes WHERE destination = ? AND purpose = ?
          ORDER BY id DESC LIMIT 1 FOR UPDATE`, [destination, purpose]);
       const otp = rows[0];
