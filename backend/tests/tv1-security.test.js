@@ -40,6 +40,8 @@ for (const mode of ['memory', 'mysql']) {
       const sql = await readFile(new URL('../../database/zolo_mysql.sql', import.meta.url), 'utf8');
       for (const statement of splitSqlStatements(sql.replaceAll('`zolo`', '`' + schema + '`'))) await admin.query(statement);
       pool = createPool({ ...connection, name: schema, connectionLimit: 10 });
+      // CI's MySQL service runs in UTC; keep this fixture deterministic locally too.
+      pool.on('connection', connection => connection.query("SET time_zone = '+00:00'"));
     }, 30000);
     afterAll(async () => {
       await pool?.end();
