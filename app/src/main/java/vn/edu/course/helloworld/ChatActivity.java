@@ -105,6 +105,7 @@ public class ChatActivity extends AppCompatActivity {
     private long restoredReadingMessageId;
     private int restoredReadingOffset;
     private boolean uiStateRestorePending;
+    private boolean draftEditedDuringRestore;
     private List<ChatApi.MessageDto> pendingUiStateMessages;
     private boolean userScrolling;
     private long targetUserId = 0;
@@ -298,7 +299,8 @@ public class ChatActivity extends AppCompatActivity {
         wallpaperView = findViewById(R.id.chatWallpaper);
         wallpaperScrim = findViewById(R.id.chatWallpaperScrim);
         inputField = findViewById(R.id.chatInput);
-        if (savedInstanceState != null) inputField.setText(savedInstanceState.getString(STATE_DRAFT, ""));
+        // Drafts are restored explicitly after checking the history session.
+        inputField.setSaveEnabled(false);
         sendButton = findViewById(R.id.chatSendButton);
         attachButton = findViewById(R.id.chatAttachButton);
         voiceButton = findViewById(R.id.chatVoiceButton);
@@ -324,6 +326,17 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         zoloApi = ZoloApi.get(this);
+        if (savedInstanceState != null && HistoryPinState.sessionKey(zoloApi.getAccessToken())
+                .equals(savedInstanceState.getString("chat.historySession"))) {
+            inputField.setText(savedInstanceState.getString(STATE_DRAFT, ""));
+        }
+        inputField.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (uiStateRestorePending) draftEditedDuringRestore = true;
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
         String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, zoloApi);
         chatCache = new ChatCacheRepository(this, zoloApi.getAccessToken());
@@ -1778,7 +1791,7 @@ public class ChatActivity extends AppCompatActivity {
                        restoredReadingMessageId = state.anchorMessageId;
                        restoredReadingOffset = state.anchorOffset;
                    }
-                   if (inputField != null) {
+                   if (inputField != null && !draftEditedDuringRestore) {
                        inputField.setText(state.draftText == null ? "" : state.draftText);
                        int length = inputField.length();
                        int start = Math.min(length, Math.max(0, state.cursorStart));
@@ -2038,6 +2051,8 @@ public class ChatActivity extends AppCompatActivity {
         outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
         outState.putBoolean("chat.followingLatest", followingLatest);
         if (inputField != null) outState.putString(STATE_DRAFT, inputField.getText().toString());
+        if (zoloApi != null) outState.putString("chat.historySession",
+                HistoryPinState.sessionKey(zoloApi.getAccessToken()));
         if (!sourceNavigationActive && !followingLatest && recyclerView != null && adapter != null) {
             long messageId = restoredReadingMessageId;
             int offset = restoredReadingOffset;
@@ -2064,7 +2079,7 @@ public class ChatActivity extends AppCompatActivity {
 
    private void persistConversationUiState() {
        if (chatCache == null || !chatCache.isAvailable() || conversationId <= 0
-               || inputField == null || sourceNavigationActive) return;
+               || inputField == null || sourceNavigationActive || uiStateRestorePending) return;
        String draft = inputField.getText() == null ? "" : inputField.getText().toString();
        int cursorStart = Math.max(0, inputField.getSelectionStart());
        int cursorEnd = Math.max(0, inputField.getSelectionEnd());

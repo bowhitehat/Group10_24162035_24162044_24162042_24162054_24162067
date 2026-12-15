@@ -23,6 +23,7 @@ final class HistoryPinState {
         JSONObject value = claims(token);
         return value.optString("sub") + ":" + value.optString("sid");
     }
+    static String sessionKey(String token) { return key(token); }
     static long minimum(Context context, String token) {
         JSONObject value = claims(token);
         return prefs(context).getLong(key(token) + ":min", value.optLong("hmin", 0));

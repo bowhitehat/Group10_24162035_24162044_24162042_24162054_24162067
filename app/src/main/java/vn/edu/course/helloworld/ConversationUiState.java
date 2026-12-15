@@ -7,6 +7,7 @@ import androidx.room.Entity;
 public class ConversationUiState {
     public long accountId;
     public long conversationId;
+    public String historySession;
     public String draftText;
     public int cursorStart;
     public int cursorEnd;

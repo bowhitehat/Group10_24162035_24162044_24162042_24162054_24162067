@@ -55,6 +55,9 @@ public interface ChatCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void upsertMessages(List<CachedMessage> messages);
 
+    @Query("SELECT * FROM messages WHERE accountId = :accountId AND id = :id LIMIT 1")
+    CachedMessage message(long accountId, long id);
+
     /** Receipts are socket events, so persist them instead of only repainting the adapter. */
     @Query("UPDATE messages SET deliveryState = :state WHERE accountId = :accountId "
             + "AND conversationId = :conversationId AND senderId = :senderId "
@@ -65,7 +68,7 @@ public interface ChatCacheDao {
 
     @Query("UPDATE messages SET deliveryState = 'READ' WHERE accountId = :accountId "
             + "AND conversationId = :conversationId AND senderId = :senderId "
-            + "AND id > 0 AND id <= :lastReadMessageId")
+            + "AND id > 0 AND id <= :lastReadMessageId AND (deliveryState IS NULL OR deliveryState != 'READ')")
     void markGroupReadThrough(long accountId, long conversationId, long senderId,
                               long lastReadMessageId);
 

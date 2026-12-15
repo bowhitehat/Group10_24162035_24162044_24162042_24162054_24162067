@@ -88,7 +88,16 @@ public class CollaborationSharedIntegrationTest {
 
     @Test public void homeUniSpaceCollaborationUsesMainSession() throws Exception {
         JSONObject space = newSpace();
-        context.startActivity(new Intent(context, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Instrumentation.ActivityMonitor pinMonitor = instrumentation.addMonitor(
+                HistoryPinActivity.class.getName(), null, false);
+        try {
+            context.startActivity(new Intent(context, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            HistoryPinActivity pin = (HistoryPinActivity) instrumentation.waitForMonitorWithTimeout(pinMonitor, 5_000);
+            // A fresh login may open the optional history PIN screen over Home.
+            if (pin != null) instrumentation.runOnMainSync(pin::finish);
+        } finally {
+            instrumentation.removeMonitor(pinMonitor);
+        }
         {
             onView(allOf(withId(R.id.nav_messages), isDisplayed())).perform(click());
             onView(withId(R.id.openUniSpaceButton)).perform(scrollTo(), click());

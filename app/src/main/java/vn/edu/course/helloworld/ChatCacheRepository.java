@@ -133,8 +133,11 @@ final class ChatCacheRepository {
     long accountId() { return accountId; }
 
     ConversationUiState conversationUiState(long conversationId) {
-        return isAvailable() && conversationId > 0
-                ? dao.conversationUiState(accountId, conversationId) : null;
+        if (!isAvailable() || conversationId <= 0) return null;
+        ConversationUiState state = dao.conversationUiState(accountId, conversationId);
+        if (state != null && HistoryPinState.locked(context, accessToken)
+                && !HistoryPinState.sessionKey(accessToken).equals(state.historySession)) return null;
+        return state;
     }
 
     void saveConversationUiState(long conversationId, String draftText, int cursorStart,
@@ -144,6 +147,7 @@ final class ChatCacheRepository {
         ConversationUiState state = new ConversationUiState();
         state.accountId = accountId;
         state.conversationId = conversationId;
+        state.historySession = HistoryPinState.sessionKey(accessToken);
         state.draftText = draftText;
         state.cursorStart = Math.max(0, cursorStart);
         state.cursorEnd = Math.max(0, cursorEnd);
@@ -197,8 +201,20 @@ final class ChatCacheRepository {
         if (rows.isEmpty()) return;
         database.runInTransaction(() -> {
             dao.insertPlaceholder(placeholder);
+            for (CachedMessage row : rows) {
+                CachedMessage previous = dao.message(accountId, row.id);
+                if (previous != null && receiptRank(previous.deliveryState) > receiptRank(row.deliveryState)) {
+                    row.deliveryState = previous.deliveryState;
+                }
+            }
             dao.upsertMessages(rows);
         });
+    }
+
+    private static int receiptRank(String state) {
+        if ("READ".equalsIgnoreCase(state)) return 2;
+        if ("DELIVERED".equalsIgnoreCase(state)) return 1;
+        return 0;
     }
 
     void updateDeliveryStateThrough(long conversationId, long senderId, long lastMessageId,
