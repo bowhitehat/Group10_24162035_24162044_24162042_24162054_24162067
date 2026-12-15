@@ -413,7 +413,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
     expect((await send(api, owner, 'get', path + '/invites', 200)).items[0].uses).toBe(0);
     expect(await send(api, owner, 'get', path + '/audit', 200)).toEqual(audit);
     await pool.execute("UPDATE users SET account_status = 'LOCKED' WHERE id = ?", [member.user.id]);
-    try { await send(api, member, 'post', '/spaces/invites/accept', 403, { token: invite.token }); }
+    // TV1 now rejects inactive accounts at the shared auth boundary, before the invite handler.
+    try { expect(await send(api, member, 'post', '/spaces/invites/accept', 401, { token: invite.token }))
+      .toMatchObject({ code: 'ACCOUNT_UNAVAILABLE' }); }
     finally { await pool.execute("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", [member.user.id]); }
     await pool.execute('UPDATE space_invites SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE id = ?', [invite.id]);
     expect(await send(api, member, 'post', '/spaces/invites/accept', 410, { token: invite.token }))

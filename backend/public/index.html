@@ -775,9 +775,9 @@
             li.className = 'friend-item';
             const initial = (friend.displayName || friend.username)[0].toUpperCase();
             li.innerHTML = `
-              <div class="avatar" style="background:var(--primary);">${initial}</div>
+              <div class="avatar" style="background:var(--primary);">${escapeHtml(initial)}</div>
               <div class="friend-info">
-                <div class="friend-name">${friend.displayName || friend.username}</div>
+                <div class="friend-name">${escapeHtml(friend.displayName || friend.username)}</div>
                 <div class="friend-sub" style="color:var(--success); font-size:0.75rem;">● Sẵn sàng trò chuyện</div>
               </div>
               <div style="display: flex; gap: 4px;" onclick="event.stopPropagation()">
@@ -1108,7 +1108,7 @@
             item.innerHTML = `
               <div>
                 <b>${call.type === 'VIDEO' ? '📹 Video Call' : '📞 Audio Call'}</b> (${call.status})
-                <div style="font-size:0.8rem; color:var(--muted);">${isCaller ? 'Gọi đi đến' : 'Gọi đến từ'} ${peer?.name || 'Bạn bè'} • ${time}</div>
+                <div style="font-size:0.8rem; color:var(--muted);">${isCaller ? 'Gọi đi đến' : 'Gọi đến từ'} ${escapeHtml(peer?.name || 'Bạn bè')} • ${time}</div>
               </div>
               <div style="font-weight:600; font-size:0.85rem; color:var(--primary);">
                 ${call.durationSeconds > 0 ? call.durationSeconds + 's' : ''}

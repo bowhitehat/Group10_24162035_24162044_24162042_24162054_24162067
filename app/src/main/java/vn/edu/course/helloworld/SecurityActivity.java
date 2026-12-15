@@ -132,12 +132,44 @@ public class SecurityActivity extends AppCompatActivity {
     }
 
     private void updateTwoFactor(boolean enabled) {
+        if (enabled) {
+            saveTwoFactor(true, null);
+            return;
+        }
+        // Keep the displayed state until the server confirms the password and change.
+        bindingValues = true;
+        binding.twoFactorSwitch.setChecked(true);
+        bindingValues = false;
+        LinearLayout fields = dialogFields();
+        EditText password = passwordField(getString(R.string.tv1_security_current_password));
+        fields.addView(password);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.tv1_security_disable_otp_title)
+                .setMessage(R.string.tv1_security_disable_otp_note)
+                .setView(fields)
+                .setNegativeButton(R.string.tv1_cancel, null)
+                .setPositiveButton(R.string.tv1_security_confirm, (dialog, which) -> {
+                    String value = password.getText().toString();
+                    password.setText("");
+                    if (value.isEmpty()) {
+                        Toast.makeText(this, R.string.tv1_security_password_required, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    saveTwoFactor(false, value);
+                })
+                .show();
+    }
+
+    private void saveTwoFactor(boolean enabled, @Nullable String currentPassword) {
         binding.twoFactorSwitch.setEnabled(false);
         ZoloApi.IO.execute(() -> {
             try {
-                api.updateTwoFactor(enabled);
+                api.updateTwoFactor(enabled, currentPassword);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
+                    bindingValues = true;
+                    binding.twoFactorSwitch.setChecked(enabled);
+                    bindingValues = false;
                     binding.twoFactorSwitch.setEnabled(true);
                     Toast.makeText(this, enabled ? R.string.tv1_security_otp_enabled
                             : R.string.tv1_security_otp_disabled, Toast.LENGTH_SHORT).show();
@@ -353,9 +385,14 @@ public class SecurityActivity extends AppCompatActivity {
     private void showError(Exception error) {
         runOnUiThread(() -> {
             if (!isUsable()) return;
-            Toast.makeText(this, error.getMessage() == null
-                    ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            String message = error.getMessage() == null ? getString(R.string.backend_unavailable) : error.getMessage();
+            if (error instanceof ZoloApi.ApiException) {
+                String code = ((ZoloApi.ApiException) error).code;
+                if ("REAUTH_REQUIRED".equals(code)) message = getString(R.string.tv1_security_password_required);
+                if ("INVALID_PASSWORD".equals(code)) message = getString(R.string.tv1_security_wrong_password);
+                if ("RATE_LIMITED".equals(code)) message = getString(R.string.tv1_security_try_later);
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         });
     }
 

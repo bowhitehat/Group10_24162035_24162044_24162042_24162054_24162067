@@ -9,13 +9,17 @@ const task = { title: 'Chuẩn bị demo', description: null, assigneeId: null, 
 let api;
 let token;
 let collaboration;
+let userId;
 
 beforeEach(async () => {
   const container = createContainer(testConfig());
+  const user = await container.repository.createUser({ username: 'validation.actor',
+    email: 'validation@example.invalid', passwordHash: 'fixture-only', displayName: 'Validation Actor' });
+  userId = user.id;
   const session = await container.repository.createSession({
-    userId: 7, deviceId: 1, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    userId, deviceId: 1, expiresAt: new Date(Date.now() + 60_000).toISOString(),
   });
-  token = container.authService.signAccessToken(7, session.id);
+  token = container.authService.signAccessToken(userId, session.id);
   collaboration = {
     createPoll: vi.fn().mockResolvedValue({ id: 10 }),
     vote: vi.fn().mockResolvedValue({ optionId: 3 }),
@@ -58,7 +62,7 @@ describe('TV4 Poll/Task API validation', () => {
 
   it('normalizes a valid poll before creating it', async () => {
     await send('post', group + '/polls', { question: '  Họp lúc nào?  ', options: ['  7h ', ' 8h'] }).expect(201);
-    expect(collaboration.createPoll).toHaveBeenCalledWith(42, 7, {
+    expect(collaboration.createPoll).toHaveBeenCalledWith(42, userId, {
       question: 'Họp lúc nào?', options: ['7h', '8h'],
     });
     expect(collaboration.notifyChange).not.toHaveBeenCalled();
@@ -89,7 +93,7 @@ describe('TV4 Poll/Task API validation', () => {
 
   it('normalizes the task title and treats a blank description as null', async () => {
     await send('post', group + '/tasks', { ...task, title: '  Chuẩn bị demo  ', description: '  ' }).expect(201);
-    expect(collaboration.createTask).toHaveBeenCalledWith(42, 7, task);
+    expect(collaboration.createTask).toHaveBeenCalledWith(42, userId, task);
     expect(collaboration.notifyChange).not.toHaveBeenCalled();
   });
 

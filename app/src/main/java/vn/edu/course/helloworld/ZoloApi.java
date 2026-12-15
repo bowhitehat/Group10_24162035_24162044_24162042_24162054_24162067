@@ -120,6 +120,11 @@ final class ZoloApi {
                 && ChatCacheRepository.accountIdFromToken(credentials.accessToken) == session.accountId;
     }
 
+    @Nullable Session refreshImageSession(Session sent) throws IOException {
+        if (sent == null || !refreshSession(sent.credentials, sent.generation)) return null;
+        return sessionFor(sent.accountId, sent.generation);
+    }
+
     static final class Session {
         final SecureSessionStore.Credentials credentials;
         final long generation;
@@ -331,9 +336,9 @@ final class ZoloApi {
         return executeAuthenticated(() -> service.updatePrivacy(update));
     }
 
-    PrivacyDto updateTwoFactor(boolean enabled) throws IOException {
+    PrivacyDto updateTwoFactor(boolean enabled, @Nullable String currentPassword) throws IOException {
         return executeAuthenticated(() -> service.updateTwoFactor(
-                new TwoFactorUpdate(enabled)));
+                new TwoFactorUpdate(enabled, currentPassword)));
     }
 
     List<FriendRequestDto> incomingRequests() throws IOException {
@@ -1015,9 +1020,11 @@ final class ZoloApi {
 
     static final class TwoFactorUpdate {
         final boolean twoFactorEnabled;
+        final String currentPassword;
 
-        TwoFactorUpdate(boolean enabled) {
+        TwoFactorUpdate(boolean enabled, String currentPassword) {
             twoFactorEnabled = enabled;
+            this.currentPassword = currentPassword;
         }
     }
 

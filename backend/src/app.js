@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { createAuthRouter } from './routes/auth-routes.js';
 import { createUserRouter } from './routes/user-routes.js';
+import { createProfileUploadRouter } from './routes/profile-upload-routes.js';
 import { createFriendRouter } from './routes/friend-routes.js';
 import { createCollaborationRouter } from './routes/collaboration-routes.js';
 import { createSpaceRouter } from './routes/space-routes.js';
@@ -52,8 +53,9 @@ export function createApp(container) {
 
   const uploadDir = container.spaceIconStore?.directory ?? resolve(process.cwd(), 'uploads');
   const publicUploads = express.static(uploadDir, { maxAge: '1h' });
+  app.use('/uploads', createProfileUploadRouter({ repository, userService, requireAuth, uploadDir }));
   app.use('/uploads', (request, response, next) => {
-    const publicPath = /^\/(?:\d+-(?:avatar|cover)-[a-f0-9-]{36}\.(?:jpg|png|webp)|space-\d+-icon-[a-f0-9-]{36}\.jpg|stickers\/[a-z0-9_-]+\.(?:png|webp|gif|jpg))$/i;
+    const publicPath = /^\/(?:space-\d+-icon-[a-f0-9-]{36}\.jpg|stickers\/[a-z0-9_-]+\.(?:png|webp|gif|jpg))$/i;
     if (publicPath.test(request.path)) return publicUploads(request, response, next);
     next();
   });

@@ -56,6 +56,13 @@ export function canViewAudience(audience, { isSelf = false, isFriend = false } =
 
 export function applyProfilePrivacy(profile, privacy, relation = {}) {
   const result = { ...profile };
+  // Discovery settings govern finding an account, not disclosure of its credentials/contact details.
+  if (!relation.isSelf) {
+    delete result.email;
+    delete result.phone;
+    delete result.emailVerifiedAt;
+    delete result.phoneVerifiedAt;
+  }
   if (!canViewAudience(privacy.profilePhotoAudience, relation)) {
     result.avatarUrl = null;
     result.coverUrl = null;

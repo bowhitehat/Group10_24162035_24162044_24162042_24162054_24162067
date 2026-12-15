@@ -4,7 +4,6 @@ import {
   generateOtp,
   generateRefreshToken,
   hashOtp,
-  safeEqualHex,
   sha256,
 } from '../utils/crypto.js';
 import { normalizeAccount, normalizeDestination, normalizePhone } from '../utils/account.js';
@@ -256,7 +255,8 @@ export class AuthService {
 
     const nextRefreshToken = generateRefreshToken();
     const expiresAt = addDays(this.config.jwt.refreshTtlDays);
-    await this.repository.rotateSession(session.id, sha256(nextRefreshToken), expiresAt);
+    const rotated = await this.repository.rotateSession(session.id, oldHash, sha256(nextRefreshToken), expiresAt);
+    assert(rotated, 401, 'INVALID_REFRESH_TOKEN', 'Refresh token đã được sử dụng hoặc thu hồi');
     const history = await this.historyPinService?.status(user.id, session.id);
     return {
       history,
@@ -270,6 +270,15 @@ export class AuthService {
 
   async logout(userId, refreshToken) {
     await this.repository.revokeSessionByHash(userId, sha256(refreshToken));
+    return { loggedOut: true };
+  }
+
+  async logoutByRefreshToken(refreshToken) {
+    // Possession of this opaque credential permits revoking only its own session.
+    // Logout must remain possible after access JWT expiry; never issue new tokens here.
+    const hash = sha256(refreshToken);
+    const session = await this.repository.findSessionByRefreshHash(hash);
+    if (session) await this.repository.revokeSessionByHash(session.userId, hash);
     return { loggedOut: true };
   }
 
@@ -305,17 +314,17 @@ export class AuthService {
   }
 
   async consumeOtp(destination, purpose, code) {
-    const otp = await this.repository.getLatestOtp(destination, purpose);
-    assert(otp, 400, 'OTP_NOT_FOUND', 'Không tìm thấy mã OTP đang hoạt động');
-    assert(new Date(otp.expiresAt).getTime() > Date.now(), 400, 'OTP_EXPIRED', 'Mã OTP đã hết hạn');
-    assert(otp.attemptCount < otp.maxAttempts, 429, 'OTP_LOCKED', 'Mã OTP đã vượt quá số lần thử');
-
     const candidate = hashOtp(this.config.jwt.otpSecret, destination, purpose, code);
-    if (!safeEqualHex(candidate, otp.codeHash)) {
-      await this.repository.incrementOtpAttempts(otp.id);
-      throw new ApiError(400, 'OTP_INVALID', 'Mã OTP không đúng');
+    const state = await this.repository.consumeOtp(destination, purpose, candidate);
+    if (state !== 'OK') {
+      const messages = {
+        OTP_NOT_FOUND: 'Không tìm thấy mã OTP đang hoạt động',
+        OTP_EXPIRED: 'Mã OTP đã hết hạn',
+        OTP_LOCKED: 'Mã OTP đã vượt quá số lần thử',
+        OTP_INVALID: 'Mã OTP không đúng',
+      };
+      throw new ApiError(state === 'OTP_LOCKED' ? 429 : 400, state, messages[state]);
     }
-    await this.repository.markOtpVerified(otp.id);
     return true;
   }
 

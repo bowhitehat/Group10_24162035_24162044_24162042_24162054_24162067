@@ -4,6 +4,8 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 
 public class ImageUrlResolverTest {
     private static final String UPLOAD =
@@ -31,6 +33,19 @@ public class ImageUrlResolverTest {
         assertEquals(url, ImageUrlResolver.resolve(url, USB_API));
         String localExternal = "http://192.168.1.6:9000/uploads/photo.jpg";
         assertEquals(localExternal, ImageUrlResolver.resolve(localExternal, USB_API));
+    }
+
+    @Test
+    public void authenticatesOnlyProfileUploadsOnTheExactApiOrigin() {
+        String api = "https://api.example.com/api/v1";
+        assertTrue(ImageUrlResolver.isAuthenticatedProfile("https://api.example.com" + UPLOAD, api));
+        assertTrue(ImageUrlResolver.isAuthenticatedProfile("https://api.example.com:443" + UPLOAD, api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile("https://other.example.com" + UPLOAD, api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile("http://api.example.com" + UPLOAD, api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile("https://api.example.com:444" + UPLOAD, api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile("https://user@api.example.com" + UPLOAD, api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile("https://api.example.com/redirect", api));
+        assertFalse(ImageUrlResolver.isAuthenticatedProfile(null, api));
     }
 
     @Test

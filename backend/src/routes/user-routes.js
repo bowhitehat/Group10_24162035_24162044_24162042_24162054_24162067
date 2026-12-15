@@ -1,7 +1,5 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { validateBody, validateQuery } from '../middleware/validation.js';
 import { saveProfileImages } from '../services/profile-image.js';
@@ -9,6 +7,12 @@ import { saveProfileImages } from '../services/profile-image.js';
 export function createUserRouter({ userService, requireAuth }) {
   const router = Router();
   router.use(requireAuth);
+  const reauthLimiter = rateLimit({
+    windowMs: 15 * 60_000, limit: 5, skipSuccessfulRequests: true,
+    keyGenerator: request => String(request.auth.userId),
+    standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { success: false, error: { code: 'RATE_LIMITED', message: 'Thử mật khẩu quá nhiều lần, vui lòng thử lại sau.' } },
+  });
 
   router.get('/me', async (request, response) => {
     const data = await userService.getMe(request.auth.userId);
@@ -46,22 +50,9 @@ export function createUserRouter({ userService, requireAuth }) {
       dataUrl: z.string().max(450_000).regex(/^data:image\/(jpeg|png|webp);base64,/),
     })),
     async (request, response) => {
-      const match = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(request.body.dataUrl);
-      const bytes = Buffer.from(match[2], 'base64');
-      if (bytes.length > 320_000) {
-        return response.status(413).json({
-          success: false,
-          error: { code: 'IMAGE_TOO_LARGE', message: 'Ảnh sau khi nén không được vượt quá 320 KB' },
-        });
-      }
-      const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
-      const fileName = `${request.auth.userId}-${request.body.kind.toLowerCase()}-${randomUUID()}.${extension}`;
-      const uploadDirectory = resolve(process.cwd(), 'uploads');
-      await mkdir(uploadDirectory, { recursive: true });
-      await writeFile(resolve(uploadDirectory, fileName), bytes, { flag: 'wx' });
-      const publicUrl = `${request.protocol}://${request.get('host')}/uploads/${fileName}`;
-      const field = request.body.kind === 'AVATAR' ? 'avatarUrl' : 'coverUrl';
-      const data = await userService.updateMe(request.auth.userId, { [field]: publicUrl });
+      const field = request.body.kind === 'AVATAR' ? 'avatarDataUrl' : 'coverDataUrl';
+      const data = await saveProfileImages(userService, request.auth.userId, { [field]: request.body.dataUrl },
+        `${request.protocol}://${request.get('host')}`);
       response.status(201).json({ success: true, data });
     },
   );
@@ -73,6 +64,8 @@ export function createUserRouter({ userService, requireAuth }) {
 
   router.patch(
     '/me/privacy',
+    (request, response, next) => request.body?.twoFactorEnabled === false
+      ? reauthLimiter(request, response, next) : next(),
     validateBody(z.object({
       discoverableByPhone: z.boolean().optional(),
       discoverableByEmail: z.boolean().optional(),
@@ -87,6 +80,7 @@ export function createUserRouter({ userService, requireAuth }) {
       statusAudience: z.enum(['EVERYONE', 'FRIENDS', 'NOBODY']).optional(),
       mutualFriendsAudience: z.enum(['EVERYONE', 'FRIENDS', 'NOBODY']).optional(),
       twoFactorEnabled: z.boolean().optional(),
+      currentPassword: z.string().min(1).max(72).nullable().optional(),
     }).refine((value) => Object.keys(value).length > 0, 'Cần ít nhất một trường thay đổi')),
     async (request, response) => {
       const data = await userService.updatePrivacy(request.auth.userId, request.body);

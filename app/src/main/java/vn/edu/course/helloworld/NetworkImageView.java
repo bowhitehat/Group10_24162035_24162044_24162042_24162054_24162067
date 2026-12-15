@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 public class NetworkImageView extends AppCompatImageView {
     private static final ExecutorService IMAGES = Executors.newFixedThreadPool(3);
     private String requestedUrl;
+    private int requestVersion;
 
     public NetworkImageView(Context context) { super(context); }
     public NetworkImageView(Context context, @Nullable AttributeSet attrs) { super(context, attrs); }
@@ -29,20 +30,31 @@ public class NetworkImageView extends AppCompatImageView {
         String resolvedUrl = ImageUrlResolver.resolve(value,
                 UiUtils.apiUrl(getContext()));
         requestedUrl = resolvedUrl;
+        final int version = ++requestVersion;
+        ZoloApi api = ZoloApi.get(getContext());
+        final long generation = api.sessionGeneration();
+        final boolean authenticated = ImageUrlResolver.isAuthenticatedProfile(resolvedUrl, UiUtils.apiUrl(getContext()));
+        final ZoloApi.Session captured = authenticated
+                ? api.sessionFor(ChatCacheRepository.accountIdFromToken(api.getAccessToken()), generation) : null;
         setImageDrawable(null);
         setVisibility(View.INVISIBLE);
         if (resolvedUrl == null) return;
         IMAGES.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) new URL(resolvedUrl).openConnection();
-                connection.setConnectTimeout(5_000);
-                connection.setReadTimeout(8_000);
-                connection.setRequestProperty("Accept", "image/*");
+                if (authenticated && captured != null && !api.isSessionCurrent(captured)) return;
+                connection = openImage(resolvedUrl, captured);
+                if (connection.getResponseCode() == 401 && captured != null) {
+                    connection.disconnect();
+                    ZoloApi.Session refreshed = api.refreshImageSession(captured);
+                    if (refreshed == null) return;
+                    connection = openImage(resolvedUrl, refreshed);
+                }
                 try (InputStream stream = connection.getInputStream()) {
                     Bitmap bitmap = BitmapFactory.decodeStream(stream);
                     post(() -> {
-                        if (resolvedUrl.equals(requestedUrl) && bitmap != null) {
+                        if (version == requestVersion && resolvedUrl.equals(requestedUrl) && bitmap != null
+                                && generation == api.sessionGeneration()) {
                             setImageBitmap(bitmap);
                             setVisibility(View.VISIBLE);
                         }
@@ -58,8 +70,20 @@ public class NetworkImageView extends AppCompatImageView {
 
     /** Cancel any pending remote preview before displaying a private, unsaved draft. */
     public void setDraftBitmap(Bitmap bitmap) {
+        requestVersion++;
         requestedUrl = null;
         setImageBitmap(bitmap);
         setVisibility(bitmap == null ? View.INVISIBLE : View.VISIBLE);
+    }
+
+    private HttpURLConnection openImage(String url, @Nullable ZoloApi.Session session) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(5_000);
+        connection.setReadTimeout(8_000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Accept", "image/*");
+        if (session != null) connection.setRequestProperty("Authorization", "Bearer " + session.accessToken());
+        return connection;
     }
 }

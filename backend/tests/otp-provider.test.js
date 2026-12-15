@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import nodemailer from 'nodemailer';
 import { testConfig } from '../src/config.js';
@@ -63,7 +64,8 @@ describe('real OTP delivery and demo isolation', () => {
     expect(log).toHaveBeenCalledOnce();
     expect(gmailConfig({ OTP_DEV_ECHO: 'true' }).otp.devEcho).toBe(false);
     expect(testConfig({ SMS_WEBHOOK_URL: 'https://sms.example.com' }).otp.devEcho).toBe(false);
-    const production = testConfig({ NODE_ENV: 'production', OTP_DEV_ECHO: 'true' });
+    const production = testConfig({ NODE_ENV: 'production', OTP_DEV_ECHO: 'true',
+      JWT_ACCESS_SECRET: randomBytes(32).toString('hex'), JWT_OTP_SECRET: randomBytes(32).toString('hex') });
     expect(production.otp.devEcho).toBe(false);
     await expect(new OtpProvider(production).send(message)).rejects.toMatchObject({ status: 503 });
   });
