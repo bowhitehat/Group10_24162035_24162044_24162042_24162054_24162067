@@ -40,6 +40,24 @@ final class ImageUrlResolver {
                 || "https".equalsIgnoreCase(uri.getScheme()));
     }
 
+    static boolean isAuthenticatedProfile(String value, String apiBaseUrl) {
+        try {
+            URI image = new URI(value);
+            URI api = new URI(apiBaseUrl);
+            return isHttp(image) && isHttp(api) && image.getRawUserInfo() == null
+                    && image.getScheme().equalsIgnoreCase(api.getScheme())
+                    && image.getHost().equalsIgnoreCase(api.getHost())
+                    && effectivePort(image) == effectivePort(api)
+                    && PROFILE_UPLOAD.matcher(image.getRawPath()).matches();
+        } catch (URISyntaxException | IllegalArgumentException | NullPointerException error) {
+            return false;
+        }
+    }
+
+    private static int effectivePort(URI uri) {
+        return uri.getPort() >= 0 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
+    }
+
     private static boolean isLocalHost(String host) {
         String lower = host.toLowerCase(Locale.ROOT);
         if (lower.equals("localhost") || lower.equals("[::1]")) return true;

@@ -1,3 +1,5 @@
+import { otpState } from '../utils/otp-state.js';
+
 function mapUser(row) {
   if (!row) return null;
   return {
@@ -312,7 +314,7 @@ export class MySqlRepository {
       `SELECT id, user_id, destination, channel, purpose, code_hash,
               attempt_count, max_attempts, expires_at, verified_at, created_at
        FROM otp_codes
-       WHERE destination = ? AND purpose = ? AND verified_at IS NULL
+       WHERE destination = ? AND purpose = ?
        ORDER BY id DESC LIMIT 1`,
       [destination, purpose],
     );
@@ -333,18 +335,31 @@ export class MySqlRepository {
     };
   }
 
-  async incrementOtpAttempts(id) {
-    await this.pool.execute(
-      'UPDATE otp_codes SET attempt_count = attempt_count + 1 WHERE id = ?',
-      [id],
-    );
-  }
-
-  async markOtpVerified(id) {
-    await this.pool.execute(
-      'UPDATE otp_codes SET verified_at = CURRENT_TIMESTAMP(3) WHERE id = ?',
-      [id],
-    );
+  async consumeOtp(destination, purpose, candidateHash) {
+    const connection = await this.pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      // Include consumed rows: an older code must never become current again.
+      const [rows] = await connection.execute(
+        `SELECT id, code_hash AS codeHash, attempt_count AS attemptCount,
+                max_attempts AS maxAttempts, expires_at AS expiresAt, verified_at AS verifiedAt
+         FROM otp_codes WHERE destination = ? AND purpose = ?
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`, [destination, purpose]);
+      const otp = rows[0];
+      const state = otpState(otp, candidateHash);
+      if (state === 'OK') {
+        await connection.execute('UPDATE otp_codes SET verified_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [otp.id]);
+      } else if (state === 'OTP_INVALID') {
+        await connection.execute('UPDATE otp_codes SET attempt_count = attempt_count + 1 WHERE id = ?', [otp.id]);
+      }
+      await connection.commit();
+      return state;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
   async upsertDevice(input) {
@@ -428,13 +443,15 @@ export class MySqlRepository {
     };
   }
 
-  async rotateSession(id, hash, expiresAt) {
-    await this.pool.execute(
+  async rotateSession(id, oldHash, hash, expiresAt) {
+    const [result] = await this.pool.execute(
       `UPDATE auth_sessions
        SET refresh_token_hash = ?, expires_at = ?, last_used_at = CURRENT_TIMESTAMP(3)
-       WHERE id = ? AND revoked_at IS NULL`,
-      [hash, expiresAt, id],
+       WHERE id = ? AND refresh_token_hash = ? AND revoked_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP(3)`,
+      [hash, expiresAt, id, oldHash],
     );
+    if (result.affectedRows !== 1) return null;
     return this.findSessionByRefreshHash(hash);
   }
 

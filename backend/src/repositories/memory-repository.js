@@ -1,4 +1,5 @@
 import { ApiError } from '../utils/api-error.js';
+import { otpState } from '../utils/otp-state.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -177,19 +178,19 @@ export class MemoryRepository {
 
   async getLatestOtp(destination, purpose) {
     return [...this.otps.values()]
-      .filter((otp) => otp.destination === destination && otp.purpose === purpose && !otp.verifiedAt)
+      .filter((otp) => otp.destination === destination && otp.purpose === purpose)
       .sort((left, right) => right.id - left.id)
       .map((otp) => ({ ...otp }))[0] ?? null;
   }
 
-  async incrementOtpAttempts(id) {
-    const otp = this.otps.get(Number(id));
-    if (otp) otp.attemptCount += 1;
-  }
-
-  async markOtpVerified(id) {
-    const otp = this.otps.get(Number(id));
-    if (otp) otp.verifiedAt = nowIso();
+  async consumeOtp(destination, purpose, candidateHash) {
+    const otp = [...this.otps.values()]
+      .filter(item => item.destination === destination && item.purpose === purpose)
+      .sort((a, b) => b.id - a.id)[0];
+    const state = otpState(otp, candidateHash);
+    if (state === 'OK') otp.verifiedAt = nowIso();
+    if (state === 'OTP_INVALID') otp.attemptCount += 1;
+    return state;
   }
 
   async upsertDevice(input) {
@@ -237,9 +238,10 @@ export class MemoryRepository {
     return session ? { ...session } : null;
   }
 
-  async rotateSession(id, hash, expiresAt) {
+  async rotateSession(id, oldHash, hash, expiresAt) {
     const session = this.sessions.get(Number(id));
-    if (!session) return null;
+    if (!session || session.revokedAt || session.refreshTokenHash !== oldHash
+        || new Date(session.expiresAt).getTime() <= Date.now()) return null;
     session.refreshTokenHash = hash;
     session.expiresAt = expiresAt;
     session.lastUsedAt = nowIso();

@@ -161,4 +161,9 @@
     <string name="unispace_video_call">Group video call</string>
     <string name="voice_playback_error">Could not play the voice message</string>
     <string name="voice_start_time">0:00</string>
+    <string name="tv1_security_disable_otp_title">Turn off two-step verification</string>
+    <string name="tv1_security_disable_otp_note">Enter your current password to stop requiring an OTP at sign-in.</string>
+    <string name="tv1_security_password_required">Enter your current password.</string>
+    <string name="tv1_security_wrong_password">The current password is incorrect.</string>
+    <string name="tv1_security_try_later">Too many attempts. Please try again later.</string>
 </resources>

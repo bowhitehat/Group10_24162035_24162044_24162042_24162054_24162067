@@ -26,6 +26,8 @@ export function setupChatSocket(io, container) {
         || new Date(session.expiresAt).getTime() <= Date.now()) {
       throw new ApiError(401, 'SESSION_REVOKED', 'Phiên đã bị thu hồi');
     }
+    const user = await repository.findUserById(payload.sub);
+    if (user?.accountStatus !== 'ACTIVE') throw new ApiError(401, 'ACCOUNT_UNAVAILABLE', 'Tài khoản hiện không hoạt động');
     socket.userId = Number(payload.sub);
     socket.history = await container.historyPinService?.status(socket.userId, Number(payload.sid)) ?? { minMessageId: 0 };
   }

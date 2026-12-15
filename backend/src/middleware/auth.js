@@ -32,6 +32,10 @@ export function requireAuth({ config, repository, historyPinService }) {
         throw new ApiError(401, 'SESSION_REVOKED', 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi');
       }
 
+      const user = await repository.findUserById(payload.sub);
+      if (user?.accountStatus !== 'ACTIVE') {
+        throw new ApiError(401, 'ACCOUNT_UNAVAILABLE', 'Tài khoản hiện không hoạt động');
+      }
       request.auth = { userId: Number(payload.sub), sessionId: Number(payload.sid) };
       const history = await historyPinService?.status(request.auth.userId, request.auth.sessionId);
       historyScope.run(history ?? { minMessageId: 0 }, next);

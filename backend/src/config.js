@@ -40,7 +40,18 @@ const environmentSchema = z.object({
   ZOLO_TURN_URLS: z.string().default(''),
   ZOLO_TURN_SECRET: z.string().default(''),
   ZOLO_TURN_RELAY_ONLY: booleanFromEnv.default(false),
-}).superRefine(({ ZOLO_TURN_URLS: urls, ZOLO_TURN_SECRET: secret, ZOLO_TURN_RELAY_ONLY: relayOnly }, context) => {
+}).superRefine((env, context) => {
+  if (env.NODE_ENV === 'production') {
+    for (const key of ['JWT_ACCESS_SECRET', 'JWT_OTP_SECRET']) {
+      if (/^(?:zolo-local-|change-this-|test-)/i.test(env[key])) {
+        context.addIssue({ code: 'custom', path: [key], message: 'Production requires a new, private random secret; development/sample keys are not allowed.' });
+      }
+    }
+    if (env.JWT_ACCESS_SECRET === env.JWT_OTP_SECRET) {
+      context.addIssue({ code: 'custom', path: ['JWT_OTP_SECRET'], message: 'Use independent secrets for access tokens and OTP.' });
+    }
+  }
+  const { ZOLO_TURN_URLS: urls, ZOLO_TURN_SECRET: secret, ZOLO_TURN_RELAY_ONLY: relayOnly } = env;
   if (!urls && !secret && !relayOnly) return;
   if (secret.length < 32 || !urls.split(',').every(url => /^turns?:[^\s,]+$/i.test(url.trim()))) {
     context.addIssue({ code: 'custom', path: ['ZOLO_TURN_URLS'],

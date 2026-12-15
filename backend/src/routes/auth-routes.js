@@ -180,10 +180,9 @@ export function createAuthRouter({ authService, requireAuth, historyPinService }
 
   router.post(
     '/logout',
-    requireAuth,
     validateBody(z.object({ refreshToken: z.string().min(32) })),
     async (request, response) => {
-      const result = await authService.logout(request.auth.userId, request.body.refreshToken);
+      const result = await authService.logoutByRefreshToken(request.body.refreshToken);
       response.json({ success: true, data: result });
     },
   );

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { normalizeEmail, normalizePhone } from '../utils/account.js';
 import { ApiError, assert } from '../utils/api-error.js';
 import { applyProfilePrivacy, publicSearchUser, publicUser } from '../utils/user.js';
@@ -64,7 +65,14 @@ export class UserService {
   }
 
   async updatePrivacy(userId, changes) {
-    return this.repository.updatePrivacy(userId, changes);
+    const { currentPassword, ...privacy } = changes;
+    if (privacy.twoFactorEnabled === false) {
+      assert(currentPassword, 403, 'REAUTH_REQUIRED', 'Nhập mật khẩu hiện tại để tắt xác thực hai bước');
+      const user = await this.repository.findUserById(userId);
+      assert(user && await bcrypt.compare(currentPassword, user.passwordHash),
+        403, 'INVALID_PASSWORD', 'Mật khẩu hiện tại không đúng');
+    }
+    return this.repository.updatePrivacy(userId, privacy);
   }
 
   async search(currentUserId, query, limit, requestedSource = 'USERNAME') {

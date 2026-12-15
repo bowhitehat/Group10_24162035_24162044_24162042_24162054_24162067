@@ -161,4 +161,9 @@
     <string name="unispace_video_call">Gọi video nhóm</string>
     <string name="voice_playback_error">Không phát được tin nhắn thoại</string>
     <string name="voice_start_time">0:00</string>
+    <string name="tv1_security_disable_otp_title">Tắt xác thực hai bước</string>
+    <string name="tv1_security_disable_otp_note">Nhập mật khẩu hiện tại để xác nhận tắt yêu cầu OTP khi đăng nhập.</string>
+    <string name="tv1_security_password_required">Vui lòng nhập mật khẩu hiện tại.</string>
+    <string name="tv1_security_wrong_password">Mật khẩu hiện tại không đúng.</string>
+    <string name="tv1_security_try_later">Thao tác quá nhiều lần. Vui lòng thử lại sau.</string>
 </resources>
