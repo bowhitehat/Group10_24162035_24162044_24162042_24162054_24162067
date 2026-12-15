@@ -342,7 +342,8 @@ export class MySqlRepository {
       // Include consumed rows: an older code must never become current again.
       const [rows] = await connection.execute(
         `SELECT id, code_hash AS codeHash, attempt_count AS attemptCount,
-                max_attempts AS maxAttempts, expires_at AS expiresAt, verified_at AS verifiedAt
+                max_attempts AS maxAttempts, expires_at AS expiresAt, verified_at AS verifiedAt,
+                expires_at <= CURRENT_TIMESTAMP(3) AS expired
          FROM otp_codes WHERE destination = ? AND purpose = ?
          ORDER BY id DESC LIMIT 1 FOR UPDATE`, [destination, purpose]);
       const otp = rows[0];
