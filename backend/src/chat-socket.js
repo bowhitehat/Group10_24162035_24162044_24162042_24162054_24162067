@@ -47,9 +47,17 @@ export function setupChatSocket(io, container) {
       if (!target || id === exceptId) return;
       try {
         await authenticate(target);
+      } catch { target.disconnect(true); return; }
+      try {
         await chatService._assertMember(Number(conversationId), target.userId);
-        target.emit(event, data);
-      } catch { target.leave('conv:' + conversationId); }
+      } catch (error) {
+        if (error.status === 403 || error.status === 404) {
+          target.leave('conv:' + conversationId);
+          target.emit('conversation_access_revoked', { conversationId: Number(conversationId) });
+        }
+        return;
+      }
+      target.emit(event, data);
     }));
   }
 
@@ -61,12 +69,27 @@ export function setupChatSocket(io, container) {
         if (!target) return;
         try {
           await authenticate(target);
+        } catch { target.disconnect(true); return; }
+        try {
           await chatService._assertMember(message.conversationId, target.userId);
-          if (message.id > target.history.minMessageId) target.emit('new_message', { message });
-        } catch {
-          target.disconnect(true);
+        } catch (error) {
+          if (error.status === 403 || error.status === 404) {
+            target.leave(`conv:${message.conversationId}`);
+            target.emit('conversation_access_revoked', { conversationId: message.conversationId });
+          }
+          return;
         }
+        if (message.id > target.history.minMessageId) target.emit('new_message', { message });
       }));
+    };
+    chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {
+      const ids = io.sockets.adapter.rooms.get(`conv:${conversationId}`) ?? [];
+      for (const id of [...ids]) {
+        const target = io.sockets.sockets.get(id);
+        if (!target || target.userId !== Number(userId)) continue;
+        target.leave(`conv:${conversationId}`);
+        target.emit('conversation_access_revoked', { conversationId: Number(conversationId) });
+      }
     };
   }
   io.on('connection', (socket) => {
@@ -104,6 +127,7 @@ export function setupChatSocket(io, container) {
           conversationId: chatId, ...chatMessageInput.shape,
         }).parse(payload);
         if (!chatService) throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Chat chưa sẵn sàng');
+        container.chatSendRateLimiter?.consume(userId);
         const { message, created } = await historyScope.run(socket.history, () => chatService.sendMessageResult(conversationId, userId, input));
         if (input.attachmentId && container.mediaService) {
           await historyScope.run(socket.history, () => container.mediaService.linkAttachmentToMessage(input.attachmentId, message.id, userId));
@@ -156,6 +180,8 @@ export function setupChatSocket(io, container) {
         await authenticate(socket);
         if (!conversationId || !lastDeliveredMessageId || !chatService) return;
         await chatService._assertMember(Number(conversationId), userId);
+        await historyScope.run(socket.history, () => chatService.assertConversationMessage(
+          Number(conversationId), Number(lastDeliveredMessageId)));
         await publishAuthorized(conversationId, 'message_delivered', {
           conversationId: Number(conversationId),
           userId,

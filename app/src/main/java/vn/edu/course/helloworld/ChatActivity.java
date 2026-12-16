@@ -644,16 +644,20 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void deliverSticker(ChatApi.MessageDto pending) {
-        if (!channelCanSend || myUserId != LocalStickerStore.currentOwner(this)) {
+        if (!isCurrentChatSession() || !channelCanSend
+                || myUserId != LocalStickerStore.currentOwner(this)) {
             Toast.makeText(this, R.string.chat_sticker_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
+        ZoloApi.Session sendSession = zoloApi.sessionFor(chatAccountId, chatSessionGeneration);
+        if (sendSession == null) return;
         if ("pending".equals(pending.deliveryState)) return;
         pending.deliveryState = "pending";
         int attempt = ++pending.deliveryAttempt;
         adapter.addMessage(pending);
         Consumer<JSONObject> result = reply -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || attempt != pending.deliveryAttempt) return;
+            if (isFinishing() || isDestroyed() || !isCurrentChatSession()
+                    || attempt != pending.deliveryAttempt) return;
             try {
                 if (reply.optBoolean("success")) {
                     ChatApi.MessageDto confirmed = ChatApi.MessageDto.from(
@@ -680,8 +684,9 @@ public class ChatActivity extends AppCompatActivity {
         } else {
             MEDIA_EXECUTOR.execute(() -> {
                 try {
-                    ChatApi.MessageDto confirmed = chatApi.sendMessage(conversationId, pending.content,
-                            pending.clientMessageId, null, "STICKER", pending.attachmentId);
+                    ChatApi.MessageDto confirmed = chatApi.sendMessage(sendSession, conversationId,
+                            pending.content, pending.clientMessageId, null, "STICKER", pending.attachmentId);
+                    if (!zoloApi.isSessionCurrent(sendSession)) return;
                     persistConfirmedMessage(confirmed);
                 } catch (Exception error) {
                     result.accept(new JSONObject());
@@ -1769,6 +1774,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void persistConfirmedMessage(ChatApi.MessageDto message) {
+        if (!isCurrentChatSession()) return;
         if (chatCache.isAvailable()) {
             chatCache.saveMessages(conversationId,
                     java.util.Collections.singletonList(message));
@@ -1930,13 +1936,15 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void loadMoreMessages() {
-        if (oldestMessageId == null || oldestMessageId <= 1) return;
+        if (!isCurrentChatSession() || oldestMessageId == null || oldestMessageId <= 1) return;
         isLoadingMore = true;
         ZoloApi.IO.execute(() -> {
             try {
                 List<ChatApi.MessageDto> msgs = chatApi.getMessages(conversationId, oldestMessageId, 30);
+                if (!isCurrentChatSession()) return;
                 if (chatCache.isAvailable()) chatCache.saveMessages(conversationId, msgs);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !isCurrentChatSession()) return;
                     isLoadingMore = false;
                     if (!chatCache.isAvailable() && !msgs.isEmpty()) {
                         oldestMessageId = msgs.get(0).id;
@@ -1944,7 +1952,9 @@ public class ChatActivity extends AppCompatActivity {
                     }
                 });
             } catch (IOException | JSONException e) {
-                runOnUiThread(() -> isLoadingMore = false);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && isCurrentChatSession()) isLoadingMore = false;
+                });
             }
         });
     }

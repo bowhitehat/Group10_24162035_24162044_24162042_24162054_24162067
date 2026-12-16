@@ -377,23 +377,34 @@ export class ChatService {
     if (Number(userId) === Number(targetUserId)) {
       throw new ApiError(400, 'USE_LEAVE_GROUP', 'Hãy dùng chức năng Rời nhóm để rời khỏi nhóm');
     }
-    const { myRole } = await this._getGroupContext(convId, userId, { requireManager: true });
-    const [[target]] = await this.pool.query(
-      `SELECT user_id, role FROM conversation_members
-       WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
-      [convId, targetUserId]
-    );
-    if (!target) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên trong nhóm');
-    if (target.role === 'OWNER') {
-      throw new ApiError(403, 'CANNOT_REMOVE_OWNER', 'Không thể xóa Nhóm trưởng khỏi nhóm');
-    }
-    if (myRole === 'ADMIN' && target.role === 'ADMIN') {
-      throw new ApiError(403, 'ROLE_HIERARCHY_REQUIRED', 'Chỉ Nhóm trưởng mới có thể xóa Nhóm phó');
-    }
-    await this.pool.query(
-      'UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
-      [convId, targetUserId]
-    );
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      // Serialize removal with sends, which hold the same conversation lock
+      // before checking membership and inserting a message.
+      await db.query('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [convId]);
+      const { myRole } = await new ChatService(db)._getGroupContext(convId, userId, { requireManager: true });
+      const [[target]] = await db.query(
+        `SELECT user_id, role FROM conversation_members
+         WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL FOR UPDATE`,
+        [convId, targetUserId]
+      );
+      if (!target) throw new ApiError(404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên trong nhóm');
+      if (target.role === 'OWNER') {
+        throw new ApiError(403, 'CANNOT_REMOVE_OWNER', 'Không thể xóa Nhóm trưởng khỏi nhóm');
+      }
+      if (myRole === 'ADMIN' && target.role === 'ADMIN') {
+        throw new ApiError(403, 'ROLE_HIERARCHY_REQUIRED', 'Chỉ Nhóm trưởng mới có thể xóa Nhóm phó');
+      }
+      await db.query(
+        'UPDATE conversation_members SET left_at = NOW(3) WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL',
+        [convId, targetUserId]
+      );
+      await db.commit();
+    } catch (error) { await db.rollback(); throw error; }
+    finally { db.release(); }
+    try { await this.publishConversationAccessRevoked?.({ conversationId: convId, userId: targetUserId }); }
+    catch (error) { console.warn('Could not revoke removed member chat sockets', error); }
     return this.getConversation(convId, userId);
   }
 
@@ -661,8 +672,11 @@ export class ChatService {
   }
 
   async markRead(convId, userId, lastReadMessageId) {
-    if (lastReadMessageId) assertHistoryMessage(lastReadMessageId);
     await this._assertMember(convId, userId);
+    if (lastReadMessageId) {
+      assertHistoryMessage(lastReadMessageId);
+      await this.assertConversationMessage(convId, lastReadMessageId);
+    }
     await this.pool.query(
       `UPDATE conversation_members
        SET last_read_at = NOW(3)
@@ -679,6 +693,15 @@ export class ChatService {
       );
     }
     return { conversationId: convId, lastReadMessageId };
+  }
+
+  async assertConversationMessage(convId, messageId) {
+    assertHistoryMessage(messageId);
+    const [[message]] = await this.pool.query(
+      'SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL',
+      [messageId, convId],
+    );
+    if (!message) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Tin nhắn không thuộc hội thoại này');
   }
 
   _assertMember(convId, userId, write = false) {

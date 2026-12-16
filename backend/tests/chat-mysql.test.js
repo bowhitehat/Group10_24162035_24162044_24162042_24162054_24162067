@@ -270,6 +270,19 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     await send(member,'get',path+ids[74]+'/context',undefined,403);
   });
 
+  it('rejects read receipts for messages outside the selected conversation', async () => {
+    const first = await group();
+    const second = await group();
+    const message = await send(owner, 'post', `/conversations/${first.conversationId}/messages`,
+      {content:'read cursor source'}, 201);
+    await send(owner, 'patch', `/conversations/${second.conversationId}/read`,
+      {lastReadMessageId:message.id}, 404);
+    await send(owner, 'patch', `/conversations/${first.conversationId}/read`,
+      {lastReadMessageId:message.id});
+    await send(outsider, 'patch', `/conversations/${first.conversationId}/read`,
+      {lastReadMessageId:message.id}, 403);
+  });
+
   it('ACKs concurrent Sticker retries once, preserves REST fallback and rejects lost permissions', async () => {
     const {conversationId,spaceId} = await group();
     const a = await socketFor(owner), b = await socketFor(member);
@@ -325,6 +338,48 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
       expect((await ended)[0].call.status).toBe('ENDED');
     }
     a.disconnect(); b.disconnect();
+  });
+
+  it('rechecks conversation membership for a connected socket after group removal', async () => {
+    const {conversationId, spaceId} = await group();
+    const ownerSocket = await socketFor(owner);
+    const removedSocket = await socketFor(member);
+    await successfulAck(ownerSocket, 'join_conversation', {conversationId});
+    await successfulAck(removedSocket, 'join_conversation', {conversationId});
+
+    await send(owner, 'delete', `/spaces/${spaceId}/members/${member.user.id}`);
+    expect(removedSocket.connected).toBe(true);
+    await send(member, 'get', `/conversations/${conversationId}/messages`, undefined, 403);
+    expect(await ack(removedSocket, 'send_message', {conversationId, content:'after removal'}))
+      .toMatchObject({success:false,error:{code:'CHANNEL_FORBIDDEN'}});
+
+    const received = [];
+    removedSocket.on('new_message', ({message}) => received.push(message.content));
+    const revoked = new Promise((resolve) => removedSocket.once('conversation_access_revoked', resolve));
+    await successfulAck(ownerSocket, 'send_message', {conversationId, content:'member-only'});
+    await expect(revoked).resolves.toMatchObject({conversationId});
+    expect(removedSocket.connected).toBe(true);
+    expect(received).toEqual([]);
+    ownerSocket.disconnect();
+    removedSocket.disconnect();
+  });
+
+  it('shares the per-account message quota between REST and Socket.IO', async () => {
+    const {conversationId} = await group();
+    const limiter = container.chatSendRateLimiter;
+    const priorLimit = limiter.limit;
+    limiter.windows.clear();
+    limiter.limit = 1;
+    const socket = await socketFor(owner);
+    try {
+      await send(owner, 'post', `/conversations/${conversationId}/messages`, {content:'first'}, 201);
+      expect(await ack(socket, 'send_message', {conversationId, content:'second'}))
+        .toMatchObject({success:false,error:{code:'CHAT_RATE_LIMITED'}});
+    } finally {
+      limiter.limit = priorLimit;
+      limiter.windows.clear();
+      socket.disconnect();
+    }
   });
 
   it('keeps TEXT, IMAGE, AUDIO, VIDEO and FILE messages and stops revoked sockets receiving Chat', async () => {

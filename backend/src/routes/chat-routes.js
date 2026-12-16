@@ -6,7 +6,7 @@ import { chatMessageInput } from '../utils/chat-input.js';
 const id = z.number({ error: 'ID phải là số nguyên dương' }).int().positive();
 const pathId = z.string().regex(/^\d+$/, 'ID trên đường dẫn phải gồm chữ số').transform(Number).pipe(id);
 
-export function createChatRouter({ chatService, requireAuth, mediaService }) {
+export function createChatRouter({ chatService, requireAuth, mediaService, chatSendRateLimiter }) {
   const router = Router();
   router.use(requireAuth);
 
@@ -210,6 +210,7 @@ export function createChatRouter({ chatService, requireAuth, mediaService }) {
     async (req, res, next) => {
       try {
         const convId = pathId.parse(req.params.id);
+        chatSendRateLimiter?.consume(req.auth.userId);
         const result = await chatService.sendMessageResult(convId, req.auth.userId, req.body);
         if (req.body.attachmentId && mediaService) {
           await mediaService.linkAttachmentToMessage(req.body.attachmentId, result.message.id, req.auth.userId);

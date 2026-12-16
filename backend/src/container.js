@@ -16,6 +16,7 @@ import { NotificationService } from './services/notification-service.js';
 import { ChatService } from './services/chat-service.js';
 import { MediaService } from './services/media-service.js';
 import { CallService } from './services/call-service.js';
+import { ChatSendRateLimiter } from './services/chat-send-rate-limiter.js';
 
 export function createContainer(config, overrides = {}) {
   const repository = overrides.repository ?? (
@@ -35,6 +36,7 @@ export function createContainer(config, overrides = {}) {
   const spaceIconStore = overrides.spaceIconStore ?? new SpaceIconStore();
   const friendService = new FriendService(repository, notificationService);
   const chatService = repository.pool ? new ChatService(repository.pool) : null;
+  const chatSendRateLimiter = new ChatSendRateLimiter();
   const mediaService = overrides.mediaService ?? new MediaService(repository.pool, repository);
   const callService = overrides.callService ?? new CallService(repository.pool, repository, chatService);
 
@@ -56,6 +58,7 @@ export function createContainer(config, overrides = {}) {
     spaceIconStore,
     spaceService,
     chatService,
+    chatSendRateLimiter,
     mediaService,
     callService,
     collaboration: repository.pool ? new CollaborationRepository(repository.pool, {
