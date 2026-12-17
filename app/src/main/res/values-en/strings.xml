@@ -134,6 +134,7 @@
     <string name="chat_recording_cancelled">Recording cancelled</string>
     <string name="chat_voice_sending">Sending voice message…</string>
     <string name="chat_session_changed">Sign-in session changed</string>
+    <string name="chat_access_revoked">You no longer have access to this conversation.</string>
     <string name="chat_retrying">Retrying send</string>
     <string name="chat_send_failed_retry">Failed · Tap to retry</string>
     <string name="chat_sending">Sending</string>

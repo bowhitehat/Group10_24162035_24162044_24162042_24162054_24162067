@@ -134,6 +134,7 @@
     <string name="chat_recording_cancelled">Đã hủy ghi âm</string>
     <string name="chat_voice_sending">Đang gửi tin nhắn thoại...</string>
     <string name="chat_session_changed">Phiên đăng nhập đã thay đổi</string>
+    <string name="chat_access_revoked">Bạn đã bị xóa khỏi cuộc trò chuyện này.</string>
     <string name="chat_retrying">Đang thử gửi lại</string>
     <string name="chat_send_failed_retry">Thất bại · Chạm để thử lại</string>
     <string name="chat_sending">Đang gửi</string>

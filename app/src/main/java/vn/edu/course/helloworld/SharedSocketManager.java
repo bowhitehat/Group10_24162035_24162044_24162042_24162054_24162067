@@ -23,6 +23,7 @@ final class SharedSocketManager {
 
     private final String serverUrl;
     private final ZoloApi api;
+    private final Context context;
     private volatile Socket socket;
     private final Map<String, String> auth = new ConcurrentHashMap<>();
     private volatile String requestedToken;
@@ -31,6 +32,7 @@ final class SharedSocketManager {
     private TypingListener typingListener;
     private DeliveryListener deliveryListener;
     private ReadListener readListener;
+    private volatile ConversationAccessRevokedListener accessRevokedListener;
     private volatile CallListener callListener;
     private Object callOwner;
     private Long currentConversationId;
@@ -44,6 +46,7 @@ final class SharedSocketManager {
     interface ReadListener {
         void onRead(long conversationId, long userId, long lastReadMessageId);
     }
+    interface ConversationAccessRevokedListener { void onRevoked(long conversationId); }
     interface CallListener { void onIncomingCall(JSONObject call, JSONObject caller); }
 
     static SharedSocketManager get(Context context) {
@@ -83,6 +86,7 @@ final class SharedSocketManager {
     }
 
     private SharedSocketManager(Context context) {
+        this.context = context.getApplicationContext();
         api = ZoloApi.get(context);
         serverUrl = UiUtils.apiUrl(context)
                 .replaceAll("/api/v1.*$", "");
@@ -161,6 +165,19 @@ final class SharedSocketManager {
             listener.onDelivered(data.optLong("conversationId"), data.optLong("userId"),
                     data.optLong("lastDeliveredMessageId"));
         });
+        target.on("conversation_access_revoked", args -> {
+            if (args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            long conversationId = ((JSONObject) args[0]).optLong("conversationId", 0);
+            if (conversationId <= 0) return;
+            String token = api.getAccessToken();
+            if (token != null && !token.isEmpty()) {
+                ChatCacheRepository cache = new ChatCacheRepository(context, token);
+                long revision = cache.markConversationRevoked(conversationId);
+                ChatCacheRepository.IO.execute(() -> cache.clearRevokedConversation(conversationId, revision));
+            }
+            ConversationAccessRevokedListener listener = accessRevokedListener;
+            if (listener != null) listener.onRevoked(conversationId);
+        });
         target.on("call:incoming", args -> {
             CallListener listener = callListener;
             if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
@@ -174,6 +191,9 @@ final class SharedSocketManager {
     void setTypingListener(TypingListener listener) { typingListener = listener; }
     void setDeliveryListener(DeliveryListener listener) { deliveryListener = listener; }
     void setReadListener(ReadListener listener) { readListener = listener; }
+    void setConversationAccessRevokedListener(ConversationAccessRevokedListener listener) {
+        accessRevokedListener = listener;
+    }
     void setCallListener(Object owner, CallListener listener) {
         callOwner = owner;
         callListener = listener;
@@ -192,6 +212,7 @@ final class SharedSocketManager {
         typingListener = null;
         deliveryListener = null;
         readListener = null;
+        accessRevokedListener = null;
     }
 
     void joinConversation(Object owner, long conversationId) {

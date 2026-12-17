@@ -386,8 +386,10 @@ export class MemorySpaceRepository {
   }
 
   removeConversationMember(conversationId, userId) {
+    const before = this.data.conversationMembers.length;
     this.data.conversationMembers = this.data.conversationMembers.filter(
       (member) => member.conversationId !== conversationId || member.userId !== userId);
+    return this.data.conversationMembers.length < before;
   }
 
   clearChannelUserRules(spaceId, userId) {

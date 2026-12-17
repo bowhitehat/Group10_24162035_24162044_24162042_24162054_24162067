@@ -45,6 +45,9 @@ export function createContainer(config, overrides = {}) {
     chatService.publishSpaceChange = async (change) => {
       if (spaceRepository.publishChange) await spaceRepository.publishChange(change);
     };
+    spaceService.publishConversationAccessRevoked = async (change) => {
+      await chatService.publishConversationAccessRevoked?.(change);
+    };
   }
   return {
     config,

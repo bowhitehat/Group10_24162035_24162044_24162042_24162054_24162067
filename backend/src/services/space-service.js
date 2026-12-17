@@ -67,15 +67,21 @@ export class SpaceService {
   }
 
   async inSpace(spaceId, userId, action) {
-    return this.spaces.transaction(async (tx) => {
+    const revoked = new Map();
+    const result = await this.spaces.transaction(async (tx) => {
       const space = await tx.findSpaceForUpdate(spaceId);
       assert(space, 404, 'SPACE_NOT_FOUND', 'Không tìm thấy UniSpace');
       const members = await tx.listMembers(spaceId);
       const member = members.find((item) => item.userId === userId);
       assert(member, 404, 'SPACE_NOT_FOUND', 'Không tìm thấy UniSpace');
       const access = { isOwner: space.ownerId === userId, role: member.role };
-      return action(tx, space, access, members);
+      return action(tx, space, access, members, revoked);
     });
+    for (const [key, value] of revoked) {
+      try { await this.publishConversationAccessRevoked?.(value); }
+      catch (error) { console.warn('Could not revoke UniSpace chat access', key, error); }
+    }
+    return result;
   }
 
   detail(spaceId, userId) {
@@ -367,7 +373,7 @@ export class SpaceService {
   }
 
   transferOwner(spaceId, userId, newOwnerId) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       this.requireOwner(access);
       assert(newOwnerId !== userId, 422, 'INVALID_NEW_OWNER', 'Chọn thành viên khác để tiếp quản UniSpace');
       const successor = members.find((member) => member.userId === newOwnerId);
@@ -382,8 +388,8 @@ export class SpaceService {
       await tx.setMember(spaceId, userId, adminRole.id);
       await tx.setMember(spaceId, newOwnerId, ownerRole.id);
       const updatedSpace = { ...space, ownerId: newOwnerId };
-      await this.syncMembership(tx, updatedSpace, { userId, role: adminRole });
-      await this.syncMembership(tx, updatedSpace, { userId: newOwnerId, role: ownerRole });
+      await this.syncMembership(tx, updatedSpace, { userId, role: adminRole }, revoked);
+      await this.syncMembership(tx, updatedSpace, { userId: newOwnerId, role: ownerRole }, revoked);
       await tx.appendAudit(spaceId, userId, 'OWNER_TRANSFERRED', newOwnerId,
         'Chuyển Owner cho ' + successor.displayName + ' (@' + successor.username + ')',
         { before: { ownerId: userId }, after: { ownerId: newOwnerId },
@@ -452,7 +458,7 @@ export class SpaceService {
   }
 
   archiveChannel(spaceId, userId, channelId) {
-    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+    return this.inSpace(spaceId, userId, async (tx, _space, access, _members, revoked) => {
       requirePermission(access, 'manageChannels');
       const channel = (await tx.listChannels(spaceId)).find((item) => item.id === channelId);
       assert(channel, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh');
@@ -460,6 +466,9 @@ export class SpaceService {
       await tx.appendAudit(spaceId, userId, 'CHANNEL_ARCHIVED', channelId, 'Lưu trữ kênh #' + channel.name,
         { conversationId: channel.conversationId, before: { archived: false }, after: { archived: true } });
       await tx.archiveChannel(channel);
+      for (const member of await tx.listMembers(spaceId)) {
+        this.queueAccessRevocation(revoked, channel.conversationId, member.userId);
+      }
       return { archived: true };
     });
   }
@@ -525,7 +534,7 @@ export class SpaceService {
   }
 
   updateRole(spaceId, userId, roleId, input) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       this.requireOwner(access);
       const roles = await tx.listRoles(spaceId);
       const role = roles.find((item) => item.id === roleId);
@@ -543,14 +552,14 @@ export class SpaceService {
       }
       await tx.updateRole(spaceId, roleId, updated);
       for (const member of members.filter((item) => item.role?.id === roleId)) {
-        await this.syncMembership(tx, space, { ...member, role: updated });
+        await this.syncMembership(tx, space, { ...member, role: updated }, revoked);
       }
       return updated;
     });
   }
 
   deleteRole(spaceId, userId, roleId, replacementRoleId) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       this.requireOwner(access);
       const roles = await tx.listRoles(spaceId);
       requireCustomRole(roles, roleId);
@@ -568,7 +577,7 @@ export class SpaceService {
           affectedMemberIds: affected.map((member) => member.userId) });
       await tx.replaceRoleMembers(spaceId, roleId, replacement.id);
       for (const member of affected) {
-        await this.syncMembership(tx, space, { ...member, role: replacement });
+        await this.syncMembership(tx, space, { ...member, role: replacement }, revoked);
       }
       await tx.deleteRole(spaceId, roleId);
       return { deleted: true, replacementRoleId: replacement.id, affectedMembers: affected.length };
@@ -576,7 +585,7 @@ export class SpaceService {
   }
 
   addMember(spaceId, userId, username) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       requirePermission(access, 'manageMembers');
       const user = await tx.findActiveUser(username);
       assert(user, 404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản đang hoạt động với username này');
@@ -587,13 +596,13 @@ export class SpaceService {
       await tx.appendAudit(spaceId, userId, 'MEMBER_ADDED', user.id, 'Thêm thành viên ' + user.displayName,
         { username: user.username, before: null, after: member.role });
       await tx.setMember(spaceId, user.id, member.role?.id ?? null);
-      await this.syncMembership(tx, space, member);
+      await this.syncMembership(tx, space, member, revoked);
       return member;
     });
   }
 
   changeRole(spaceId, userId, memberId, roleId) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       assert(memberId !== space.ownerId, 403, 'SPACE_OWNER_PROTECTED', 'Không thể đổi vai trò của chủ UniSpace');
       const member = members.find((item) => item.userId === memberId);
       assert(member, 404, 'MEMBER_NOT_FOUND', 'Không tìm thấy thành viên');
@@ -609,21 +618,29 @@ export class SpaceService {
         { username: member.username, before: member.role, after: role });
       await tx.setMember(spaceId, memberId, role.id);
       const updated = { ...member, role };
-      await this.syncMembership(tx, space, updated);
+      await this.syncMembership(tx, space, updated, revoked);
       return updated;
     });
   }
 
-  async syncChannelMember(tx, space, channel, member) {
+  queueAccessRevocation(revoked, conversationId, userId) {
+    if (!revoked || conversationId == null || userId == null) return;
+    revoked.set(conversationId + ':' + userId, { conversationId, userId });
+  }
+
+  async syncChannelMember(tx, space, channel, member, revoked = null) {
     if (channelAccess(channel, member, space) === 'NONE') {
-      await tx.removeConversationMember(channel.conversationId, member.userId);
+      const removed = await tx.removeConversationMember(channel.conversationId, member.userId);
+      if (removed?.affectedRows > 0 || removed === true) {
+        this.queueAccessRevocation(revoked, channel.conversationId, member.userId);
+      }
     } else {
       await tx.setConversationMember(channel.conversationId, member.userId, conversationRole(space, member));
     }
   }
 
   channelPermissions(spaceId, userId, channelId, input = null) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       requirePermission(access, 'manageChannels');
       const channel = (await tx.listChannels(spaceId)).find((ch) => ch.id === channelId);
       assert(channel, 404, 'CHANNEL_NOT_FOUND', 'Không tìm thấy kênh đang hoạt động');
@@ -638,24 +655,24 @@ export class SpaceService {
       const before = structuredClone({ isPrivate: Boolean(channel.isPrivate), defaultAccess: channel.defaultAccess ?? 'WRITE', rules: channel.rules ?? [] });
       await tx.setChannelAccess(channelId, input);
       const updated = { ...channel, ...input };
-      for (const member of members) await this.syncChannelMember(tx, space, updated, member);
+      for (const member of members) await this.syncChannelMember(tx, space, updated, member, revoked);
       await tx.appendAudit(spaceId, userId, 'CHANNEL_ACCESS_UPDATED', channelId, 'Đổi quyền kênh #' + channel.name,
         { before, after: input });
       return input;
     });
   }
 
-  async syncMembership(tx, space, member) {
+  async syncMembership(tx, space, member, revoked = null) {
     await tx.completePendingJoinRequests(space.id, member.userId);
     for (const channel of await tx.listChannels(space.id)) {
       if (channel.conversationId != null) {
-        await this.syncChannelMember(tx, space, channel, member);
+        await this.syncChannelMember(tx, space, channel, member, revoked);
       }
     }
   }
 
   removeMember(spaceId, userId, memberId) {
-    return this.inSpace(spaceId, userId, async (tx, space, access, members) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       assert(memberId !== space.ownerId, 403, 'SPACE_OWNER_PROTECTED', 'Chủ UniSpace không thể rời hoặc bị xóa');
       if (userId !== memberId) requirePermission(access, 'manageMembers');
       const member = members.find((item) => item.userId === memberId);
@@ -667,17 +684,26 @@ export class SpaceService {
         { username: member.username, before: member.role, after: null });
       await tx.clearChannelUserRules(spaceId, memberId);
       await tx.removeMember(spaceId, memberId);
+      for (const channel of await tx.listChannels(spaceId, { includeArchived: true })) {
+        this.queueAccessRevocation(revoked, channel.conversationId, memberId);
+      }
       await tx.removeChannelMemberships(spaceId, memberId);
       return { removed: true };
     });
   }
 
   archive(spaceId, userId) {
-    return this.inSpace(spaceId, userId, async (tx, _space, access) => {
+    return this.inSpace(spaceId, userId, async (tx, space, access, members, revoked) => {
       this.requireOwner(access);
       await tx.appendAudit(spaceId, userId, 'SPACE_ARCHIVED', spaceId, 'Lưu trữ UniSpace',
         { before: { archived: false }, after: { archived: true } });
+      const channels = await tx.listChannels(spaceId, { includeArchived: true });
       await tx.archiveSpace(spaceId);
+      for (const channel of channels) {
+        for (const member of members) {
+          this.queueAccessRevocation(revoked, channel.conversationId, member.userId);
+        }
+      }
       return { archived: true };
     });
   }

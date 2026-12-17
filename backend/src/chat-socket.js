@@ -109,17 +109,14 @@ export function setupChatSocket(io, container) {
       }));
     };
     chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {
-      for (const id of io.sockets.adapter.rooms.get('user:' + userId) ?? []) {
+      const userSockets = [...(io.sockets.adapter.rooms.get('user:' + userId) ?? [])];
+      for (const id of userSockets) {
         const peer = io.sockets.sockets.get(id);
+        if (!peer) continue;
+        if (peer.rooms.has(`conv:${conversationId}`)) peer.leave(`conv:${conversationId}`);
+        peer.emit('conversation_access_revoked', { conversationId: Number(conversationId) });
         const call = peer?.data.joinedCall;
         if (call && Number(call.conversationId) === Number(conversationId)) evict(peer, call);
-      }
-      const ids = io.sockets.adapter.rooms.get(`conv:${conversationId}`) ?? [];
-      for (const id of [...ids]) {
-        const target = io.sockets.sockets.get(id);
-        if (!target || target.userId !== Number(userId)) continue;
-        target.leave(`conv:${conversationId}`);
-        target.emit('conversation_access_revoked', { conversationId: Number(conversationId) });
       }
     };
   }

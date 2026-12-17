@@ -1187,8 +1187,9 @@ public class ChatActivity extends AppCompatActivity {
     private void fetchConversationDetails() {
         ZoloApi.IO.execute(() -> {
             try {
+                long accessRevision = chatCache.conversationAccessRevision(conversationId);
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
-                if (conv != null) {
+                if (conv != null && chatCache.confirmConversationAccess(conversationId, accessRevision)) {
                     chatCache.saveConversation(conv);
                     channelCanSend = conv.canSend;
                     isDirectConversation = "DIRECT".equals(conv.type);
@@ -1267,14 +1268,23 @@ public class ChatActivity extends AppCompatActivity {
                 }
             } catch (Exception error) {
                 if (error instanceof CollaborationApi.ApiException
-                        && ((CollaborationApi.ApiException) error).status == 403) {
+                        && (((CollaborationApi.ApiException) error).status == 403
+                        || ((CollaborationApi.ApiException) error).status == 404)) {
                     channelCanSend = false;
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
-                        finish();
-                    });
+                    long revision = chatCache.markConversationRevoked(conversationId);
+                    ChatCacheRepository.IO.execute(() -> chatCache.clearRevokedConversation(
+                            conversationId, revision));
+                    showConversationAccessRevoked();
                 }
             }
+        });
+    }
+
+    private void showConversationAccessRevoked() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            Toast.makeText(this, R.string.chat_access_revoked, Toast.LENGTH_LONG).show();
+            finish();
         });
     }
 
@@ -1483,6 +1493,11 @@ public class ChatActivity extends AppCompatActivity {
                 }
             }
         }));
+
+        socketManager.setConversationAccessRevokedListener(revokedConversationId -> {
+            if (revokedConversationId != conversationId) return;
+            showConversationAccessRevoked();
+        });
 
         socketManager.setDeliveryListener((readConversationId, userId, lastDeliveredMessageId) ->
                 runOnUiThread(() -> {

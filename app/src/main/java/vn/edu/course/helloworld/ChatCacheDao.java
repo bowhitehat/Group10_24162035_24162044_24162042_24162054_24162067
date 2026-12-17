@@ -31,6 +31,15 @@ public interface ChatCacheDao {
     @Query("DELETE FROM conversations WHERE accountId = :accountId AND id = :id")
     void deleteConversation(long accountId, long id);
 
+    @Query("SELECT * FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId")
+    List<PendingMessage> allPendingMessages(long accountId, long conversationId);
+
+    @Query("DELETE FROM pending_messages WHERE accountId = :accountId AND conversationId = :conversationId")
+    void clearPendingMessages(long accountId, long conversationId);
+
+    @Query("DELETE FROM conversation_ui_state WHERE accountId = :accountId AND conversationId = :conversationId")
+    void deleteConversationUiState(long accountId, long conversationId);
+
     @Query("SELECT * FROM outgoing_friend_requests WHERE accountId = :accountId ORDER BY createdAt DESC, id DESC")
     LiveData<List<CachedOutgoingFriendRequest>> observeOutgoingFriendRequests(long accountId);
 
