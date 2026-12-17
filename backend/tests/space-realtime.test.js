@@ -107,6 +107,61 @@ for (const mode of ['memory', 'mysql']) {
       expect(stranger.events).toEqual([]);
     });
 
+    it.skipIf(mode !== 'mysql')('updates open chat subscriptions when a channel becomes read-only or is archived', async () => {
+      const member = await peer(1);
+      const channel = (await detail()).channels[0];
+      const conversationId = channel.conversationId;
+      const joined = await member.socket.timeout(3000).emitWithAck('join_conversation', { conversationId });
+      expect(joined.success).toBe(true);
+
+      const changed = [];
+      const revoked = [];
+      member.socket.on('conversation_access_changed', (event) => changed.push(event));
+      member.socket.on('conversation_access_revoked', (event) => revoked.push(event));
+      await rest(0, 'patch', base + '/channels/' + channel.id + '/access', 200, {
+        isPrivate: false, defaultAccess: 'READ', rules: [],
+      });
+      await barrier(member);
+      expect(changed).toEqual([{ conversationId, canSend: false }]);
+      expect(revoked).toEqual([]);
+
+      await rest(0, 'delete', base + '/channels/' + channel.id);
+      await barrier(member);
+      expect(revoked).toEqual([{ conversationId }]);
+      expect(io.sockets.sockets.get(member.socket.id)?.rooms.has('conv:' + conversationId)).toBe(false);
+    });
+
+    it.skipIf(mode !== 'mysql')('updates open chat when an admin is demoted and then removed', async () => {
+      const space = await detail();
+      const memberId = actors[1].user.id;
+      const adminRoleId = space.roles.find((role) => role.name === 'Admin').id;
+      const memberRoleId = space.roles.find((role) => role.isDefault).id;
+      const channel = space.channels[0];
+      const conversationId = channel.conversationId;
+      const memberPath = base + '/members/' + memberId;
+      await rest(0, 'patch', memberPath, 200, { roleId: adminRoleId });
+      await rest(0, 'patch', base + '/channels/' + channel.id + '/access', 200, {
+        isPrivate: false, defaultAccess: 'READ', rules: [],
+      });
+
+      const member = await peer(1);
+      const joined = await member.socket.timeout(3000).emitWithAck('join_conversation', { conversationId });
+      expect(joined.success).toBe(true);
+      const changed = [];
+      const revoked = [];
+      member.socket.on('conversation_access_changed', (event) => changed.push(event));
+      member.socket.on('conversation_access_revoked', (event) => revoked.push(event));
+
+      await rest(0, 'patch', memberPath, 200, { roleId: memberRoleId });
+      await barrier(member);
+      expect(changed).toEqual([{ conversationId, canSend: false }]);
+      expect(revoked).toEqual([]);
+      await rest(0, 'delete', memberPath);
+      await barrier(member);
+      expect(revoked).toEqual([{ conversationId }]);
+      expect(io.sockets.sockets.get(member.socket.id)?.rooms.has('conv:' + conversationId)).toBe(false);
+    });
+
     it('makes the committed data readable when the packet arrives', async () => {
       const owner = await peer(0);
       const observed = new Promise((resolve, reject) => owner.socket.once('unispace_changed', () =>

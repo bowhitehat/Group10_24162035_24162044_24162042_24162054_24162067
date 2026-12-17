@@ -63,6 +63,13 @@ export class MySqlSpaceRepository {
     return result;
   }
 
+  async channelConversationIds(spaceId) {
+    const rows = await this.rows(
+      'SELECT conversation_id AS id FROM channels WHERE space_id = ? AND conversation_id IS NOT NULL', [spaceId],
+    );
+    return rows.map(({ id }) => Number(id));
+  }
+
   async realtimeMemberIds(spaceId) {
     const rows = await this.rows('SELECT user_id AS userId FROM space_members WHERE space_id = ? AND left_at IS NULL', [spaceId]);
     return rows.map((row) => row.userId);

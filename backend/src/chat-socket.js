@@ -1,3 +1,4 @@
+import { conversationAccess } from './services/channel-access.js';
 import { historyScope } from './services/history-pin-service.js';
 import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
@@ -66,6 +67,16 @@ export function setupChatSocket(io, container) {
     return false;
   }
 
+  function revokeConversation(target, conversationId) {
+    const call = target.data.joinedCall;
+    if (call && Number(call.conversationId) === conversationId) evict(target, call);
+
+    const name = 'conv:' + conversationId;
+    if (!target.rooms.has(name)) return;
+    target.leave(name);
+    target.emit('conversation_access_revoked', { conversationId });
+  }
+
   async function publishAuthorized(conversationId, event, data, exceptId = null) {
     const ids = io.sockets.adapter.rooms.get('conv:' + conversationId) ?? [];
     await Promise.all([...ids].map(async (id) => {
@@ -78,16 +89,37 @@ export function setupChatSocket(io, container) {
         await chatService._assertMember(Number(conversationId), target.userId);
       } catch (error) {
         if (error.status === 403 || error.status === 404) {
-          target.leave('conv:' + conversationId);
-          target.emit('conversation_access_revoked', { conversationId: Number(conversationId) });
+          revokeConversation(target, Number(conversationId));
         }
         return;
       }
-      target.emit(event, data);
+      if (target.rooms.has('conv:' + conversationId)) target.emit(event, data);
     }));
   }
 
   if (chatService) {
+    // TV3 calls this after committing, while the notification transaction holds the Space lock.
+    chatService.reconcileChannelAccess = async (socket, conversationIds, db) => {
+      const subscribed = new Set();
+      for (const name of socket.rooms) {
+        if (!name.startsWith('conv:')) continue;
+        const id = Number(name.slice(5));
+        if (conversationIds.has(id)) subscribed.add(id);
+      }
+      const callConversationId = Number(socket.data.joinedCall?.conversationId);
+      if (conversationIds.has(callConversationId)) subscribed.add(callConversationId);
+      for (const conversationId of subscribed) {
+        try {
+          const access = await conversationAccess(db, conversationId, socket.userId);
+          if (socket.rooms.has('conv:' + conversationId)) {
+            socket.emit('conversation_access_changed', { conversationId, canSend: access.canSend });
+          }
+        } catch (error) {
+          if (error.status !== 403 && error.status !== 404) throw error;
+          revokeConversation(socket, conversationId);
+        }
+      }
+    };
     chatService.publishMessage = async (message) => {
       const ids = io.sockets.adapter.rooms.get(`conv:${message.conversationId}`) ?? [];
       await Promise.all([...ids].map(async (id) => {
@@ -100,12 +132,13 @@ export function setupChatSocket(io, container) {
           await chatService._assertMember(message.conversationId, target.userId);
         } catch (error) {
           if (error.status === 403 || error.status === 404) {
-            target.leave(`conv:${message.conversationId}`);
-            target.emit('conversation_access_revoked', { conversationId: message.conversationId });
+            revokeConversation(target, Number(message.conversationId));
           }
           return;
         }
-        if (message.id > target.history.minMessageId) target.emit('new_message', { message });
+        if (target.rooms.has('conv:' + message.conversationId) && message.id > target.history.minMessageId) {
+          target.emit('new_message', { message });
+        }
       }));
     };
     chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {

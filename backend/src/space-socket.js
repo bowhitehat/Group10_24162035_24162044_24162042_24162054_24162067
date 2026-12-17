@@ -11,15 +11,17 @@ function sessionId(socket, config) {
 }
 
 /** Authenticated per-account invalidations, sent only after the source transaction commits. */
-export function setupSpaceSocket(io, { config, spaceService }) {
+export function setupSpaceSocket(io, { config, spaceService, chatService }) {
   const spaces = spaceService.spaces;
-  spaces.publishChange = async ({ spaceId, direct = [], access = [] }) => {
+  spaces.publishChange = async ({ spaceId, direct = [], access = [], chatAccess = false }) => {
     await spaces.transaction(async (tx) => {
       // Serialize with all Space writes; keep session read locks until packets are queued.
       const space = await tx.findSpaceForUpdate(spaceId);
       const members = new Set(await tx.realtimeMemberIds(spaceId));
       const recipients = new Set([...members, ...direct, ...access]);
       const accessChanged = new Set(access);
+      const conversations = chatAccess && chatService?.reconcileChannelAccess
+        ? new Set(await tx.channelConversationIds(spaceId)) : null;
       for (const userId of recipients) {
         const ids = [...(io.sockets.adapter.rooms.get('user:' + userId) ?? [])];
         for (const id of ids) {
@@ -33,6 +35,7 @@ export function setupSpaceSocket(io, { config, spaceService }) {
           const kind = space && members.has(userId) ? 'CHANGED'
             : members.has(userId) || accessChanged.has(userId) ? 'ACCESS_CHANGED' : 'ACCOUNT';
           socket.emit(EVENT, { spaceId, kind });
+          if (conversations?.size) await chatService.reconcileChannelAccess(socket, conversations, tx.db);
         }
       }
     });
