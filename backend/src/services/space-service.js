@@ -460,6 +460,7 @@ export class SpaceService {
       await tx.appendAudit(spaceId, userId, 'CHANNEL_ARCHIVED', channelId, 'Lưu trữ kênh #' + channel.name,
         { conversationId: channel.conversationId, before: { archived: false }, after: { archived: true } });
       await tx.archiveChannel(channel);
+      tx.changes.record(spaceId, { chatAccess: true });
       return { archived: true };
     });
   }
@@ -615,6 +616,7 @@ export class SpaceService {
   }
 
   async syncChannelMember(tx, space, channel, member) {
+    tx.changes.record(space.id, { chatAccess: true });
     if (channelAccess(channel, member, space) === 'NONE') {
       await tx.removeConversationMember(channel.conversationId, member.userId);
     } else {
@@ -668,6 +670,7 @@ export class SpaceService {
       await tx.clearChannelUserRules(spaceId, memberId);
       await tx.removeMember(spaceId, memberId);
       await tx.removeChannelMemberships(spaceId, memberId);
+      tx.changes.record(spaceId, { chatAccess: true });
       return { removed: true };
     });
   }
@@ -678,6 +681,7 @@ export class SpaceService {
       await tx.appendAudit(spaceId, userId, 'SPACE_ARCHIVED', spaceId, 'Lưu trữ UniSpace',
         { before: { archived: false }, after: { archived: true } });
       await tx.archiveSpace(spaceId);
+      tx.changes.record(spaceId, { chatAccess: true });
       return { archived: true };
     });
   }

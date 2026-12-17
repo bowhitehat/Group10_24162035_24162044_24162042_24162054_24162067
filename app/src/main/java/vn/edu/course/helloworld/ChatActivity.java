@@ -125,6 +125,7 @@ public class ChatActivity extends AppCompatActivity {
     private EditText inputField;
     private ImageButton sendButton;
     private volatile boolean channelCanSend = true;
+    private long channelAccessRevision;
     private ImageButton attachButton;
     private ImageButton voiceButton;
     private ImageButton voiceCancelButton;
@@ -1185,12 +1186,12 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void fetchConversationDetails() {
+        long requestedAccessRevision = channelAccessRevision;
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
                     chatCache.saveConversation(conv);
-                    channelCanSend = conv.canSend;
                     isDirectConversation = "DIRECT".equals(conv.type);
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
@@ -1261,6 +1262,8 @@ public class ChatActivity extends AppCompatActivity {
                     }
                     final boolean shouldShowAddFriend = showAddFriend;
                     runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || !isCurrentChatSession()) return;
+                        if (channelAccessRevision == requestedAccessRevision) channelCanSend = conv.canSend;
                         updateAddFriendSubtitle(shouldShowAddFriend);
                         updateBlockUi();
                     });
@@ -1268,8 +1271,10 @@ public class ChatActivity extends AppCompatActivity {
             } catch (Exception error) {
                 if (error instanceof CollaborationApi.ApiException
                         && ((CollaborationApi.ApiException) error).status == 403) {
-                    channelCanSend = false;
                     runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || !isCurrentChatSession()
+                                || channelAccessRevision != requestedAccessRevision) return;
+                        channelCanSend = false;
                         Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
                         finish();
                     });
@@ -1472,6 +1477,18 @@ public class ChatActivity extends AppCompatActivity {
     private void setupSocket() {
         socketManager = SharedSocketManager.get(this);
         socketManager.claimChat(this);
+        socketManager.setAccessListener((changedId, revoked, canSend) -> runOnUiThread(() -> {
+            if (changedId != conversationId || isFinishing() || isDestroyed() || !isCurrentChatSession()) return;
+            channelAccessRevision++;
+            channelCanSend = !revoked && canSend;
+            if (revoked) {
+                Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
+                finish();
+            } else {
+                updateBlockUi();
+                fetchConversationDetails();
+            }
+        }));
 
         socketManager.setMessageListener(msg -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
