@@ -112,7 +112,7 @@ export function createApp(container) {
   }));
 
   if (chatService) {
-    app.use('/api/v1', createChatRouter({ chatService, requireAuth, mediaService,
+    app.use('/api/v1', createChatRouter({ chatService, requireAuth,
       chatSendRateLimiter: container.chatSendRateLimiter }));
   }
 

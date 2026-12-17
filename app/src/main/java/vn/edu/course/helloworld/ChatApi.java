@@ -185,7 +185,7 @@ final class ChatApi {
         okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse(mime));
         okhttp3.MultipartBody requestBody = new okhttp3.MultipartBody.Builder()
                 .setType(okhttp3.MultipartBody.FORM)
-                .addFormDataPart("file", file.getName(), fileBody)
+                .addFormDataPart("file", file.getName().replaceFirst("^upload_[0-9]+_", ""), fileBody)
                 .addFormDataPart("type", type != null ? type : "FILE")
                 .build();
         Request request = new Request.Builder()

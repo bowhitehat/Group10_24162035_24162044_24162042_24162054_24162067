@@ -141,6 +141,8 @@
             </LinearLayout>
         </LinearLayout>
 
+        <include layout="@layout/chat_file_card" />
+
         <TextView
             android:id="@+id/msgContent"
             android:autoLink="web"

@@ -1,0 +1,9 @@
+<resources>
+    <string name="doc_save">Tải về</string>
+    <string name="doc_open">Mở tệp</string>
+    <string name="doc_pending">Tệp trên máy</string>
+    <string name="doc_loading">Đang tải tệp…</string>
+    <string name="doc_saved">Đã lưu tệp</string>
+    <string name="doc_failed">Không tải được tệp. Kiểm tra kết nối và quyền truy cập.</string>
+    <string name="doc_no_viewer">Máy chưa có ứng dụng xem tệp này. Nhấn mũi tên để tải về.</string>
+</resources>

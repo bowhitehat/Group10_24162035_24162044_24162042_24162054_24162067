@@ -2,6 +2,15 @@ import { conversationAccess } from './channel-access.js';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../utils/api-error.js';
 
+function assertTransition(participant, status) {
+  if (!participant) throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn chưa được mời vào cuộc gọi');
+  const ringing = ['INVITED', 'RINGING'].includes(participant.status);
+  if (status === 'DECLINED' ? !ringing : status === 'LEFT' ? participant.status !== 'JOINED'
+      : !ringing && participant.status !== 'JOINED') {
+    throw new ApiError(409, 'CALL_INVALID_STATE', 'Trạng thái cuộc gọi đã thay đổi');
+  }
+}
+
 export class CallService {
   constructor(pool, repository = null, chatService = null) {
     this.pool = pool;
@@ -15,7 +24,13 @@ export class CallService {
     if (!startedBy) {
       throw new ApiError(400, 'INVALID_CALLER', 'Thiếu người thực hiện cuộc gọi');
     }
-    const callType = type.toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
+    if (!['VIDEO', 'AUDIO'].includes(type) || Number(targetUserId) === Number(startedBy)) {
+      throw new ApiError(400, 'INVALID_TARGET', 'Thông tin cuộc gọi không hợp lệ');
+    }
+    if (targetUserId && this.repository && (await this.repository.findUserById(targetUserId))?.accountStatus !== 'ACTIVE') {
+      throw new ApiError(403, 'CALL_FORBIDDEN', 'Không thể gọi tài khoản này');
+    }
+    const callType = type;
     let resolvedConvId = conversationId;
 
     if (!resolvedConvId) {
@@ -60,7 +75,7 @@ export class CallService {
       );
       const group = Boolean(channel) && callType === 'VIDEO';
       const [members] = await this.pool.query(
-        `SELECT user_id FROM conversation_members
+        `SELECT user_id FROM conversation_members JOIN users u ON u.id = user_id AND u.account_status = 'ACTIVE'
          WHERE conversation_id = ? AND user_id != ? AND left_at IS NULL ORDER BY user_id`,
         [resolvedConvId, startedBy],
       );
@@ -141,7 +156,10 @@ export class CallService {
         [callId]
       );
       if (!call) return null;
-      if (userId) await conversationAccess(this.pool, call.conversation_id, userId);
+      await conversationAccess(this.pool, call.conversation_id, userId);
+      if (!call.ended_at && !call.is_group && Number(call.started_by) !== Number(userId)) {
+        await conversationAccess(this.pool, call.conversation_id, call.started_by, true);
+      }
 
       const [participants] = await this.pool.query(
         `SELECT cp.*, u.display_name, u.avatar_url, u.username
@@ -151,17 +169,28 @@ export class CallService {
         [callId]
       );
 
+      if (!participants.some(p => Number(p.user_id) === Number(userId))) throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn chưa được mời');
       return this._formatCall(call, participants);
     }
 
     const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
+    if (call && !call.participants.some(p => p.userId === userId)) throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn chưa được mời');
     return call || null;
+  }
+
+  async memoryTransition(callId, userId, status) {
+    const call = await this.getCallById(callId, userId);
+    if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
+    if (call.endedAt) throw new ApiError(409, 'CALL_CLOSED', 'Cuộc gọi đã kết thúc');
+    assertTransition(call.participants.find(p => p.userId === userId), status);
+    return call;
   }
 
   async acceptCall(callId, userId) {
     if (this.pool) return this.updateParticipant(callId, userId, 'JOINED');
 
-    const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
+    const call = await this.memoryTransition(callId, userId, 'JOINED');
+    if (call.participants.some(p => p.userId === userId && p.status === 'JOINED')) return call;
     if (call) {
       call.status = 'ACTIVE';
       call.answeredAt = call.answeredAt || new Date();
@@ -177,7 +206,7 @@ export class CallService {
   async declineCall(callId, userId) {
     if (this.pool) return this.updateParticipant(callId, userId, 'DECLINED');
 
-    const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
+    const call = await this.memoryTransition(callId, userId, 'DECLINED');
     if (call) {
       if (call.status === 'RINGING') call.status = 'DECLINED';
       call.endedAt = new Date();
@@ -193,7 +222,7 @@ export class CallService {
   async endCall(callId, userId) {
     if (this.pool) return this.updateParticipant(callId, userId, 'LEFT');
 
-    const call = this.inMemoryCalls.find((c) => c.id === Number(callId));
+    const call = await this.memoryTransition(callId, userId, 'LEFT');
     if (call) {
       call.status = call.status === 'RINGING' ? 'MISSED' : 'ENDED';
       call.endedAt = new Date();
@@ -211,7 +240,7 @@ export class CallService {
     try {
       await db.beginTransaction();
       const [[call]] = await db.query(
-        `SELECT c.conversation_id, c.status, c.ended_at,
+        `SELECT c.conversation_id, c.started_by, c.status, c.ended_at,
                 (c.type = 'VIDEO' AND EXISTS (
                   SELECT 1 FROM channels ch WHERE ch.conversation_id = c.conversation_id
                 )) AS is_group
@@ -220,11 +249,13 @@ export class CallService {
       );
       if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
       await conversationAccess(db, call.conversation_id, userId);
+      if (status === 'JOINED' && !call.is_group) await conversationAccess(db, call.conversation_id, call.started_by, true);
       const [[participant]] = await db.query(
         'SELECT status FROM call_participants WHERE call_id = ? AND user_id = ?', [callId, userId],
       );
       if (!participant) throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn chưa được mời vào cuộc gọi');
       if (call.ended_at) throw new ApiError(409, 'CALL_CLOSED', 'Cuộc gọi đã kết thúc');
+      assertTransition(participant, status);
       const [[count]] = await db.query(
         "SELECT COUNT(*) AS joined FROM call_participants WHERE call_id = ? AND status = 'JOINED'", [callId],
       );
@@ -283,7 +314,14 @@ export class CallService {
         [userId, userId, safeLimit]
       );
 
-      return rows.map((r) => {
+      const visible = [];
+      for (const row of rows) {
+        try {
+          await conversationAccess(this.pool, row.conversation_id, userId);
+          visible.push(row);
+        } catch (error) { if (error.status !== 403) throw error; }
+      }
+      return visible.map((r) => {
         let durationSeconds = 0;
         if (r.answered_at && r.ended_at) {
           durationSeconds = Math.max(0, Math.round((new Date(r.ended_at) - new Date(r.answered_at)) / 1000));

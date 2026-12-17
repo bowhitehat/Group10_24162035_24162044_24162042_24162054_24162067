@@ -866,6 +866,55 @@
       container.scrollTop = container.scrollHeight;
     }
 
+    async function showDocument(url, status, options) {
+      const meta = await fetch(url, { ...options, method: 'HEAD' });
+      if (!meta.ok || !status.isConnected) throw new Error('Attachment unavailable');
+      const name = decodeURIComponent(meta.headers.get('X-Zolo-Filename') ||
+        url.pathname.split('/').pop().replace(/^\d+_[a-f0-9]{12}_/i, '')).replace(/^upload_\d+_/, '');
+      const size = Number(meta.headers.get('Content-Length'));
+      const pdf = meta.headers.get('X-Zolo-Mime') === 'application/pdf';
+      const card = document.createElement('div');
+      card.style.cssText = 'display:grid;gap:8px;background:#f4f6ff;color:#18243c;padding:12px;border-radius:14px;min-width:165px;overflow-wrap:anywhere';
+      const title = document.createElement('strong');
+      title.textContent = '📄 ' + name;
+      const info = document.createElement('small');
+      info.textContent = size > 1048576 ? (size/1048576).toFixed(1) + ' MB' : Math.ceil(size/1024) + ' KB';
+      card.append(title, info);
+      const action = (label, preview) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.style.cssText = 'background:white;color:#4338ca;border:1px solid #d9def6;border-radius:9px;padding:8px;cursor:pointer;font-weight:600';
+        button.onclick = async () => {
+          button.disabled = true;
+          const view = preview ? window.open('about:blank', '_blank') : null;
+          if (view) view.opener = null;
+          try {
+            const response = await fetch(url, options);
+            if (!response.ok) throw new Error('Unavailable');
+            const blob = await response.blob();
+            if (!card.isConnected) { view?.close(); return; }
+            const href = URL.createObjectURL(view ? blob.slice(0, blob.size, 'application/pdf') : blob);
+            if (view) view.location.replace(href);
+            else {
+              const link = document.createElement('a');
+              link.download = name;
+              link.href = href;
+              link.click();
+            }
+            setTimeout(() => URL.revokeObjectURL(href), 60000);
+          } catch {
+            view?.close();
+            info.textContent = 'Không thể tải tệp. Hãy thử lại.';
+          } finally { button.disabled = false; }
+        };
+        card.append(button);
+      };
+      if (pdf) action('Xem trước PDF', true);
+      action('Tải xuống', false);
+      status.replaceWith(card);
+    }
+
     async function loadAttachment(msg, bubble) {
       const status = document.createElement('span');
       status.textContent = 'Đang tải tệp…';
@@ -876,11 +925,13 @@
             || !/^\/(?:api\/v1\/media\/files|uploads)\/\d+_[a-f0-9]{12}_[a-z0-9_.-]+$/i.test(url.pathname)) {
           throw new Error('Invalid attachment URL');
         }
-        const response = await fetch(url, {
+        const options = {
           headers: { Authorization: `Bearer ${accessToken}` },
           redirect: 'error',
           cache: 'no-store'
-        });
+        };
+        if (msg.type === 'FILE') return await showDocument(url, status, options);
+        const response = await fetch(url, options);
         if (!response.ok) throw new Error('Attachment unavailable');
         const blob = await response.blob();
         if (!bubble.isConnected) return;
@@ -891,13 +942,9 @@
           observer.disconnect();
         });
         observer.observe(bubble.parentNode, { childList: true });
-        const tags = { IMAGE: 'img', AUDIO: 'audio', VIDEO: 'video', FILE: 'a' };
+        const tags = { IMAGE: 'img', AUDIO: 'audio', VIDEO: 'video' };
         const media = document.createElement(tags[msg.type]);
-        if (msg.type === 'FILE') {
-          media.href = objectUrl;
-          media.download = 'attachment';
-          media.textContent = 'Tải tệp đính kèm';
-        } else {
+        {
           media.src = objectUrl;
           if (msg.type === 'IMAGE') {
             media.className = 'media-preview-img';
