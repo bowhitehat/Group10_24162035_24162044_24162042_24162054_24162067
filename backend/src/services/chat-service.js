@@ -2,6 +2,8 @@ import { historySql, assertHistoryMessage } from './history-pin-service.js';
 import { conversationAccess } from './channel-access.js';
 import { ApiError } from '../utils/api-error.js';
 
+const attachmentField = "(SELECT a.id FROM attachments a WHERE a.message_id=m.id AND a.deleted_at IS NULL AND a.status='READY' ORDER BY a.id LIMIT 1) AS attachment_id";
+
 export class ChatService {
   constructor(pool) {
     this.pool = pool;
@@ -134,7 +136,7 @@ export class ChatService {
       try { access = await this._assertMember(row.id, userId); }
       catch (error) { if (error.status === 403 || error.statusCode === 403) continue; throw error; }
       const [lastMsgRows] = await this.pool.query(`
-        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
+        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type, ${attachmentField},
                m.deleted_at, m.created_at,
                u.display_name AS sender_name, u.avatar_url AS sender_avatar
         FROM messages m
@@ -180,7 +182,7 @@ export class ChatService {
     let rows;
     if (before) {
       [rows] = await this.pool.query(`
-        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
+        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type, ${attachmentField},
                m.client_message_id, m.reply_to_message_id, m.metadata,
                m.edited_at, m.deleted_at, m.created_at,
                u.display_name AS sender_name, u.avatar_url AS sender_avatar, u.username AS sender_username
@@ -192,7 +194,7 @@ export class ChatService {
       `, [convId, before, safeLimit]);
     } else {
       [rows] = await this.pool.query(`
-        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
+        SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type, ${attachmentField},
                m.client_message_id, m.reply_to_message_id, m.metadata,
                m.edited_at, m.deleted_at, m.created_at,
                u.display_name AS sender_name, u.avatar_url AS sender_avatar, u.username AS sender_username
@@ -215,7 +217,7 @@ export class ChatService {
       [messageId, convId],
     );
     if (!source) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'Tin nhắn nguồn không còn khả dụng');
-    const fields = `m.*, u.display_name AS sender_name, u.avatar_url AS sender_avatar,
+    const fields = `m.*, ${attachmentField}, u.display_name AS sender_name, u.avatar_url AS sender_avatar,
       u.username AS sender_username`;
     const [before] = await this.pool.query(
       `SELECT ${fields} FROM messages m LEFT JOIN users u ON u.id = m.sender_id
@@ -596,8 +598,12 @@ export class ChatService {
     finally { db.release(); }
   }
 
-  async _sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT' }) {
+  async _sendMessageResult(convId, userId, { content, clientMessageId, replyToMessageId, type = 'TEXT', attachmentId }) {
     await this._assertMember(convId, userId, true);
+    const bundled = type === 'STICKER' && /^\/uploads\/stickers\/[\w-]+\.(png|webp|gif|jpg)$/i.test(content);
+    if (!attachmentId && type !== 'TEXT' && !bundled) {
+      throw new ApiError(422, 'ATTACHMENT_REQUIRED', 'Cần mã tệp đính kèm');
+    }
     if (!content || !content.trim()) {
       throw new ApiError(422, 'EMPTY_MESSAGE', 'Nội dung tin nhắn không được để trống');
     }
@@ -633,6 +639,19 @@ export class ChatService {
       }
     }
 
+    if (attachmentId) {
+      const [[file]] = await this.pool.query(
+        "SELECT uploader_id, message_id, type, public_url FROM attachments WHERE id=? AND status='READY' AND deleted_at IS NULL FOR UPDATE",
+        [attachmentId]);
+      if (!file) throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'Tệp đã hết hạn hoặc không tồn tại');
+      if (Number(file.uploader_id) !== Number(userId)) throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Tệp không thuộc người gửi');
+      if (file.type !== (type === 'STICKER' ? 'IMAGE' : type) || file.public_url !== content.trim()) {
+        throw new ApiError(422, 'ATTACHMENT_MISMATCH', 'Sai loại hoặc đường dẫn tệp');
+      }
+      if (Number(file.message_id || 0) !== Number(insertId || 0)) {
+        throw new ApiError(409, 'ATTACHMENT_CONFLICT', 'Tệp hoặc mã tin nhắn đã được sử dụng');
+      }
+    }
     if (!insertId) {
       try {
         const [result] = await this.pool.query(
@@ -657,9 +676,15 @@ export class ChatService {
       );
     }
 
+    if (created && attachmentId) {
+      const [linked] = await this.pool.query(
+        "UPDATE attachments SET message_id=? WHERE id=? AND uploader_id=? AND message_id IS NULL AND deleted_at IS NULL AND status='READY'",
+        [insertId, attachmentId, userId]);
+      if (linked.affectedRows !== 1) throw new ApiError(409, 'ATTACHMENT_CONFLICT', 'Không thể gắn tệp vào tin nhắn');
+    }
     assertHistoryMessage(insertId);
     const [[msg]] = await this.pool.query(`
-      SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type,
+      SELECT m.id, m.conversation_id, m.sender_id, m.content, m.type, ${attachmentField},
              m.client_message_id, m.reply_to_message_id, m.metadata,
              m.edited_at, m.deleted_at, m.created_at,
              u.display_name AS sender_name, u.avatar_url AS sender_avatar, u.username AS sender_username
@@ -668,6 +693,10 @@ export class ChatService {
       WHERE m.id = ?
     `, [insertId]);
 
+    if (!created && (msg.attachment_id || attachmentId) &&
+        (Number(msg.attachment_id) !== Number(attachmentId) || msg.type !== type)) {
+      throw new ApiError(409, 'ATTACHMENT_CONFLICT', 'Mã tin nhắn đã dùng cho tệp khác');
+    }
     return { message: this._formatMessage(msg), created };
   }
 
@@ -808,6 +837,7 @@ export class ChatService {
       senderAvatar: r.sender_avatar,
       senderUsername: r.sender_username,
       type: r.type,
+      attachmentId: r.deleted_at ? null : r.attachment_id ?? null,
       content: r.deleted_at ? null : r.content,
       deleted: Boolean(r.deleted_at),
       clientMessageId: r.client_message_id,

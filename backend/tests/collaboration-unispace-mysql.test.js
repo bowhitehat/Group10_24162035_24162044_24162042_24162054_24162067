@@ -956,7 +956,9 @@ describe.skipIf(!testUrl)('TV4 UniSpace integration on MySQL', () => {
       content: 'Hoàn thành báo cáo trước thứ Sáu.',
     });
     const { id: deletedId } = await send(api, owner, 'post', conversation, 201, { content: 'Đã xóa' });
-    const { id: imageId } = await send(api, owner, 'post', conversation, 201, { content: 'Ảnh', type: 'IMAGE' });
+    const { id: imageId } = await send(api, owner, 'post', conversation, 201, { content: 'Ảnh' });
+    // Fixture for a legacy non-text source. New uploads require an attachmentId.
+    await pool.execute("UPDATE messages SET type='IMAGE' WHERE id=?", [imageId]);
     await pool.execute('UPDATE messages SET deleted_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [deletedId]);
     const other = await send(api, owner, 'post', '/spaces', 201, { name: 'Smart Action khác' });
     const { channels: [otherChannel] } = await send(api, owner, 'get', '/spaces/' + other.id, 200);

@@ -104,7 +104,7 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     await migrateChatSchema(pool);
     expect((await pool.query('SELECT * FROM messages WHERE id = ?', [message.id]))[0][0]).toEqual(before);
     expect((await pool.query('SELECT * FROM message_blocks'))[0]).toEqual(blocks);
-    const sticker = await container.chatService.sendMessage(conversationId, owner.user.id, {content:'/sticker.png', type:'STICKER'});
+    const sticker = await container.chatService.sendMessage(conversationId, owner.user.id, {content:'/uploads/stickers/sticker_heart.png', type:'STICKER'});
     expect(sticker.type).toBe('STICKER');
     const [[column]] = await pool.query("SHOW COLUMNS FROM messages LIKE 'type'");
     expect(column.Type).toContain("'LEGACY'");
@@ -113,11 +113,41 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     await pool.query('DELETE FROM message_blocks');
   });
 
+  it('serializes concurrent uploads at the account limit and expires only orphans', async () => {
+    const media = container.mediaService;
+    const create = () => media.createAttachment({ uploaderId: outsider.user.id, type: 'FILE',
+      storageKey: Date.now() + '_' + randomUUID().replaceAll('-', '').slice(0,12) + '_quota.pdf',
+      publicUrl: '/quota', sizeBytes: 100 * 1024 ** 2 });
+    const results = await Promise.allSettled(Array.from({length:6}, create));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(5);
+    expect(results.find(r => r.status === 'rejected').reason.code).toBe('UPLOAD_QUOTA_EXCEEDED');
+    const ids = results.filter(r => r.status === 'fulfilled').map(r => r.value.id);
+    await media.discard(ids[0], outsider.user.id);
+    await expect(create()).rejects.toMatchObject({code:'UPLOAD_QUOTA_EXCEEDED'});
+    await pool.query('UPDATE attachments SET created_at=NOW() - INTERVAL 2 DAY WHERE id IN (?)',[ids]);
+    await media.sweep();
+    expect((await pool.query('SELECT id FROM attachments WHERE id IN (?)',[ids]))[0]).toEqual([]);
+  });
+
+  it('rolls back message creation if linking the upload fails inside MySQL', async () => {
+    const {conversationId} = await group();
+    const file = await container.mediaService.createAttachment({ uploaderId: owner.user.id,
+      storageKey: randomUUID(), publicUrl:'/rollback', sizeBytes:5 });
+    const input = {content:file.publicUrl, type:'FILE', attachmentId:file.id, clientMessageId:randomUUID()};
+    await pool.query("CREATE TRIGGER fail_link BEFORE UPDATE ON attachments FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='link failure'");
+    try {
+      await expect(container.chatService.sendMessage(conversationId,owner.user.id,input)).rejects.toThrow('link failure');
+      expect((await pool.query('SELECT id FROM messages WHERE client_message_id=?',[input.clientMessageId]))[0]).toEqual([]);
+      expect((await container.mediaService.getAttachmentById(file.id)).messageId).toBeNull();
+    } finally { await pool.query('DROP TRIGGER fail_link'); }
+    expect((await container.chatService.sendMessage(conversationId,owner.user.id,input)).attachmentId).toBe(file.id);
+  });
+
   it('protects old and new attachment URLs with conversation membership', async () => {
     const { conversationId } = await group();
     const upload = await api.post('/api/v1/media/upload')
       .set('Authorization', 'Bearer ' + owner.accessToken)
-      .attach('file', Buffer.from('voice'), 'sample.mp3').expect(201);
+      .attach('file', Buffer.alloc(417, Buffer.from([0xff,0xfb,0x90,0x64])), 'sample.mp3').expect(201);
     const file = upload.body.data;
     const legacyPath = '/uploads/' + file.storageKey;
     const privateFile = 'private-uploads/' + file.storageKey;
@@ -126,8 +156,23 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     try {
       await api.get(legacyPath).expect(401);
       await get(file.publicUrl, member).expect(403);
-      const message = await send(owner, 'post', `/conversations/${conversationId}/messages`,
-        { content: file.publicUrl, type: 'AUDIO', attachmentId: file.id }, 201);
+      const route = `/conversations/${conversationId}/messages`;
+      const input = { content: file.publicUrl, type: 'AUDIO', attachmentId: file.id, clientMessageId: randomUUID() };
+      expect((await send(member, 'post', route, input, 403)).code).toBe('ATTACHMENT_FORBIDDEN');
+      expect((await send(owner, 'post', route, {...input,content:'/wrong'}, 422)).code).toBe('ATTACHMENT_MISMATCH');
+      const socket = await socketFor(owner);
+      expect(await ack(socket, 'send_message', {conversationId,...input,attachmentId:undefined}))
+        .toMatchObject({success:false,error:{code:'ATTACHMENT_REQUIRED'}});
+      expect(await send(owner, 'get', route)).toEqual([]);
+      const message = await send(owner, 'post', route, input, 201);
+      expect(message.attachmentId).toBe(file.id);
+      expect(await ack(socket, 'send_message', {conversationId,...input}))
+        .toMatchObject({success:true,data:{message:{id:message.id,attachmentId:file.id}}});
+      expect(await ack(socket, 'send_message', {conversationId,...input,clientMessageId:randomUUID()}))
+        .toMatchObject({success:false,error:{code:'ATTACHMENT_CONFLICT'}});
+      expect(await send(owner, 'get', route)).toHaveLength(1);
+      socket.disconnect();
+      await send(owner, 'delete', '/media/attachments/' + file.id, undefined, 409);
       await get(file.publicUrl, member).expect(200);
       await mkdir('uploads', { recursive: true });
       await rename(privateFile, legacyFile);
@@ -349,9 +394,10 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
 
     await send(owner, 'delete', `/spaces/${spaceId}/members/${member.user.id}`);
     expect(removedSocket.connected).toBe(true);
-    await send(member, 'get', `/conversations/${conversationId}/messages`, undefined, 403);
+    const denied = await send(member, 'get', `/conversations/${conversationId}/messages`, undefined, 403);
+    expect(denied.code).toBe('NOT_A_MEMBER');
     expect(await ack(removedSocket, 'send_message', {conversationId, content:'after removal'}))
-      .toMatchObject({success:false,error:{code:'CHANNEL_FORBIDDEN'}});
+      .toMatchObject({success:false,error:{code:denied.code}});
 
     const received = [];
     removedSocket.on('new_message', ({message}) => received.push(message.content));
@@ -362,6 +408,24 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     expect(received).toEqual([]);
     ownerSocket.disconnect();
     removedSocket.disconnect();
+  });
+
+  it('rejects signaling to and from an expelled participant on open sockets', async () => {
+    const {spaceId, conversationId} = await group();
+    const a = await socketFor(owner), b = await socketFor(member);
+    const ready = once(a, 'call:ready');
+    await successfulAck(a, 'call:initiate', {conversationId, type:'VIDEO'});
+    const [{call}] = await ready;
+    await successfulAck(b, 'call:accept', {callId:call.id});
+    await send(owner, 'delete', `/spaces/${spaceId}/members/${member.user.id}`);
+    const payload = {callId:call.id, signalingRoomId:call.signalingRoomId, signal:{type:'offer'}};
+    for (const [socket, targetUserId] of [[a,member.user.id],[b,owner.user.id]]) {
+      expect(await ack(socket,'call:signal',{...payload,targetUserId}))
+        .toMatchObject({success:false,error:{code:'CALL_FORBIDDEN'}});
+    }
+    await send(member,'get','/calls/'+call.id,undefined,403);
+    a.disconnect();
+    b.disconnect();
   });
 
   it('shares the per-account message quota between REST and Socket.IO', async () => {
@@ -390,7 +454,10 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     const incoming = [];
     b.on('new_message',({message})=>incoming.push(message));
     for (const type of ['TEXT','IMAGE','AUDIO','VIDEO','FILE']) {
-      expect(await ack(a,'send_message',{conversationId,content:'/example/'+type,type}))
+      const content = '/example/' + type;
+      const file = type === 'TEXT' ? null : await container.mediaService.createAttachment({
+        uploaderId:owner.user.id, type, storageKey:randomUUID(), publicUrl:content, sizeBytes:5 });
+      expect(await ack(a,'send_message',{conversationId,content,type,attachmentId:file?.id}))
         .toMatchObject({success:true,data:{message:{type}}});
     }
     await vi.waitFor(()=>expect(incoming).toHaveLength(5));
@@ -406,10 +473,10 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     const first = await login('minh.nguyen');
     const peer = await login('ha.linh');
     const conv = await send(first, 'post', '/conversations/direct', {targetUserId:peer.user.id}, 201);
-    const old = await send(first, 'post', `/conversations/${conv.id}/messages`,
-      {content:'Private history',clientMessageId:randomUUID()}, 201);
     const attachment = await container.mediaService.createAttachment({ uploaderId:first.user.id,
-      messageId:old.id, originalName:'old.txt', storageKey:randomUUID(), publicUrl:'/old', sizeBytes:5 });
+      originalName:'old.txt', storageKey:randomUUID(), publicUrl:'/old', sizeBytes:5 });
+    const old = await send(first, 'post', `/conversations/${conv.id}/messages`,
+      {content:'/old',type:'FILE',attachmentId:attachment.id,clientMessageId:randomUUID()}, 201);
     const second = await login('minh.nguyen');
     const third = await login('minh.nguyen');
     expect(second.history.unlocked).toBe(false);

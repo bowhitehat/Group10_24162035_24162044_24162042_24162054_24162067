@@ -181,9 +181,13 @@ for (const mode of ['memory', 'mysql']) describe.skipIf(mode === 'mysql' && !pro
       reader.on('new_message',event=>received.push(event.message.content));
       await ack(owner,'send_message',{conversationId:channel.conversationId,content:'readable'});
       await vi.waitFor(()=>expect(received).toEqual(['readable']));
+      const revocations=[];
+      reader.on('conversation_access_revoked', event=>revocations.push(event.conversationId));
       await acl(policy());
-      await ack(owner,'send_message',{conversationId:channel.conversationId,content:'secret'});
-      await vi.waitFor(()=>expect(reader.connected).toBe(false));
+      expect((await ack(owner,'send_message',{conversationId:channel.conversationId,content:'secret'})).success).toBe(true);
+      await vi.waitFor(()=>expect(revocations).toContain(channel.conversationId));
+      expect(reader.connected).toBe(true);
+      expect((await ack(reader,'join_conversation',{conversationId:channel.conversationId})).success).toBe(false);
       expect(received).toEqual(['readable']);
       const hidden=await socket(2);
       expect((await ack(hidden,'join_conversation',{conversationId:channel.conversationId})).success).toBe(false);

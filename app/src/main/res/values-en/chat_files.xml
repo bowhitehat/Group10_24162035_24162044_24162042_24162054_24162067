@@ -1,0 +1,9 @@
+<resources>
+    <string name="doc_save">Save file</string>
+    <string name="doc_open">Open</string>
+    <string name="doc_pending">Local file</string>
+    <string name="doc_loading">Downloading…</string>
+    <string name="doc_saved">File saved</string>
+    <string name="doc_failed">Cannot download file. Check access and connection.</string>
+    <string name="doc_no_viewer">No viewer installed. Tap the download arrow to save.</string>
+</resources>

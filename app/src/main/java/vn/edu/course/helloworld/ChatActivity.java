@@ -83,6 +83,7 @@ public class ChatActivity extends AppCompatActivity {
     private static final String STATE_DRAFT = "zolo.chat.draft";
 
     private static final ExecutorService MEDIA_EXECUTOR = Executors.newFixedThreadPool(4);
+    private final FileCard files = new FileCard(this, MEDIA_EXECUTOR);
     private static final LruCache<String, Bitmap> BITMAP_CACHE = new LruCache<String, Bitmap>(
             (int) (Runtime.getRuntime().maxMemory() / 1024 / 8)) {
         @Override
@@ -1677,7 +1678,7 @@ public class ChatActivity extends AppCompatActivity {
         if (accountId <= 0) throw new IOException(getString(R.string.chat_invalid_session));
         File directory = new File(new File(getFilesDir(), "outbox"), String.valueOf(accountId));
         if (!directory.exists() && !directory.mkdirs()) throw new IOException(getString(R.string.chat_outbox_directory_failed));
-        String safeName = requestedName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String safeName = requestedName.replaceAll("[^\\p{L}\\p{M}0-9 ._()-]", "_");
         return new File(directory, safeName);
     }
 
@@ -2286,8 +2287,26 @@ public class ChatActivity extends AppCompatActivity {
             boolean isImage = "IMAGE".equalsIgnoreCase(msg.type);
             boolean isAudio = "AUDIO".equalsIgnoreCase(msg.type);
             boolean isSticker = "STICKER".equalsIgnoreCase(msg.type);
-            boolean isCall = "TEXT".equalsIgnoreCase(msg.type)
-                    && msg.content != null && msg.content.startsWith("Cuộc gọi ");
+            boolean isCall = !msg.deleted && "TEXT".equalsIgnoreCase(msg.type)
+                    && msg.content != null && msg.content.startsWith("Cuộc gọi ") && msg.content.contains(" · Thời lượng ");
+            boolean isFile = !msg.deleted && ("FILE".equals(msg.type) || "VIDEO".equals(msg.type));
+            View card = holder.itemView.findViewById(R.id.fileCard);
+            card.setVisibility(isFile ? View.VISIBLE : View.GONE);
+            card.setTag(null);
+            holder.itemView.findViewById(R.id.msgCallContainer).setVisibility(View.GONE);
+            if (isFile || isCall) {
+                View bubble = holder.itemView.findViewById(R.id.msgBubbleContainer);
+                bubble.setBackgroundColor(Color.TRANSPARENT);
+                bubble.setPadding(0,0,0,0);
+                if (isFile) {
+                    String url = resolveUrl(msg.content);
+                    if (context instanceof ChatActivity) {
+                        ChatActivity chat = (ChatActivity) context;
+                        chat.files.bind(card, msg.content, attachmentHeaders(url).isEmpty() ? null : url,
+                                chat.zoloApi.sessionFor(chat.chatAccountId, chat.chatSessionGeneration));
+                    }
+                }
+            }
             boolean failed = PendingMessage.STATE_FAILED.equalsIgnoreCase(msg.deliveryState)
                     || "failed".equalsIgnoreCase(msg.deliveryState);
             boolean failedSticker = isSticker && failed;
@@ -2345,13 +2364,12 @@ public class ChatActivity extends AppCompatActivity {
                     h.time.setVisibility(View.VISIBLE);
                     String audio = resolveUrl(msg.content);
                     voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
-                } else if (isCall) {
-                    bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
+                } else if (isCall || isFile) {
+                    if (isCall) bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
-                    h.callContainer.setVisibility(View.VISIBLE);
-                    h.time.setVisibility(View.VISIBLE);
+                    h.time.setVisibility(View.GONE);
                 } else {
                     if (h.bubbleContainer != null) {
                         applySentBubbleBackground(h.bubbleContainer);
@@ -2414,13 +2432,12 @@ public class ChatActivity extends AppCompatActivity {
                     h.time.setVisibility(View.VISIBLE);
                     String audio = resolveUrl(msg.content);
                     voicePlayer.bind(h.audioContainer, audio, attachmentHeaders(audio));
-                } else if (isCall) {
-                    bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
+                } else if (isCall || isFile) {
+                    if (isCall) bindCallHistory(h.callContainer, h.callIcon, h.callTitle, h.callDetails, msg.content);
                     h.senderName.setVisibility(View.VISIBLE);
                     h.image.setVisibility(View.GONE);
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
-                    h.callContainer.setVisibility(View.VISIBLE);
                     h.time.setVisibility(View.VISIBLE);
                 } else {
                     if (h.bubbleContainer != null) {
@@ -2596,6 +2613,7 @@ public class ChatActivity extends AppCompatActivity {
 
         @Override
         public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+            holder.itemView.findViewById(R.id.fileCard).setTag(null);
             voicePlayer.unbind(holder.itemView.findViewById(R.id.msgAudioContainer));
             super.onViewRecycled(holder);
         }

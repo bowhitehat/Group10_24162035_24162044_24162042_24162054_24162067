@@ -18,6 +18,12 @@ if (config.env === 'development' && config.db.mode === 'memory'
   await seedDemo(container.repository);
 }
 const app = createApp(container);
+async function sweepUploads() {
+  try { await container.mediaService.sweep(); }
+  catch (error) { console.error('Upload cleanup failed', error.code); }
+  setTimeout(sweepUploads, 15 * 60_000).unref();
+}
+void sweepUploads();
 const httpServer = createHttpServer(app);
 
 // Use a certificate and private key provisioned for this deployment.

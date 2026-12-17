@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/fileCard" android:visibility="gone" android:orientation="horizontal"
+    android:layout_width="246dp" android:layout_height="wrap_content"
+    android:gravity="center_vertical" android:background="@drawable/preview_card"
+    android:paddingStart="12dp" android:paddingEnd="4dp" android:paddingVertical="10dp">
+    <TextView android:id="@+id/fileFormat" android:layout_width="44dp" android:layout_height="48dp"
+        android:gravity="center" android:textSize="11sp" android:textStyle="bold"
+        android:textColor="@color/white" android:background="@drawable/chat_doc_badge" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:layout_marginStart="10dp" android:orientation="vertical">
+        <TextView android:id="@+id/fileTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textStyle="bold" android:textColor="@color/zolo_text" android:textSize="15sp"
+            android:maxLines="2" android:ellipsize="end" />
+        <TextView android:id="@+id/fileInfo" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:textColor="@color/zolo_text_secondary" android:textSize="12sp" />
+    </LinearLayout>
+    <ImageButton android:id="@+id/fileSave" android:layout_width="48dp" android:layout_height="48dp"
+        android:src="@drawable/chat_download" android:contentDescription="@string/doc_save"
+        android:background="?attr/selectableItemBackgroundBorderless" />
+</LinearLayout>

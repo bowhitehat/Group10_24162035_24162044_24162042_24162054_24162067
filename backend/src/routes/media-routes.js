@@ -1,4 +1,6 @@
 import { conversationAccess } from '../services/channel-access.js';
+import { rateLimit } from 'express-rate-limit';
+import { inspectUpload, storageName, fileLimit } from '../services/upload-policy.js';
 import { mkdirSync } from 'node:fs';
 import { stat, unlink } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
@@ -12,25 +14,26 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir, legacy
 
   const legacyDir = uploadDir || resolve(process.cwd(), 'uploads');
   const destinationDir = resolve(process.cwd(), 'private-uploads');
-  const storageName = /^\d+_[a-f0-9]{12}_[a-z0-9_-]*(?:\.[a-z0-9_-]+)?$/i;
 
   async function download(req, res, next) {
     const key = req.params.key;
-    if (!storageName.test(key)) return next();
+    if (!storageName.test(key)) throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp');
     const attachment = await mediaService.getAttachmentByKey(key);
-    if (!attachment) return next();
+    if (!attachment) throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp');
     await mediaService.authorizeAttachment(attachment, req.auth.userId);
     const file = await stat(resolve(destinationDir, key)).catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return null;
     });
     res.set('Cache-Control', 'private, no-store');
+    res.set('X-Zolo-Filename', encodeURIComponent(attachment.originalName));
+    res.set('X-Zolo-Mime', attachment.mimeType);
     res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     const root = file ? destinationDir : legacyDir;
     const safeInline = /^(?:image\/(?:jpeg|png|gif|webp|avif)|audio\/(?:mpeg|mp4|aac|webm|ogg|wav|x-m4a|3gpp)|video\/(?:mp4|webm|ogg|quicktime))$/i;
     if (safeInline.test(attachment.mimeType)) res.type(attachment.mimeType);
     else {
-      res.attachment(key);
+      res.attachment(attachment.originalName || key);
       res.type('application/octet-stream');
     }
     res.sendFile(key, { root, cacheControl: false }, error => {
@@ -53,7 +56,7 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir, legacy
     },
     filename: (_req, file, cb) => {
       const ext = extname(file.originalname);
-      const safeExt = /^\.[a-z0-9_-]+$/i.test(ext) ? ext : '';
+      const safeExt = /^\.[a-z0-9_-]{1,12}$/i.test(ext) ? ext : '';
       const safeBase = file.originalname
         .replace(ext, '')
         .replace(/[^a-zA-Z0-9_-]/g, '_')
@@ -66,32 +69,51 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir, legacy
   const upload = multer({
     storage,
     limits: {
-      fileSize: 100 * 1024 * 1024, // 100MB
+      fileSize: fileLimit, files: 1, fields: 6, fieldSize: 1024,
     },
   });
 
-  router.post('/media/upload', requireAuth, upload.single('file'), async (req, res, next) => {
+  const throttle = rateLimit({
+    windowMs: 60000, limit: 20, keyGenerator: req => String(req.auth.userId),
+    handler: (_req, _res, next) => next(new ApiError(429, 'UPLOAD_RATE_LIMIT', 'Quá nhiều lượt tải lên')),
+  });
+  function receive(req, res, next) {
+    upload.single('file')(req, res, error => {
+      if (!error) return next();
+      if (error.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'FILE_TOO_LARGE', 'Tệp vượt quá 100 MiB'));
+      next(new ApiError(400, 'INVALID_UPLOAD', 'Không thể nhận tệp'));
+    });
+  }
+  router.post('/media/upload', requireAuth, throttle, receive, async (req, res, next) => {
     try {
       if (!req.file) {
         throw new ApiError(400, 'NO_FILE_UPLOADED', 'Vui lòng chọn file để tải lên');
       }
 
       const uploaderId = req.auth.userId;
-      const originalName = req.file.originalname;
-      const mimeType = req.file.mimetype;
+      // Multipart filenames from browsers and Android are typically UTF-8 bytes.
+      const rawName = req.file.originalname;
+      const decoded = Buffer.from(rawName, 'latin1').toString('utf8');
+      const originalName = Buffer.from(decoded).toString('latin1') === rawName ? decoded : rawName;
+      if (req.body.messageId != null) throw new ApiError(400, 'INVALID_UPLOAD', 'Gắn tệp khi gửi tin nhắn');
+      const { mimeType, type } = await inspectUpload(req.file, req.body.type?.toString().toUpperCase());
       const storageKey = req.file.filename;
       const publicUrl = `/api/v1/media/files/${storageKey}`;
       const sizeBytes = req.file.size;
-      const durationMs = req.body.durationMs ? Number(req.body.durationMs) : null;
-      const widthPx = req.body.widthPx ? Number(req.body.widthPx) : null;
-      const heightPx = req.body.heightPx ? Number(req.body.heightPx) : null;
-      const messageId = req.body.messageId ? Number(req.body.messageId) : null;
-      const customType = req.body.type ? String(req.body.type).toUpperCase() : null;
+      function dimension(value) {
+        if (value == null) return null;
+        if (typeof value !== 'string' || !/^\d+$/.test(value) || Number(value) > 4294967295) {
+          throw new ApiError(400, 'INVALID_UPLOAD', 'Thông số tệp không hợp lệ');
+        }
+        return Number(value);
+      }
+      const durationMs = dimension(req.body.durationMs);
+      const widthPx = dimension(req.body.widthPx);
+      const heightPx = dimension(req.body.heightPx);
 
       const attachment = await mediaService.createAttachment({
         uploaderId,
-        messageId,
-        type: customType,
+        type,
         originalName,
         mimeType,
         storageKey,
@@ -104,9 +126,14 @@ export function createMediaRouter({ mediaService, requireAuth, uploadDir, legacy
 
       res.status(201).json({ success: true, data: attachment });
     } catch (err) {
-      if (req.file) await unlink(req.file.path).catch(() => {});
+      if (req.file && !res.headersSent) await unlink(req.file.path).catch(() => {});
       next(err);
     }
+  });
+
+  router.delete('/media/attachments/:id', requireAuth, async (req, res) => {
+    await mediaService.discard(Number(req.params.id), req.auth.userId);
+    res.status(204).end();
   });
 
   router.get('/media/attachments/:id', requireAuth, async (req, res, next) => {

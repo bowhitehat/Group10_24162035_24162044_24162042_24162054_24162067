@@ -40,6 +40,32 @@ export function setupChatSocket(io, container) {
     } catch (error) { next(new Error(error.code || 'AUTH_REQUIRED')); }
   });
 
+  function evict(peer, call) {
+    if (peer.data.joinedCall?.id !== call.id) return;
+    peer.data.joinedCall = null;
+    clearInterval(peer.data.callCheck);
+    const name = 'call:' + call.signalingRoomId;
+    peer.leave(name);
+    peer.emit('call:ended', { call: { id: call.id } });
+    io.to(name).emit('call:peer-left', { userId: peer.userId });
+  }
+
+  async function stillJoined(peer, call) {
+    if (!peer?.connected || peer.data.joinedCall?.id !== call.id) return false;
+    try {
+      await authenticate(peer);
+      const current = await callService.getCallById(call.id, peer.userId);
+      if (current && !current.endedAt && current.signalingRoomId === call.signalingRoomId &&
+          current.participants.some(p => Number(p.userId) === peer.userId && p.status === 'JOINED')) {
+        return peer.connected && peer.data.joinedCall?.id === call.id;
+      }
+    } catch (error) {
+      if (![401, 403, 404].includes(error.status)) throw error;
+    }
+    evict(peer, call);
+    return false;
+  }
+
   async function publishAuthorized(conversationId, event, data, exceptId = null) {
     const ids = io.sockets.adapter.rooms.get('conv:' + conversationId) ?? [];
     await Promise.all([...ids].map(async (id) => {
@@ -83,6 +109,11 @@ export function setupChatSocket(io, container) {
       }));
     };
     chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {
+      for (const id of io.sockets.adapter.rooms.get('user:' + userId) ?? []) {
+        const peer = io.sockets.sockets.get(id);
+        const call = peer?.data.joinedCall;
+        if (call && Number(call.conversationId) === Number(conversationId)) evict(peer, call);
+      }
       const ids = io.sockets.adapter.rooms.get(`conv:${conversationId}`) ?? [];
       for (const id of [...ids]) {
         const target = io.sockets.sockets.get(id);
@@ -129,9 +160,6 @@ export function setupChatSocket(io, container) {
         if (!chatService) throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Chat chưa sẵn sàng');
         container.chatSendRateLimiter?.consume(userId);
         const { message, created } = await historyScope.run(socket.history, () => chatService.sendMessageResult(conversationId, userId, input));
-        if (input.attachmentId && container.mediaService) {
-          await historyScope.run(socket.history, () => container.mediaService.linkAttachmentToMessage(input.attachmentId, message.id, userId));
-        }
         if (created) await chatService.publishMessage(message);
         if (typeof callback === 'function') callback({ success: true, data: { message } });
       } catch (error) {
@@ -194,6 +222,7 @@ export function setupChatSocket(io, container) {
 
     const room = call => `call:${call.signalingRoomId}`;
     async function participant(callId) {
+      if (!Number.isSafeInteger(Number(callId)) || Number(callId) <= 0) throw new ApiError(400, 'INVALID_ID', 'ID không hợp lệ');
       const call = await callService.getCallById(Number(callId), userId);
       if (!call || call.endedAt || !call.participants.some(p => Number(p.userId) === userId)) {
         throw new ApiError(403, 'CALL_FORBIDDEN', 'Bạn không thể tham gia cuộc gọi này');
@@ -212,6 +241,12 @@ export function setupChatSocket(io, container) {
       }
       cancelPendingLeave(call);
       socket.data.joinedCall = call;
+      clearInterval(socket.data.callCheck);
+      // An established WebRTC stream may have no further signaling traffic.
+      socket.data.callCheck = setInterval(() => {
+        stillJoined(socket, call).catch(() => evict(socket, call));
+      }, 15000);
+      socket.data.callCheck.unref();
       socket.join(room(call));
       const iceServers = [];
       if (config.turn) {
@@ -254,14 +289,36 @@ export function setupChatSocket(io, container) {
         avatarUrl: socket.user?.avatarUrl,
       };
       for (const entry of call.participants) {
-        if (entry.status === 'RINGING') io.to(`user:${entry.userId}`).emit('call:incoming', { call, caller });
+        if (entry.status !== 'RINGING') continue;
+        for (const id of io.sockets.adapter.rooms.get('user:' + entry.userId) ?? []) {
+          const peer = io.sockets.sockets.get(id);
+          if (!peer) continue;
+          try {
+            await authenticate(peer);
+            const current = await callService.getCallById(call.id, peer.userId);
+            if (current && !current.endedAt && current.participants.some(p =>
+              Number(p.userId) === peer.userId && p.status === 'RINGING')) {
+              peer.emit('call:incoming', { call: current, caller });
+            }
+          } catch (error) { if (![401,403,404].includes(error.status)) throw error; }
+        }
       }
     });
 
     onCall('call:ringing', async ({ callId }) => {
       const call = await participant(callId);
-      socket.to(room(call)).emit('call:ringing', { callId, userId });
+      if (!call.participants.some(p => Number(p.userId) === userId && p.status === 'RINGING')) {
+        throw new ApiError(409, 'CALL_INVALID_STATE', 'Không thể báo chuông');
+      }
+      await notifyJoined(call, 'call:ringing', { callId, userId });
     });
+
+    async function notifyJoined(call, event, payload) {
+      for (const id of [...(io.sockets.adapter.rooms.get(room(call)) ?? [])]) {
+        const peer = io.sockets.sockets.get(id);
+        if (peer !== socket && await stillJoined(peer, call)) peer.emit(event, payload);
+      }
+    }
 
     onCall('call:accept', async ({ callId }) => {
       if (socket.data.joinedCall && Number(socket.data.joinedCall.id) !== Number(callId)) {
@@ -270,20 +327,28 @@ export function setupChatSocket(io, container) {
       await participant(callId);
       const call = await callService.acceptCall(Number(callId), userId);
       joinCall(call);
-      socket.to(room(call)).emit('call:peer-joined', { call, userId });
-      if (!call.isGroup) io.to(room(call)).emit('call:accepted', { call, acceptedBy: userId });
+      await notifyJoined(call, 'call:peer-joined', { call, userId });
+      if (!call.isGroup) {
+        socket.emit('call:accepted', { call, acceptedBy: userId });
+        await notifyJoined(call, 'call:accepted', { call, acceptedBy: userId });
+      }
     });
 
-    onCall('call:signal', ({ callId, signalingRoomId, targetUserId, signal }) => {
-      if (!socket.data.joinedCall || signalingRoomId !== socket.data.joinedCall.signalingRoomId
-          || (callId != null && Number(callId) !== Number(socket.data.joinedCall.id)) || !signal) return;
-      if (socket.data.joinedCall.isGroup && !targetUserId) return;
-      const peers = io.sockets.adapter.rooms.get(room(socket.data.joinedCall)) ?? [];
-      for (const id of peers) {
+    onCall('call:signal', async ({ callId, signalingRoomId, targetUserId, signal }) => {
+      const call = socket.data.joinedCall;
+      const denied = new ApiError(403, 'CALL_FORBIDDEN', 'Không thể chuyển tín hiệu cuộc gọi');
+      if (!call || signalingRoomId !== call.signalingRoomId || !signal ||
+          (callId != null && Number(callId) !== Number(call.id)) ||
+          (call.isGroup && !targetUserId) || !await stillJoined(socket, call)) throw denied;
+      let delivered = false;
+      for (const id of [...(io.sockets.adapter.rooms.get(room(call)) ?? [])]) {
         const target = io.sockets.sockets.get(id);
         if (!target || target.userId === userId || (targetUserId && target.userId !== Number(targetUserId))) continue;
-        target.emit('call:signal', { callId: socket.data.joinedCall.id, signalingRoomId, senderId: userId, signal });
+        if (!await stillJoined(target, call) || socket.data.joinedCall?.id !== call.id) continue;
+        target.emit('call:signal', { callId: call.id, signalingRoomId, senderId: userId, signal });
+        delivered = true;
       }
+      if (!delivered) throw denied;
     });
 
     async function leaveCall(callId, declined) {
@@ -291,25 +356,36 @@ export function setupChatSocket(io, container) {
       const call = await (declined ? callService.declineCall(Number(callId), userId)
         : callService.endCall(Number(callId), userId));
       if (call.endedAt) {
-        io.to(room(call)).emit(declined ? 'call:declined' : 'call:ended', { call, callId });
         for (const id of io.sockets.adapter.rooms.get(room(call)) ?? []) {
           const peer = io.sockets.sockets.get(id);
-          if (peer) peer.data.joinedCall = null;
+          if (peer) {
+            try {
+              await authenticate(peer);
+              const current = await callService.getCallById(call.id, peer.userId);
+              if (current) peer.emit(declined ? 'call:declined' : 'call:ended', { call: current, callId });
+            } catch { evict(peer, call); }
+            clearInterval(peer.data.callCheck);
+            peer.data.joinedCall = null;
+          }
         }
         io.in(room(call)).socketsLeave(room(call));
         // Ringing clients have not yet joined the signaling room.
         for (const p of call.participants) {
-          if (p.status === 'RINGING') io.to(`user:${p.userId}`).emit('call:ended', { call, callId });
+          if (p.status === 'RINGING') io.to(`user:${p.userId}`).emit('call:ended', { call: {id:call.id}, callId });
         }
       } else {
-        socket.to(room(call)).emit('call:peer-left', { call, userId });
+        await notifyJoined(call, 'call:peer-left', { call, userId });
       }
-      if (socket.data.joinedCall?.id === call.id) socket.data.joinedCall = null;
+      if (socket.data.joinedCall?.id === call.id) {
+        clearInterval(socket.data.callCheck);
+        socket.data.joinedCall = null;
+      }
       socket.leave(room(call));
     }
     onCall('call:decline', ({ callId }) => leaveCall(callId, true));
     onCall('call:end', ({ callId }) => leaveCall(callId, false));
     socket.on('disconnecting', () => {
+      clearInterval(socket.data.callCheck);
       const call = socket.data.joinedCall;
       if (!call?.isGroup) return;
       const otherDevice = [...(io.sockets.adapter.rooms.get(room(call)) ?? [])]

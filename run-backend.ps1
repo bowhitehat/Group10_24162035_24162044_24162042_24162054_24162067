@@ -157,6 +157,11 @@ Tại PowerShell ở thư mục gốc, chạy:
         if ($LASTEXITCODE -ne 0) { throw 'Seed MySQL thất bại.' }
     }
 
+    if (-not $Memory -and $env:NODE_ENV -ne 'production' -and
+        -not $env:ZOLO_TLS_CERT -and -not $env:ZOLO_TLS_KEY -and
+        (Test-Path (Join-Path $projectRoot '.local-runtime/android-lan-tls/xml/zolo_lan_tls.xml'))) {
+        & (Join-Path $projectRoot 'sync-demo-lan.ps1')
+    }
     Write-Host "Zolo backend: http://localhost:$Port"
     Write-Host "Android Emulator API: http://10.0.2.2:$Port/api/v1"
     $relayArgs = @()

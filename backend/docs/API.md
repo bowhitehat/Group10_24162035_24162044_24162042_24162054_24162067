@@ -1,5 +1,43 @@
 # Zolo API v1
 
+## TV2 và TV5 — Tệp chat và cuộc gọi
+
+1. Dùng Bearer token cho mọi bước. Gửi multipart `POST /media/upload` với một trường `file`,
+   tùy chọn `type` (IMAGE, VIDEO, AUDIO, FILE), không gửi `messageId`. Server nhận dạng
+   chữ ký và đối chiếu MIME, chấp nhận MIME chung `application/octet-stream` của Android.
+   Hỗ trợ ảnh, âm thanh, video phổ biến, PDF, ZIP, OOXML và văn bản UTF-8 đến 64 KiB.
+   Chữ ký không thay thế kiểm tra mã độc. Giới hạn 100 MiB/tệp, 20 yêu cầu/phút/tài khoản
+   trên mỗi tiến trình, 300 tệp và 500 MiB trong 24 giờ/tài khoản (MySQL, kể cả tệp đã hủy).
+2. Lưu `data.id` thành `attachmentId`, dùng chính xác `data.publicUrl` làm `content`.
+   Gửi `POST /conversations/:id/messages` hoặc Socket.IO `send_message` (thêm `conversationId`).
+   Ví dụ `{"type":"AUDIO","content":"/api/v1/media/files/…","attachmentId":42,"clientMessageId":"uuid"}`.
+   Sticker tự tạo dùng IMAGE khi upload và STICKER khi gửi. Sticker đóng gói dùng
+   `/uploads/stickers/ten.png` không cần ID. Mỗi tệp gắn một tin. Khi mất ACK,
+   gửi lại cùng clientMessageId và attachmentId. Chỉ phát new_message sau commit.
+3. Tệp chờ chỉ chủ sở hữu được đọc. Sau khi gắn, cả URL cũ `/uploads/:key`,
+   URL mới, metadata và danh sách đều yêu cầu quyền hiện tại và tuân thủ PIN lịch sử.
+   URL là đường dẫn có xác thực. Không public thư mục lưu trữ qua CDN.
+4. Khi hủy hẳn, gọi `DELETE /media/attachments/:id` (204). Không hủy khi đang retry.
+   Server quét khi khởi động và mỗi 15 phút, thu hồi tệp chờ quá 24 giờ, thử lại nếu
+   xóa đĩa thất bại. Bản ghi hủy được giữ để tính quota đến hết cửa sổ 24 giờ.
+   Nếu ID hết hạn, cần chọn và tải lại tệp.
+
+REST và ACK lỗi trả `success:false` cùng `error.code`. TV2 dùng mã thay vì so khớp lời báo.
+
+| HTTP | Mã | Xử lý |
+|---|---|---|
+|400, 413, 415|NO_FILE_UPLOADED, INVALID_UPLOAD, FILE_TOO_LARGE, UNSUPPORTED_FILE, MEDIA_TYPE_MISMATCH|Chọn lại tệp hợp lệ|
+|429|UPLOAD_RATE_LIMIT, UPLOAD_QUOTA_EXCEEDED|Chờ hết hạn mức phút hoặc ngày|
+|403|ATTACHMENT_FORBIDDEN, MESSAGE_FORBIDDEN, NOT_A_MEMBER, CHANNEL_FORBIDDEN, HISTORY_PIN_REQUIRED|Kiểm tra quyền hoặc mở khóa PIN|
+|404|ATTACHMENT_NOT_FOUND|Kiểm tra lại ID và tệp gốc|
+|409|ATTACHMENT_CONFLICT, ATTACHMENT_IN_USE|Đối chiếu tin đã gửi trước khi thử lại|
+|422|ATTACHMENT_REQUIRED, ATTACHMENT_MISMATCH|Kiểm tra ID, type và content|
+
+Cuộc gọi yêu cầu người tham gia được mời, còn quyền hội thoại và đúng trạng thái.
+Chỉ hai đầu JOINED trong cùng phòng mới trao đổi tín hiệu. Nhóm cần targetUserId.
+Xử lý `CALL_FORBIDDEN`, `CALL_CLOSED`, `CALL_INVALID_STATE` và sự kiện
+`call:ended` / `call:peer-left` để dừng WebRTC khi mất quyền.
+
 Base URL local:
 
 ```text
