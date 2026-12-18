@@ -36,10 +36,14 @@ export async function seedDemo(repository) {
   });
 
   if (!(await repository.areFriends(minh.id, tran.id))) {
-    const request = await repository.createFriendRequest({
+    const outgoing = await repository.listOutgoingFriendRequests(minh.id);
+    const incoming = await repository.listIncomingFriendRequests(minh.id);
+    const existing = outgoing.find(request => Number(request.addresseeId) === Number(tran.id))
+      ?? incoming.find(request => Number(request.requesterId) === Number(tran.id));
+    const request = existing ?? await repository.createFriendRequest({
       requesterId: minh.id, addresseeId: tran.id, source: 'USERNAME', message: 'Kết bạn nhé!',
     });
-    await repository.acceptFriendRequest(request.id, tran.id);
+    await repository.acceptFriendRequest(request.id, request.addresseeId);
   }
   if (!(await repository.areFriends(linh.id, minh.id))
       && !(await repository.hasPendingFriendRequest(linh.id, minh.id))) {

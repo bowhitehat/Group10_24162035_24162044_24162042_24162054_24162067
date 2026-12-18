@@ -374,6 +374,7 @@ export class MemoryRepository {
   async listIncomingFriendRequests(userId) {
     const requests = [...this.friendRequests.values()]
       .filter((request) => request.addresseeId === Number(userId) && request.status === 'PENDING')
+      .filter(request => !this.friendships.has(pairKey(request.requesterId, request.addresseeId)))
       .sort((a, b) => b.id - a.id);
     return Promise.all(requests.map(async (request) => ({
       ...request,
@@ -387,6 +388,7 @@ export class MemoryRepository {
   async listOutgoingFriendRequests(userId) {
     const requests = [...this.friendRequests.values()]
       .filter((request) => request.requesterId === Number(userId) && request.status === 'PENDING')
+      .filter(request => !this.friendships.has(pairKey(request.requesterId, request.addresseeId)))
       .sort((a, b) => b.id - a.id);
     return Promise.all(requests.map(async (request) => ({
       ...request,
@@ -422,6 +424,12 @@ export class MemoryRepository {
     }
     request.status = 'ACCEPTED';
     request.actedAt = nowIso();
+    for (const pending of this.friendRequests.values()) {
+      if (pending.status === 'PENDING' && pairKey(pending.requesterId, pending.addresseeId) === key) {
+        pending.status = 'CANCELED';
+        pending.actedAt = request.actedAt;
+      }
+    }
     return { ...friendship };
   }
 

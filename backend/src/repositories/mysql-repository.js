@@ -643,6 +643,9 @@ export class MySqlRepository {
         LEFT JOIN user_profile_details pd ON pd.user_id = u.id
         LEFT JOIN user_privacy_settings p ON p.user_id = u.id
        WHERE fr.addressee_id = ? AND fr.status = 'PENDING'
+         AND NOT EXISTS (SELECT 1 FROM friendships f
+           WHERE f.user_low_id = LEAST(fr.requester_id, fr.addressee_id)
+             AND f.user_high_id = GREATEST(fr.requester_id, fr.addressee_id))
        ORDER BY fr.created_at DESC`,
       [userId],
     );
@@ -688,6 +691,9 @@ export class MySqlRepository {
        LEFT JOIN user_profile_details pd ON pd.user_id = u.id
        LEFT JOIN user_privacy_settings p ON p.user_id = u.id
        WHERE fr.requester_id = ? AND fr.status = 'PENDING'
+         AND NOT EXISTS (SELECT 1 FROM friendships f
+           WHERE f.user_low_id = LEAST(fr.requester_id, fr.addressee_id)
+             AND f.user_high_id = GREATEST(fr.requester_id, fr.addressee_id))
        ORDER BY fr.created_at DESC`,
       [userId],
     );

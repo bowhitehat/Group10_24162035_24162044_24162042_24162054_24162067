@@ -89,6 +89,36 @@ for (const mode of ['memory', 'mysql']) {
       expect(results.filter(r => r.status === 200)).toHaveLength(1);
       expect(results.filter(r => r.body.error?.code === 'OTP_NOT_FOUND')).toHaveLength(4);
     });
+    it('closes duplicate requests in both directions when a friendship is accepted', async () => {
+      const first = await repository.createFriendRequest({ requesterId: actor.user.id,
+        addresseeId: other.id, source: 'USERNAME', message: null });
+      for (const reverse of [false, true]) {
+        const requesterId = reverse ? other.id : actor.user.id;
+        const addresseeId = reverse ? actor.user.id : other.id;
+        if (pool) await pool.execute("INSERT INTO friend_requests (requester_id, addressee_id) VALUES (?, ?)", [requesterId, addresseeId]);
+        else {
+          const id = repository.counters.request++;
+          repository.friendRequests.set(id, { ...first, id, requesterId, addresseeId });
+        }
+      }
+      await repository.acceptFriendRequest(first.id, other.id);
+      // Removing the friendship must not resurrect old pending invitations.
+      await repository.removeFriend(actor.user.id, other.id);
+      for (const id of [actor.user.id, other.id]) {
+        expect(await repository.listIncomingFriendRequests(id)).toEqual([]);
+        expect(await repository.listOutgoingFriendRequests(id)).toEqual([]);
+      }
+    });
+
+    it('does not list legacy pending requests for existing friends', async () => {
+      const request = await repository.createFriendRequest({ requesterId: actor.user.id,
+        addresseeId: other.id, source: 'USERNAME', message: null });
+      await repository.acceptFriendRequest(request.id, other.id);
+      if (pool) await pool.execute("UPDATE friend_requests SET status = 'PENDING' WHERE id = ?", [request.id]);
+      else repository.friendRequests.get(request.id).status = 'PENDING';
+      expect((await send('get', '/friends/requests/outgoing').expect(200)).body.data).toEqual([]);
+      expect(await repository.listIncomingFriendRequests(other.id)).toEqual([]);
+    });
     it('never reactivates an older OTP after the newest one is consumed', async () => {
       await putOtp('123456');
       await putOtp('234567');

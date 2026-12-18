@@ -925,6 +925,13 @@ CREATE OR REPLACE VIEW `v_pending_friend_requests` AS
 -- ---------------------------------------------------------------------------
 DROP PROCEDURE IF EXISTS `sp_accept_friend_request`;
 
+-- Reconcile legacy pending requests for pairs that already became friends.
+UPDATE friend_requests fr
+JOIN friendships f ON f.user_low_id = LEAST(fr.requester_id, fr.addressee_id)
+                 AND f.user_high_id = GREATEST(fr.requester_id, fr.addressee_id)
+SET fr.status = 'CANCELED', fr.acted_at = CURRENT_TIMESTAMP(3)
+WHERE fr.status = 'PENDING';
+
 DELIMITER $$
 
 CREATE PROCEDURE `sp_accept_friend_request` (
@@ -986,6 +993,12 @@ BEGIN
        SET status = 'ACCEPTED',
            acted_at = CURRENT_TIMESTAMP(3)
      WHERE id = p_request_id;
+
+    UPDATE friend_requests
+       SET status = 'CANCELED', acted_at = CURRENT_TIMESTAMP(3)
+     WHERE status = 'PENDING'
+       AND ((requester_id = v_requester_id AND addressee_id = v_addressee_id)
+         OR (requester_id = v_addressee_id AND addressee_id = v_requester_id));
 
     COMMIT;
 END$$

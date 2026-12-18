@@ -26,6 +26,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
 import vn.edu.course.helloworld.databinding.ActivityHomeBinding;
@@ -443,24 +446,36 @@ public class HomeActivity extends AppCompatActivity {
 
     private void renderDashboard() {
         if (binding == null) return;
+        // Room and network callbacks may arrive separately. A confirmed friendship
+        // takes precedence over a stale pending request from either source.
+        Set<Long> friendIds = new HashSet<>();
+        for (ZoloApi.UserDto friend : friends) friendIds.add(friend.id);
+        List<ZoloApi.FriendRequestDto> visibleIncoming = new ArrayList<>();
+        for (ZoloApi.FriendRequestDto request : requests) {
+            if (request.requester == null || !friendIds.contains(request.requester.id)) visibleIncoming.add(request);
+        }
+        List<ZoloApi.FriendRequestDto> visibleOutgoing = new ArrayList<>();
+        for (ZoloApi.FriendRequestDto request : outgoingRequests) {
+            if (request.addressee == null || !friendIds.contains(request.addressee.id)) visibleOutgoing.add(request);
+        }
         friendAdapter.submitAll(friends);
-        requestAdapter.submitAll(requests);
-        outgoingAdapter.submitList(outgoingRequests);
+        requestAdapter.submitAll(visibleIncoming);
+        outgoingAdapter.submitList(visibleOutgoing);
         suggestionAdapter.submitList(suggestions);
         int onlineCount = 0;
         for (ZoloApi.UserDto friend : friends) if (ZoloApi.isOnline(friend)) onlineCount++;
         binding.friendCountText.setText(getString(R.string.friend_count, friends.size()));
         binding.onlineFriendCountText.setText(getString(R.string.online_friend_count, onlineCount));
-        binding.friendRequestCountText.setText(getString(R.string.friend_request_count, requests.size()));
+        binding.friendRequestCountText.setText(getString(R.string.friend_request_count, visibleIncoming.size()));
         binding.outgoingRequestCountText.setText(getString(R.string.home_pending_count,
-                outgoingRequests.size()));
+                visibleOutgoing.size()));
         binding.messageFriendSummaryText.setText(getString(R.string.friend_summary, friends.size()));
         binding.profileFriendCountText.setText(String.valueOf(friends.size()));
-        binding.friendRequestList.setVisibility(requests.isEmpty() ? View.GONE : View.VISIBLE);
-        binding.friendRequestsEmptyText.setVisibility(requests.isEmpty() ? View.VISIBLE : View.GONE);
-        binding.outgoingRequestList.setVisibility(outgoingRequests.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.friendRequestList.setVisibility(visibleIncoming.isEmpty() ? View.GONE : View.VISIBLE);
+        binding.friendRequestsEmptyText.setVisibility(visibleIncoming.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.outgoingRequestList.setVisibility(visibleOutgoing.isEmpty() ? View.GONE : View.VISIBLE);
         binding.outgoingRequestsEmptyText.setVisibility(
-                outgoingRequests.isEmpty() ? View.VISIBLE : View.GONE);
+                visibleOutgoing.isEmpty() ? View.VISIBLE : View.GONE);
         binding.suggestionList.setVisibility(suggestions.isEmpty() ? View.GONE : View.VISIBLE);
         binding.suggestionsEmptyText.setVisibility(suggestions.isEmpty() ? View.VISIBLE : View.GONE);
         binding.friendList.setVisibility(friends.isEmpty() ? View.GONE : View.VISIBLE);

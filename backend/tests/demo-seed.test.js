@@ -3,6 +3,20 @@ import { MemoryRepository } from '../src/repositories/memory-repository.js';
 import { seedDemo } from '../src/services/demo-seed.js';
 
 describe('demo seed', () => {
+  it.each([false, true])('reuses a pending Bảo Trân request (reverse=%s)', async reverse => {
+    const repository = new MemoryRepository();
+    await seedDemo(repository);
+    const minh = await repository.findUserByAccount('minh.nguyen@gmail.com');
+    const tran = await repository.findUserByAccount('bao.tran@gmail.com');
+    await repository.removeFriend(minh.id, tran.id);
+    const pending = await repository.createFriendRequest({ requesterId: reverse ? tran.id : minh.id,
+      addresseeId: reverse ? minh.id : tran.id, source: 'USERNAME', message: null });
+    const count = repository.friendRequests.size;
+    await seedDemo(repository);
+    expect(repository.friendRequests.size).toBe(count);
+    expect(repository.friendRequests.get(pending.id).status).toBe('ACCEPTED');
+    expect(await repository.areFriends(minh.id, tran.id)).toBe(true);
+  });
   it('does not recreate a pending request after Hà Linh becomes a friend', async () => {
     const repository = new MemoryRepository();
     const existingMinh = await repository.createUser({
