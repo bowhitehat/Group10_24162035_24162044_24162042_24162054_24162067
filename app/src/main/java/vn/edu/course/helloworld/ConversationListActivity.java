@@ -16,6 +16,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -161,13 +162,14 @@ public class ConversationListActivity extends AppCompatActivity {
 
     private void loadConversations() {
         if (!isCurrentSession()) { finish(); return; }
+        long accessChangeGeneration = ChatCacheRepository.accessChangeGeneration();
         swipeRefresh.setRefreshing(true);
         ZoloApi.IO.execute(() -> {
             try {
                 if (!isCurrentSession()) return;
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
                 if (!isCurrentSession()) return;
-                chatCache.replaceConversations(convs);
+                chatCache.replaceConversations(convs, accessChangeGeneration);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (!chatCache.isAvailable()) {
@@ -313,6 +315,10 @@ public class ConversationListActivity extends AppCompatActivity {
     private void showCreateGroupDialog() {
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_group, null);
         EditText groupNameInput = dialogView.findViewById(R.id.createGroupNameInput);
+        com.google.android.material.textfield.TextInputLayout groupNameLayout =
+                dialogView.findViewById(R.id.createGroupNameLayout);
+        TextView formError = dialogView.findViewById(R.id.createGroupFormError);
+        TextView membersError = dialogView.findViewById(R.id.createGroupMembersError);
         ChipGroup chipGroup = dialogView.findViewById(R.id.createGroupSelectedChips);
         RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
 
@@ -350,40 +356,60 @@ public class ConversationListActivity extends AppCompatActivity {
         memberList.setLayoutManager(new LinearLayoutManager(this));
         memberList.setAdapter(memberAdapter);
 
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.group_create_title)
                 .setView(dialogView)
                 .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_create, (dialog, which) -> {
-                    String groupName = groupNameInput.getText() == null ? ""
-                            : groupNameInput.getText().toString().trim();
-                    if (groupName.isEmpty()) {
-                        Toast.makeText(this, R.string.group_name_required, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    if (selectedIds.size() < 2) {
-                        Toast.makeText(this, R.string.group_members_required, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    createGroup(groupName, new ArrayList<>(selectedIds));
-                })
-                .show();
+                .setPositiveButton(R.string.action_create, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String groupName = groupNameInput.getText() == null ? ""
+                    : groupNameInput.getText().toString().trim();
+            groupNameLayout.setError(null);
+            formError.setVisibility(View.GONE);
+            membersError.setVisibility(View.GONE);
+            if (groupName.isEmpty()) {
+                groupNameLayout.setError(getString(R.string.group_name_required));
+                groupNameInput.requestFocus();
+                return;
+            }
+            if (selectedIds.size() < 2) {
+                membersError.setText(R.string.group_members_required);
+                membersError.setVisibility(View.VISIBLE);
+                memberList.requestFocus();
+                return;
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            createGroup(groupName, new ArrayList<>(selectedIds), error -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                formError.setText(getString(R.string.group_create_failed, error));
+                formError.setVisibility(View.VISIBLE);
+            }, () -> {
+                if (isFinishing() || isDestroyed()) return;
+                dialog.dismiss();
+                loadConversations();
+            });
+        }));
+        dialog.show();
     }
 
-    private void createGroup(String name, List<Long> memberIds) {
+    private void createGroup(String name, List<Long> memberIds,
+                             java.util.function.Consumer<String> onError, Runnable onSuccess) {
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi.ConversationDto conv = chatApi.createGroup(name, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, getString(R.string.group_created, name), Toast.LENGTH_SHORT).show();
-                    loadConversations();
+                    onSuccess.run();
                     startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, getString(R.string.group_create_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+                    String message = e.getMessage();
+                    onError.accept(message == null || message.trim().isEmpty()
+                            ? getString(R.string.us_error_generic) : message);
                 });
             }
         });

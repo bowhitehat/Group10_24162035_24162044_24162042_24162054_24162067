@@ -15,6 +15,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -22,6 +24,9 @@ import java.util.concurrent.Executors;
 final class ChatCacheRepository {
     /** Room work must not wait behind failed network requests on ZoloApi.IO. */
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final AtomicLong REVOCATION_SEQUENCE = new AtomicLong();
+    private static final AtomicLong ACCESS_CHANGE_SEQUENCE = new AtomicLong();
+    private static final ConcurrentHashMap<String, Long> REVOKED_CONVERSATIONS = new ConcurrentHashMap<>();
     private final ChatDatabase database;
     private final ChatCacheDao dao;
     private final long accountId;
@@ -42,12 +47,73 @@ final class ChatCacheRepository {
 
     boolean isAvailable() { return accountId > 0; }
 
+    static long accessChangeGeneration() { return ACCESS_CHANGE_SEQUENCE.get(); }
+
+    static long noteAccessChange() { return ACCESS_CHANGE_SEQUENCE.incrementAndGet(); }
+
+    private String revocationKey(long conversationId) { return accountId + ":" + conversationId; }
+
+    boolean isConversationRevoked(long conversationId) {
+        return isAvailable() && REVOKED_CONVERSATIONS.containsKey(revocationKey(conversationId));
+    }
+
+    long conversationAccessRevision(long conversationId) {
+        if (!isAvailable() || conversationId <= 0) return 0;
+        return REVOKED_CONVERSATIONS.getOrDefault(revocationKey(conversationId), 0L);
+    }
+
+    long markConversationRevoked(long conversationId) {
+        if (!isAvailable() || conversationId <= 0) return 0;
+        noteAccessChange();
+        long revision = REVOCATION_SEQUENCE.incrementAndGet();
+        REVOKED_CONVERSATIONS.put(revocationKey(conversationId), revision);
+        return revision;
+    }
+
+    /** Call on a background thread after an authoritative access-revoked event. */
+    void clearRevokedConversation(long conversationId, long revision) {
+        if (!isAvailable() || conversationId <= 0 || revision <= 0) return;
+        String key = revocationKey(conversationId);
+        if (!Long.valueOf(revision).equals(REVOKED_CONVERSATIONS.get(key))) return;
+        List<PendingMessage> pending = dao.allPendingMessages(accountId, conversationId);
+        database.runInTransaction(() -> {
+            if (!Long.valueOf(revision).equals(REVOKED_CONVERSATIONS.get(key))) return;
+            dao.clearPendingMessages(accountId, conversationId);
+            dao.clearMessages(accountId, conversationId);
+            dao.deleteConversationUiState(accountId, conversationId);
+            dao.deleteConversation(accountId, conversationId);
+        });
+        if (!Long.valueOf(revision).equals(REVOKED_CONVERSATIONS.get(key))) return;
+        deletePendingFiles(pending);
+    }
+
+    /** A fresh authenticated server response may restore access after a member is re-added. */
+    boolean confirmConversationAccess(long conversationId, long requestRevision) {
+        if (!isAvailable() || conversationId <= 0) return false;
+        String key = revocationKey(conversationId);
+        if (requestRevision == 0) return !REVOKED_CONVERSATIONS.containsKey(key);
+        Long current = REVOKED_CONVERSATIONS.get(key);
+        if (current == null) return true;
+        if (current != requestRevision) return false;
+        return REVOKED_CONVERSATIONS.remove(key, current);
+    }
+
+    private static void deletePendingFiles(List<PendingMessage> pending) {
+        for (PendingMessage message : pending) {
+            if (message.localFilePath == null) continue;
+            try { new java.io.File(message.localFilePath).delete(); }
+            catch (SecurityException ignored) { }
+        }
+    }
+
     LiveData<List<CachedConversation>> observeConversations() {
         MediatorLiveData<List<CachedConversation>> result = new MediatorLiveData<>();
         final List<CachedConversation>[] latest = new List[]{Collections.emptyList()};
         Runnable publish = () -> {
             List<CachedConversation> visible = new ArrayList<>();
-            for (CachedConversation row : latest[0]) visible.add(visibleConversation(row));
+            for (CachedConversation row : latest[0]) {
+                if (!isConversationRevoked(row.id)) visible.add(visibleConversation(row));
+            }
             result.setValue(visible);
         };
         result.addSource(dao.observeConversations(accountId), rows -> {
@@ -95,6 +161,10 @@ final class ChatCacheRepository {
         final List<PendingMessage>[] pending = new List[]{Collections.emptyList()};
         Runnable publish = () -> {
             List<ChatApi.MessageDto> messages = new ArrayList<>();
+            if (isConversationRevoked(conversationId)) {
+                result.setValue(messages);
+                return;
+            }
             Set<String> confirmedIds = new HashSet<>();
             for (CachedMessage row : confirmed[0]) { if (row.id <= minimumMessageId()) continue; messages.add(row.toDto()); if (row.clientMessageId != null) confirmedIds.add(row.clientMessageId); }
             for (PendingMessage row : pending[0]) if (pendingVisible(row) && !confirmedIds.contains(row.clientMessageId)) messages.add(row.toDto());
@@ -106,12 +176,23 @@ final class ChatCacheRepository {
         return result;
     }
 
-    void enqueue(PendingMessage message) { if (isAvailable()) dao.upsertPending(message); }
-    List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() ? visiblePending(dao.pendingMessages(accountId, conversationId)) : Collections.emptyList(); }
-    List<PendingMessage> pendingOutboxMessages() { return isAvailable() ? visiblePending(dao.pendingOutboxMessages(accountId)) : Collections.emptyList(); }
+    void enqueue(PendingMessage message) {
+        if (!isAvailable() || message == null || isConversationRevoked(message.conversationId)) return;
+        database.runInTransaction(() -> {
+            if (!isConversationRevoked(message.conversationId)) dao.upsertPending(message);
+        });
+    }
+    List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() && !isConversationRevoked(conversationId) ? visiblePending(dao.pendingMessages(accountId, conversationId)) : Collections.emptyList(); }
+    List<PendingMessage> pendingOutboxMessages() {
+        if (!isAvailable()) return Collections.emptyList();
+        List<PendingMessage> rows = new ArrayList<>();
+        for (PendingMessage row : visiblePending(dao.pendingOutboxMessages(accountId))) {
+            if (!isConversationRevoked(row.conversationId)) rows.add(row);
+        }
+        return rows;
+    }
     Long nextOutboxHeadAttemptAt() {
         if (!isAvailable()) return null;
-        if (!HistoryPinState.locked(context, accessToken)) return dao.nextOutboxHeadAttemptAt(accountId);
         Long next = null;
         Set<Long> heads = new HashSet<>();
         for (PendingMessage row : pendingOutboxMessages()) {
@@ -126,14 +207,14 @@ final class ChatCacheRepository {
     void markUploaded(PendingMessage message, String content, long attachmentId) { dao.markPendingUploaded(accountId, message.clientMessageId, content, attachmentId); }
     PendingMessage pendingMessage(String clientMessageId) {
         PendingMessage row = isAvailable() ? dao.pendingMessage(accountId, clientMessageId) : null;
-        return row != null && pendingVisible(row) ? row : null;
+        return row != null && !isConversationRevoked(row.conversationId) && pendingVisible(row) ? row : null;
     }
     void retryPending(String clientMessageId) { if (isAvailable()) dao.retryPending(accountId, clientMessageId); }
     void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
     long accountId() { return accountId; }
 
     ConversationUiState conversationUiState(long conversationId) {
-        if (!isAvailable() || conversationId <= 0) return null;
+        if (!isAvailable() || conversationId <= 0 || isConversationRevoked(conversationId)) return null;
         ConversationUiState state = dao.conversationUiState(accountId, conversationId);
         if (state != null && HistoryPinState.locked(context, accessToken)
                 && !HistoryPinState.sessionKey(accessToken).equals(state.historySession)) return null;
@@ -143,7 +224,7 @@ final class ChatCacheRepository {
     void saveConversationUiState(long conversationId, String draftText, int cursorStart,
                                  int cursorEnd, long anchorMessageId, int anchorOffset,
                                  boolean atBottom) {
-        if (!isAvailable() || conversationId <= 0) return;
+        if (!isAvailable() || conversationId <= 0 || isConversationRevoked(conversationId)) return;
         ConversationUiState state = new ConversationUiState();
         state.accountId = accountId;
         state.conversationId = conversationId;
@@ -154,40 +235,68 @@ final class ChatCacheRepository {
         state.anchorMessageId = anchorMessageId;
         state.anchorOffset = anchorOffset;
         state.atBottom = atBottom;
-        dao.upsertConversationUiState(state);
+        database.runInTransaction(() -> {
+            if (!isConversationRevoked(conversationId)) dao.upsertConversationUiState(state);
+        });
     }
 
     /** Call on IO only. An existing direct chat can open without a server request. */
     ChatApi.ConversationDto directConversation(long targetUserId) {
         if (!isAvailable() || targetUserId <= 0) return null;
         CachedConversation row = dao.directConversation(accountId, targetUserId);
-        return row == null ? null : visibleConversation(row).toDto();
+        return row == null || isConversationRevoked(row.id) ? null : visibleConversation(row).toDto();
     }
 
     void saveConversation(ChatApi.ConversationDto conversation) {
-        if (!isAvailable() || conversation == null || conversation.id <= 0) return;
-        dao.upsertConversations(Collections.singletonList(
-                CachedConversation.from(accountId, conversation)));
-    }
-
-    void replaceConversations(List<ChatApi.ConversationDto> conversations) {
-        if (!isAvailable()) return;
-        List<CachedConversation> rows = new ArrayList<>();
-        Set<Long> freshIds = new HashSet<>();
-        for (ChatApi.ConversationDto conversation : conversations) {
-            rows.add(CachedConversation.from(accountId, conversation));
-            freshIds.add(conversation.id);
-        }
+        if (!isAvailable() || conversation == null || conversation.id <= 0
+                || isConversationRevoked(conversation.id)) return;
         database.runInTransaction(() -> {
-            for (Long oldId : dao.listedConversationIds(accountId)) {
-                if (!freshIds.contains(oldId)) dao.deleteConversation(accountId, oldId);
-            }
-            dao.upsertConversations(rows);
+            if (!isConversationRevoked(conversation.id)) dao.upsertConversations(Collections.singletonList(
+                    CachedConversation.from(accountId, conversation)));
         });
     }
 
+    void replaceConversations(List<ChatApi.ConversationDto> conversations) {
+        replaceConversations(conversations, accessChangeGeneration());
+    }
+
+    void replaceConversations(List<ChatApi.ConversationDto> conversations, long requestGeneration) {
+        if (!isAvailable()) return;
+        if (requestGeneration != accessChangeGeneration()) return;
+        List<CachedConversation> rows = new ArrayList<>();
+        Set<Long> freshIds = new HashSet<>();
+        if (conversations == null) conversations = Collections.emptyList();
+        for (ChatApi.ConversationDto conversation : conversations) {
+            if (conversation == null || conversation.id <= 0) continue;
+            rows.add(CachedConversation.from(accountId, conversation));
+            freshIds.add(conversation.id);
+        }
+        List<PendingMessage> stalePending = new ArrayList<>();
+        database.runInTransaction(() -> {
+            if (requestGeneration != accessChangeGeneration()) return;
+            for (Long oldId : dao.listedConversationIds(accountId)) {
+                if (!freshIds.contains(oldId)) {
+                    stalePending.addAll(dao.allPendingMessages(accountId, oldId));
+                    dao.clearPendingMessages(accountId, oldId);
+                    dao.clearMessages(accountId, oldId);
+                    dao.deleteConversationUiState(accountId, oldId);
+                    dao.deleteConversation(accountId, oldId);
+                }
+            }
+            List<CachedConversation> allowed = new ArrayList<>();
+            for (CachedConversation row : rows) {
+                long revision = conversationAccessRevision(row.id);
+                if (revision > 0) confirmConversationAccess(row.id, revision);
+                if (!isConversationRevoked(row.id)) allowed.add(row);
+            }
+            dao.upsertConversations(allowed);
+        });
+        deletePendingFiles(stalePending);
+    }
+
     void saveMessages(long conversationId, List<ChatApi.MessageDto> messages) {
-        if (!isAvailable() || messages.isEmpty() || conversationId <= 0) return;
+        if (!isAvailable() || messages.isEmpty() || conversationId <= 0
+                || isConversationRevoked(conversationId)) return;
         CachedConversation placeholder = new CachedConversation();
         placeholder.accountId = accountId;
         placeholder.id = conversationId;
@@ -200,6 +309,7 @@ final class ChatCacheRepository {
         }
         if (rows.isEmpty()) return;
         database.runInTransaction(() -> {
+            if (isConversationRevoked(conversationId)) return;
             dao.insertPlaceholder(placeholder);
             for (CachedMessage row : rows) {
                 CachedMessage previous = dao.message(accountId, row.id);
@@ -219,13 +329,15 @@ final class ChatCacheRepository {
 
     void updateDeliveryStateThrough(long conversationId, long senderId, long lastMessageId,
                                     String state) {
-        if (isAvailable() && conversationId > 0 && senderId > 0 && lastMessageId > 0) {
+        if (isAvailable() && !isConversationRevoked(conversationId)
+                && conversationId > 0 && senderId > 0 && lastMessageId > 0) {
             dao.updateDeliveryStateThrough(accountId, conversationId, senderId, lastMessageId, state);
         }
     }
 
     void reconcileGroupReadState(long conversationId, long senderId, long lastReadMessageId) {
-        if (!isAvailable() || conversationId <= 0 || senderId <= 0) return;
+        if (!isAvailable() || isConversationRevoked(conversationId)
+                || conversationId <= 0 || senderId <= 0) return;
         long cursor = Math.max(0, lastReadMessageId);
         database.runInTransaction(() -> {
             dao.markGroupReadThrough(accountId, conversationId, senderId, cursor);
@@ -234,11 +346,11 @@ final class ChatCacheRepository {
     }
 
     void clearMessages(long conversationId) {
-        if (isAvailable()) dao.clearMessages(accountId, conversationId);
+        if (isAvailable() && !isConversationRevoked(conversationId)) dao.clearMessages(accountId, conversationId);
     }
 
     List<ChatApi.MessageDto> recentMessages(long conversationId, int limit) {
-        if (!isAvailable()) return Collections.emptyList();
+        if (!isAvailable() || isConversationRevoked(conversationId)) return Collections.emptyList();
         List<CachedMessage> rows = dao.recentMessages(accountId, conversationId, limit);
         List<ChatApi.MessageDto> messages = new ArrayList<>();
         for (int i = rows.size() - 1; i >= 0; i--) {

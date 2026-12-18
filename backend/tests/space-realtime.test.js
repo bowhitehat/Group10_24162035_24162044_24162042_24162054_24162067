@@ -107,6 +107,17 @@ for (const mode of ['memory', 'mysql']) {
       expect(stranger.events).toEqual([]);
     });
 
+    it('invalidates the removed member chat cache even without an open conversation socket room', async () => {
+      const member = await peer(1);
+      const invalidations = [];
+      member.socket.on('chat_access_cache_invalidate', (event) => invalidations.push(event));
+      await rest(0, 'delete', base + '/members/' + actors[1].user.id);
+      await barrier(member);
+      expect(invalidations).toEqual([{ spaceId: id() }]);
+      expect(io.sockets.sockets.get(member.socket.id)?.rooms.has('conv:' + (await detail()).channels[0].conversationId))
+        .toBe(false);
+    });
+
     it.skipIf(mode !== 'mysql')('updates open chat subscriptions when a channel becomes read-only or is archived', async () => {
       const member = await peer(1);
       const channel = (await detail()).channels[0];

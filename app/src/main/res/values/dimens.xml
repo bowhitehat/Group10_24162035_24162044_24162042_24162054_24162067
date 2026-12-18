@@ -1,3 +1,4 @@
 <resources>
     <dimen name="chat_message_bubble_max_width">280dp</dimen>
+    <dimen name="create_group_friend_list_height">300dp</dimen>
 </resources>

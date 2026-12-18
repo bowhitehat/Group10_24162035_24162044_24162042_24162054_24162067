@@ -9,6 +9,7 @@
 
     <!-- Group name input -->
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/createGroupNameLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="@string/tv1_group_name_hint"
@@ -27,6 +28,17 @@
             android:maxLines="1" />
     </com.google.android.material.textfield.TextInputLayout>
 
+    <TextView
+        android:id="@+id/createGroupFormError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="6dp"
+        android:textColor="@color/zolo_error"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <!-- Member selected chips -->
     <com.google.android.material.chip.ChipGroup
         android:id="@+id/createGroupSelectedChips"
@@ -36,6 +48,17 @@
         android:layout_marginEnd="8dp"
         android:layout_marginBottom="8dp"
         android:minHeight="0dp" />
+
+    <TextView
+        android:id="@+id/createGroupMembersError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="6dp"
+        android:textColor="@color/zolo_error"
+        android:textSize="13sp"
+        android:visibility="gone" />
 
     <TextView
         android:layout_width="match_parent"
@@ -51,7 +74,7 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/createGroupFriendList"
         android:layout_width="match_parent"
-        android:layout_height="300dp"
+        android:layout_height="@dimen/create_group_friend_list_height"
         android:clipToPadding="false"
         android:paddingStart="8dp"
         android:paddingEnd="8dp" />

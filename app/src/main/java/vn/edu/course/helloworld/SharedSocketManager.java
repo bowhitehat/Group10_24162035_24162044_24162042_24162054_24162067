@@ -7,6 +7,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.URI;
+import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +25,7 @@ final class SharedSocketManager {
 
     private final String serverUrl;
     private final ZoloApi api;
+    private final Context context;
     private volatile Socket socket;
     private final Map<String, String> auth = new ConcurrentHashMap<>();
     private volatile String requestedToken;
@@ -85,6 +88,7 @@ final class SharedSocketManager {
     }
 
     private SharedSocketManager(Context context) {
+        this.context = context.getApplicationContext();
         api = ZoloApi.get(context);
         serverUrl = UiUtils.apiUrl(context)
                 .replaceAll("/api/v1.*$", "");
@@ -165,6 +169,10 @@ final class SharedSocketManager {
         });
         target.on("conversation_access_revoked", args -> notifyAccess(target, true, args));
         target.on("conversation_access_changed", args -> notifyAccess(target, false, args));
+        target.on("chat_access_cache_invalidate", args -> {
+            if (socket == target) refreshConversationCache(target,
+                    ChatCacheRepository.noteAccessChange());
+        });
         target.on("call:incoming", args -> {
             CallListener listener = callListener;
             if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
@@ -175,9 +183,39 @@ final class SharedSocketManager {
 
     private void notifyAccess(Socket target, boolean revoked, Object[] args) {
         AccessListener listener = accessListener;
-        if (socket != target || listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+        if (socket != target || args.length == 0 || !(args[0] instanceof JSONObject)) return;
         JSONObject data = (JSONObject) args[0];
-        listener.onChanged(data.optLong("conversationId"), revoked, data.optBoolean("canSend"));
+        long conversationId = data.optLong("conversationId");
+        if (revoked && conversationId > 0) {
+            String token = api.getAccessToken();
+            if (token != null && !token.isEmpty()) {
+                ChatCacheRepository cache = new ChatCacheRepository(context, token);
+                long revision = cache.markConversationRevoked(conversationId);
+                ChatCacheRepository.IO.execute(() -> cache.clearRevokedConversation(conversationId, revision));
+            }
+        }
+        if (listener != null) listener.onChanged(conversationId, revoked, data.optBoolean("canSend"));
+    }
+
+    /** A committed UniSpace membership/access change invalidates the account's Room chat list. */
+    private void refreshConversationCache(Socket target, long requestGeneration) {
+        String token = api.getAccessToken();
+        long accountId = ChatCacheRepository.accountIdFromToken(token);
+        long generation = api.sessionGeneration();
+        if (accountId <= 0 || token == null || token.isEmpty()) return;
+        ChatCacheRepository cache = new ChatCacheRepository(context, token);
+        ZoloApi.IO.execute(() -> {
+            if (socket != target || api.sessionFor(accountId, generation) == null) return;
+            try {
+                List<ChatApi.ConversationDto> conversations =
+                        new ChatApi(UiUtils.apiUrl(context), api).listConversations();
+                if (socket == target && api.sessionFor(accountId, generation) != null) {
+                    cache.replaceConversations(conversations, requestGeneration);
+                }
+            } catch (IOException | org.json.JSONException error) {
+                Log.w(TAG, "Could not refresh chat cache after UniSpace access change", error);
+            }
+        });
     }
 
     void setAccessListener(AccessListener listener) { accessListener = listener; }

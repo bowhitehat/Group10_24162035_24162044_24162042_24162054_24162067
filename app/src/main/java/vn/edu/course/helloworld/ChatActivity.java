@@ -256,9 +256,17 @@ public class ChatActivity extends AppCompatActivity {
                     && savedInstanceState.getBoolean("chat.sourceNavigationActive", true);
             followingLatest = !sourceNavigationActive
                     && savedInstanceState.getBoolean("chat.followingLatest", sourceMessageId <= 0);
+            isStickerPanelOpen = savedInstanceState.getBoolean("chat.stickerPanelOpen", false);
             if (!sourceNavigationActive && !followingLatest) {
                 restoredReadingMessageId = savedInstanceState.getLong("chat.readingMessageId", 0);
                 restoredReadingOffset = savedInstanceState.getInt("chat.readingOffset", 0);
+            }
+            activeOtherMemberCount = savedInstanceState.getInt("chat.activeOtherMemberCount", 0);
+            long[] readMemberIds = savedInstanceState.getLongArray("chat.memberReadIds");
+            long[] readCursors = savedInstanceState.getLongArray("chat.memberReadCursors");
+            if (readMemberIds != null && readCursors != null) {
+                int count = Math.min(readMemberIds.length, readCursors.length);
+                for (int i = 0; i < count; i++) memberReadCursors.put(readMemberIds[i], readCursors[i]);
             }
         }
        uiStateRestorePending = savedInstanceState == null && !sourceNavigationActive;
@@ -331,6 +339,12 @@ public class ChatActivity extends AppCompatActivity {
         if (savedInstanceState != null && HistoryPinState.sessionKey(zoloApi.getAccessToken())
                 .equals(savedInstanceState.getString("chat.historySession"))) {
             inputField.setText(savedInstanceState.getString(STATE_DRAFT, ""));
+            int length = inputField.length();
+            int cursorStart = Math.min(length, Math.max(0,
+                    savedInstanceState.getInt("chat.draftCursorStart", length)));
+            int cursorEnd = Math.min(length, Math.max(0,
+                    savedInstanceState.getInt("chat.draftCursorEnd", cursorStart)));
+            inputField.setSelection(Math.min(cursorStart, cursorEnd), Math.max(cursorStart, cursorEnd));
         }
         inputField.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -479,6 +493,13 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         setupStickerPicker();
+        if (isStickerPanelOpen && stickerPanel != null) {
+            stickerPanel.setVisibility(View.VISIBLE);
+            boolean emojiPanelOpen = savedInstanceState != null
+                    && savedInstanceState.getBoolean("chat.emojiPanelOpen", false);
+            if (emojiPanelOpen && tabEmojis != null) tabEmojis.performClick();
+            else if (tabStickers != null) tabStickers.performClick();
+        }
 
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
@@ -913,6 +934,10 @@ public class ChatActivity extends AppCompatActivity {
     private void openCreateGroupDialogWithFriends(java.util.List<ZoloApi.UserDto> friends) {
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_group, null);
         EditText groupNameInput = dialogView.findViewById(R.id.createGroupNameInput);
+        com.google.android.material.textfield.TextInputLayout groupNameLayout =
+                dialogView.findViewById(R.id.createGroupNameLayout);
+        TextView formError = dialogView.findViewById(R.id.createGroupFormError);
+        TextView membersError = dialogView.findViewById(R.id.createGroupMembersError);
         com.google.android.material.chip.ChipGroup chipGroup = dialogView.findViewById(R.id.createGroupSelectedChips);
         RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
 
@@ -961,40 +986,60 @@ public class ChatActivity extends AppCompatActivity {
         memberList.setLayoutManager(new LinearLayoutManager(this));
         memberList.setAdapter(memberAdapter);
 
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.chat_create_group_with, targetName))
                 .setView(dialogView)
                 .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.chat_create_group, (d, which) -> {
-                    String groupName = groupNameInput.getText() == null ? "" : groupNameInput.getText().toString().trim();
-                    if (groupName.isEmpty()) {
-                        Toast.makeText(this, R.string.group_name_required, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    if (selectedIds.size() < 2) {
-                        Toast.makeText(this, R.string.chat_group_extra_member_required, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    createGroupFromChat(groupName, new java.util.ArrayList<>(selectedIds));
-                })
-                .show();
+                .setPositiveButton(R.string.chat_create_group, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String groupName = groupNameInput.getText() == null ? "" : groupNameInput.getText().toString().trim();
+            groupNameLayout.setError(null);
+            formError.setVisibility(View.GONE);
+            membersError.setVisibility(View.GONE);
+            if (groupName.isEmpty()) {
+                groupNameLayout.setError(getString(R.string.group_name_required));
+                groupNameInput.requestFocus();
+                return;
+            }
+            if (selectedIds.size() < 2) {
+                membersError.setText(R.string.chat_group_extra_member_required);
+                membersError.setVisibility(View.VISIBLE);
+                memberList.requestFocus();
+                return;
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            createGroupFromChat(groupName, new java.util.ArrayList<>(selectedIds), error -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                formError.setText(getString(R.string.group_create_failed, error));
+                formError.setVisibility(View.VISIBLE);
+            }, () -> {
+                if (isFinishing() || isDestroyed()) return;
+                dialog.dismiss();
+                finish();
+            });
+        }));
+        dialog.show();
     }
 
-    private void createGroupFromChat(String groupName, java.util.List<Long> memberIds) {
+    private void createGroupFromChat(String groupName, java.util.List<Long> memberIds,
+                                     java.util.function.Consumer<String> onError, Runnable onSuccess) {
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi chatApi = new ChatApi(UiUtils.apiUrl(this), zoloApi);
                 ChatApi.ConversationDto conv = chatApi.createGroup(groupName, memberIds);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, getString(R.string.group_created, groupName), Toast.LENGTH_SHORT).show();
                     startActivity(UniSpaceActivity.newIntent(this, conv.spaceId));
-                    finish();
+                    onSuccess.run();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, getString(R.string.group_create_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+                    String message = e.getMessage();
+                    onError.accept(message == null || message.trim().isEmpty()
+                            ? getString(R.string.us_error_generic) : message);
                 });
             }
         });
@@ -1187,10 +1232,12 @@ public class ChatActivity extends AppCompatActivity {
 
     private void fetchConversationDetails() {
         long requestedAccessRevision = channelAccessRevision;
+        long requestedCacheAccessRevision = chatCache.conversationAccessRevision(conversationId);
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
+                    if (!chatCache.confirmConversationAccess(conversationId, requestedCacheAccessRevision)) return;
                     chatCache.saveConversation(conv);
                     isDirectConversation = "DIRECT".equals(conv.type);
                     runOnUiThread(() -> {
@@ -1270,11 +1317,15 @@ public class ChatActivity extends AppCompatActivity {
                 }
             } catch (Exception error) {
                 if (error instanceof CollaborationApi.ApiException
-                        && ((CollaborationApi.ApiException) error).status == 403) {
+                        && (((CollaborationApi.ApiException) error).status == 403
+                        || ((CollaborationApi.ApiException) error).status == 404)) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed() || !isCurrentChatSession()
                                 || channelAccessRevision != requestedAccessRevision) return;
                         channelCanSend = false;
+                        long revision = chatCache.markConversationRevoked(conversationId);
+                        ChatCacheRepository.IO.execute(() -> chatCache.clearRevokedConversation(
+                                conversationId, revision));
                         Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
                         finish();
                     });
@@ -2078,7 +2129,25 @@ public class ChatActivity extends AppCompatActivity {
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         outState.putBoolean("chat.sourceNavigationActive", sourceNavigationActive);
         outState.putBoolean("chat.followingLatest", followingLatest);
-        if (inputField != null) outState.putString(STATE_DRAFT, inputField.getText().toString());
+        outState.putBoolean("chat.stickerPanelOpen", isStickerPanelOpen);
+        outState.putBoolean("chat.emojiPanelOpen", emojiContainer != null
+                && emojiContainer.getVisibility() == View.VISIBLE);
+        if (inputField != null) {
+            outState.putString(STATE_DRAFT, inputField.getText().toString());
+            outState.putInt("chat.draftCursorStart", Math.max(0, inputField.getSelectionStart()));
+            outState.putInt("chat.draftCursorEnd", Math.max(0, inputField.getSelectionEnd()));
+        }
+        outState.putInt("chat.activeOtherMemberCount", activeOtherMemberCount);
+        long[] readMemberIds = new long[memberReadCursors.size()];
+        long[] readCursors = new long[memberReadCursors.size()];
+        int cursorIndex = 0;
+        for (java.util.Map.Entry<Long, Long> entry : memberReadCursors.entrySet()) {
+            readMemberIds[cursorIndex] = entry.getKey();
+            readCursors[cursorIndex] = entry.getValue();
+            cursorIndex++;
+        }
+        outState.putLongArray("chat.memberReadIds", readMemberIds);
+        outState.putLongArray("chat.memberReadCursors", readCursors);
         if (zoloApi != null) outState.putString("chat.historySession",
                 HistoryPinState.sessionKey(zoloApi.getAccessToken()));
         if (!sourceNavigationActive && !followingLatest && recyclerView != null && adapter != null) {
@@ -2342,6 +2411,10 @@ public class ChatActivity extends AppCompatActivity {
                 SentVH h = (SentVH) holder;
                 h.time.setText(timeStr);
                 h.deliveryStatus.setText(deliveryLabel(h.itemView.getContext(), msg, failed));
+                h.deliveryStatus.setVisibility(shouldShowDeliveryStatus(position, msg, failed)
+                        ? View.VISIBLE : View.GONE);
+                h.deliveryStatus.setTextColor(ContextCompat.getColor(context,
+                        failed ? R.color.zolo_error : R.color.preview_text_muted));
 
                 if (isSticker) {
                     if (h.bubbleContainer != null) {
@@ -2483,6 +2556,26 @@ public class ChatActivity extends AppCompatActivity {
             return context.getString(R.string.chat_sent);
         }
 
+        private boolean shouldShowDeliveryStatus(int position, ChatApi.MessageDto message, boolean failed) {
+            if (failed) return true;
+            if (message.senderId != myUserId) return false;
+            int latestConfirmedOutgoing = -1;
+            int latestPendingOutgoing = -1;
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                ChatApi.MessageDto candidate = messages.get(i);
+                if (candidate.senderId != myUserId) continue;
+                if (latestConfirmedOutgoing < 0 && candidate.id > 0) latestConfirmedOutgoing = i;
+                if (latestPendingOutgoing < 0 && candidate.id <= 0
+                        && ("pending".equalsIgnoreCase(candidate.deliveryState)
+                        || PendingMessage.STATE_SENDING.equalsIgnoreCase(candidate.deliveryState))) {
+                    latestPendingOutgoing = i;
+                }
+                if (latestConfirmedOutgoing >= 0 && latestPendingOutgoing >= 0) break;
+            }
+            if (position == latestPendingOutgoing) return true;
+            return position == latestConfirmedOutgoing;
+        }
+
         void markDeliveredThrough(long lastDeliveredMessageId) {
             updateReceiptThrough(lastDeliveredMessageId, "DELIVERED");
         }
@@ -2496,8 +2589,9 @@ public class ChatActivity extends AppCompatActivity {
                 ChatApi.MessageDto message = messages.get(i);
                 if (message.senderId != myUserId || message.id <= 0) continue;
                 String state = message.deliveryState == null ? "" : message.deliveryState;
-                String expected = allMembersRead.test(message.id) ? "READ"
-                        : ("READ".equalsIgnoreCase(state) ? "DELIVERED" : state);
+                // READ is durable and monotonic for this message; temporary loss of
+                // member cursors during activity recreation must never downgrade it.
+                String expected = allMembersRead.test(message.id) ? "READ" : state;
                 if (!expected.equalsIgnoreCase(state)) {
                     message.deliveryState = expected.isEmpty() ? null : expected;
                     notifyItemChanged(i);

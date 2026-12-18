@@ -35,6 +35,7 @@ export function setupSpaceSocket(io, { config, spaceService, chatService }) {
           const kind = space && members.has(userId) ? 'CHANGED'
             : members.has(userId) || accessChanged.has(userId) ? 'ACCESS_CHANGED' : 'ACCOUNT';
           socket.emit(EVENT, { spaceId, kind });
+          if (chatAccess) socket.emit('chat_access_cache_invalidate', { spaceId });
           if (conversations?.size) await chatService.reconcileChannelAccess(socket, conversations, tx.db);
         }
       }

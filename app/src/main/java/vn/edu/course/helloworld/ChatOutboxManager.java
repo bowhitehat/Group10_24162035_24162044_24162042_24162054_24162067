@@ -59,6 +59,7 @@ final class ChatOutboxManager {
         long now = System.currentTimeMillis();
         for (PendingMessage row : request.cache.pendingOutboxMessages()) {
             if (request.isStopped()) return;
+            if (request.cache.isConversationRevoked(row.conversationId)) continue;
             // Keep FIFO within one conversation, but a transient error there must not
             // starve pending messages from other conversations.
             if (temporarilyBlockedConversations.contains(row.conversationId)) continue;
@@ -71,7 +72,8 @@ final class ChatOutboxManager {
             request.cache.markSending(row);
             try {
                 PendingMessage pending = request.cache.pendingMessage(row.clientMessageId);
-                if (pending == null || !request.isCurrent()) return;
+                if (pending == null) continue;
+                if (!request.isCurrent()) return;
                 String content = pending.content;
                 Long attachmentId = pending.attachmentId;
                 if (pending.localFilePath != null) {
@@ -79,6 +81,7 @@ final class ChatOutboxManager {
                     if (!file.isFile()) throw new IOException("Không tìm thấy tệp đính kèm");
                     JSONObject upload = api.uploadMedia(session, file, pending.type);
                     if (request.isStopped() || !request.isCurrent()) return;
+                    if (request.cache.isConversationRevoked(pending.conversationId)) continue;
                     content = upload.getString("publicUrl");
                     attachmentId = upload.getLong("id");
                     request.cache.markUploaded(pending, content, attachmentId);
@@ -92,6 +95,7 @@ final class ChatOutboxManager {
                 ChatApi.MessageDto confirmed = api.sendMessage(session, pending.conversationId, content,
                         pending.clientMessageId, pending.replyToMessageId, pending.type, attachmentId);
                 if (request.isStopped() || !request.isCurrent()) return;
+                if (request.cache.isConversationRevoked(pending.conversationId)) continue;
                 request.cache.saveMessages(pending.conversationId, Collections.singletonList(confirmed));
                 request.cache.removePending(pending.clientMessageId);
             } catch (Exception error) {
