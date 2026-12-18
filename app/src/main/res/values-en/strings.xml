@@ -166,4 +166,9 @@
     <string name="tv1_security_password_required">Enter your current password.</string>
     <string name="tv1_security_wrong_password">The current password is incorrect.</string>
     <string name="tv1_security_try_later">Too many attempts. Please try again later.</string>
+    <string name="profile_photo_avatar">Profile photo</string>
+    <string name="profile_photo_cover">Cover photo</string>
+    <string name="profile_photo_hint">Pinch or double-tap to zoom</string>
+    <string name="profile_photo_zoom_in">Zoom in</string>
+    <string name="profile_photo_zoom_out">Zoom out</string>
 </resources>

@@ -45,6 +45,8 @@ public class UserProfileActivity extends AppCompatActivity {
         String baseUrl = UiUtils.apiUrl(this);
         chatApi = new ChatApi(baseUrl, api);
         binding.backButton.setOnClickListener(view -> finish());
+        ProfilePhotoViewer.bind(this, binding.profileAvatarImage, R.string.profile_photo_avatar);
+        ProfilePhotoViewer.bind(this, binding.profileCoverImage, R.string.profile_photo_cover);
         binding.messageButton.setOnClickListener(view -> openDirectChat());
         userId = getIntent().getLongExtra(EXTRA_USER_ID, 0);
         if (userId <= 0) {

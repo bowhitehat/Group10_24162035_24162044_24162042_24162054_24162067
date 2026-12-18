@@ -166,4 +166,9 @@
     <string name="tv1_security_password_required">Vui lòng nhập mật khẩu hiện tại.</string>
     <string name="tv1_security_wrong_password">Mật khẩu hiện tại không đúng.</string>
     <string name="tv1_security_try_later">Thao tác quá nhiều lần. Vui lòng thử lại sau.</string>
+    <string name="profile_photo_avatar">Ảnh đại diện</string>
+    <string name="profile_photo_cover">Ảnh bìa</string>
+    <string name="profile_photo_hint">Chụm hai ngón tay hoặc chạm hai lần để phóng to</string>
+    <string name="profile_photo_zoom_in">Phóng to</string>
+    <string name="profile_photo_zoom_out">Thu nhỏ</string>
 </resources>

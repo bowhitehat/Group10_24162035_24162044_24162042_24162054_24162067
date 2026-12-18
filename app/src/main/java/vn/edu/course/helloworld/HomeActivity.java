@@ -81,6 +81,8 @@ public class HomeActivity extends AppCompatActivity {
         });
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         setupContactLists();
+        ProfilePhotoViewer.bind(this, binding.profileAvatarImage, R.string.profile_photo_avatar);
+        ProfilePhotoViewer.bind(this, binding.profileCoverImage, R.string.profile_photo_cover);
         setupNavigation(savedInstanceState);
         setupSearchAndFilters();
         setupPushNotifications();
@@ -97,7 +99,9 @@ public class HomeActivity extends AppCompatActivity {
         binding.quickQrButton.setOnClickListener(view -> openAddFriend(false));
         binding.quickPhoneButton.setOnClickListener(view -> openAddFriend(true));
         binding.quickInviteButton.setOnClickListener(view -> shareInvite());
-        binding.notificationButton.setOnClickListener(view -> showNotifications());
+        binding.notificationButton.setOnClickListener(view -> {
+            if (!ProfilePhotoViewer.justClosed(this)) showNotifications();
+        });
         binding.headerSettingsButton.setOnClickListener(view ->
                 startActivity(new Intent(this, SettingsActivity.class)));
         binding.editProfileButton.setOnClickListener(view ->
