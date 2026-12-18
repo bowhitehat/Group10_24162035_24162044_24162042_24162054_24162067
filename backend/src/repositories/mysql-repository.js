@@ -1028,12 +1028,51 @@ export class MySqlRepository {
     } : null;
   }
 
-  async createNotification(input) {
-    const [result] = await this.pool.execute(
-      `INSERT INTO notifications (user_id, type, title, body, data_json)
-       VALUES (?, ?, ?, ?, ?)`,
-      [input.userId, input.type, input.title, input.body, JSON.stringify(input.data ?? {})],
+  async listFriendsWithBirthday(month, day) {
+    const [rows] = await this.pool.execute(
+      `SELECT recipient.id AS recipientId, birthday_user.id AS friendId,
+              birthday_user.display_name AS friendName
+       FROM friendships f
+       JOIN users recipient ON recipient.id = f.user_low_id AND recipient.account_status = 'ACTIVE'
+       JOIN users birthday_user ON birthday_user.id = f.user_high_id
+         AND birthday_user.account_status = 'ACTIVE'
+       LEFT JOIN user_privacy_settings privacy ON privacy.user_id = birthday_user.id
+       WHERE birthday_user.date_of_birth IS NOT NULL
+         AND MONTH(birthday_user.date_of_birth) = ? AND DAY(birthday_user.date_of_birth) = ?
+         AND COALESCE(privacy.birth_date_audience, 'FRIENDS') IN ('EVERYONE', 'FRIENDS')
+       UNION ALL
+       SELECT recipient.id AS recipientId, birthday_user.id AS friendId,
+              birthday_user.display_name AS friendName
+       FROM friendships f
+       JOIN users recipient ON recipient.id = f.user_high_id AND recipient.account_status = 'ACTIVE'
+       JOIN users birthday_user ON birthday_user.id = f.user_low_id
+         AND birthday_user.account_status = 'ACTIVE'
+       LEFT JOIN user_privacy_settings privacy ON privacy.user_id = birthday_user.id
+       WHERE birthday_user.date_of_birth IS NOT NULL
+         AND MONTH(birthday_user.date_of_birth) = ? AND DAY(birthday_user.date_of_birth) = ?
+         AND COALESCE(privacy.birth_date_audience, 'FRIENDS') IN ('EVERYONE', 'FRIENDS')`,
+      [month, day, month, day],
     );
+    return rows.map((row) => ({
+      recipientId: Number(row.recipientId),
+      friendId: Number(row.friendId),
+      friendName: row.friendName,
+    }));
+  }
+
+  async createNotification(input) {
+    let result;
+    try {
+      [result] = await this.pool.execute(
+        `INSERT INTO notifications (user_id, type, title, body, data_json, dedupe_key)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [input.userId, input.type, input.title, input.body, JSON.stringify(input.data ?? {}),
+          input.dedupeKey ?? null],
+      );
+    } catch (error) {
+      if (input.dedupeKey && error.code === 'ER_DUP_ENTRY') return null;
+      throw error;
+    }
     const [rows] = await this.pool.execute('SELECT * FROM notifications WHERE id = ?', [result.insertId]);
     return mapNotification(rows[0]);
   }

@@ -24,6 +24,13 @@ async function sweepUploads() {
   setTimeout(sweepUploads, 15 * 60_000).unref();
 }
 void sweepUploads();
+async function sweepFriendBirthdays() {
+  try { await container.notificationService.notifyFriendsWithBirthday(); }
+  catch (error) { console.error('Birthday notification sweep failed', error.code ?? error.message); }
+}
+void sweepFriendBirthdays();
+const birthdaySweepInterval = setInterval(sweepFriendBirthdays, 24 * 60 * 60_000);
+birthdaySweepInterval.unref();
 const httpServer = createHttpServer(app);
 
 // Use a certificate and private key provisioned for this deployment.

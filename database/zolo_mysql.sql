@@ -318,14 +318,16 @@ CREATE TABLE IF NOT EXISTS `profile_share_links` (
 CREATE TABLE IF NOT EXISTS `notifications` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `user_id` BIGINT UNSIGNED NOT NULL,
-    `type` ENUM('FRIEND_REQUEST', 'FRIEND_ACCEPTED', 'LOGIN_ALERT', 'SECURITY') NOT NULL,
+    `type` ENUM('FRIEND_REQUEST', 'FRIEND_ACCEPTED', 'LOGIN_ALERT', 'SECURITY', 'BIRTHDAY') NOT NULL,
     `title` VARCHAR(120) NOT NULL,
     `body` VARCHAR(300) NOT NULL,
     `data_json` JSON NULL,
+    `dedupe_key` VARCHAR(120) NULL,
     `read_at` DATETIME(3) NULL,
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`id`),
     KEY `idx_notifications_inbox` (`user_id`, `read_at`, `created_at`),
+    UNIQUE KEY `uq_notifications_dedupe` (`user_id`, `dedupe_key`),
     CONSTRAINT `fk_notifications_user`
         FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;

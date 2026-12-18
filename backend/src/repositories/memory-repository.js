@@ -28,6 +28,12 @@ function pairKey(left, right) {
   return [Number(left), Number(right)].sort((a, b) => a - b).join(':');
 }
 
+function birthdayMonthDay(value) {
+  if (!value) return null;
+  const text = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text.slice(5) : null;
+}
+
 function normalizeSearch(value) {
   return String(value ?? '')
     .normalize('NFD')
@@ -51,6 +57,7 @@ export class MemoryRepository {
     this.reports = new Map();
     this.profileLinks = new Map();
     this.notifications = new Map();
+    this.notificationDedupeKeys = new Set();
     this.counters = {
       user: 1, otp: 1, device: 1, session: 1, request: 1, friendship: 1, report: 1,
       profileLink: 1, notification: 1,
@@ -617,6 +624,8 @@ export class MemoryRepository {
   }
 
   async createNotification(input) {
+    const dedupeKey = input.dedupeKey == null ? null : `${input.userId}:${input.dedupeKey}`;
+    if (dedupeKey && this.notificationDedupeKeys.has(dedupeKey)) return null;
     const notification = {
       id: this.counters.notification++,
       userId: Number(input.userId),
@@ -627,8 +636,29 @@ export class MemoryRepository {
       readAt: null,
       createdAt: nowIso(),
     };
+    if (dedupeKey) this.notificationDedupeKeys.add(dedupeKey);
     this.notifications.set(notification.id, notification);
     return { ...notification };
+  }
+
+  async listFriendsWithBirthday(month, day) {
+    const target = `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const result = [];
+    for (const friendship of this.friendships.values()) {
+      for (const [recipientId, friendId] of [
+        [friendship.userLowId, friendship.userHighId],
+        [friendship.userHighId, friendship.userLowId],
+      ]) {
+        const friend = this.users.get(Number(friendId));
+        const recipient = this.users.get(Number(recipientId));
+        const privacy = this.privacy.get(Number(friendId));
+        if (friend?.accountStatus !== 'ACTIVE' || recipient?.accountStatus !== 'ACTIVE'
+            || birthdayMonthDay(friend.dateOfBirth) !== target
+            || !['EVERYONE', 'FRIENDS'].includes(privacy?.birthDateAudience ?? 'FRIENDS')) continue;
+        result.push({ recipientId: Number(recipientId), friendId: Number(friendId), friendName: friend.displayName });
+      }
+    }
+    return result;
   }
 
   async listNotifications(userId, limit = 50) {
