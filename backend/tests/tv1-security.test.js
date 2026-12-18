@@ -89,6 +89,26 @@ for (const mode of ['memory', 'mysql']) {
       expect(results.filter(r => r.status === 200)).toHaveLength(1);
       expect(results.filter(r => r.body.error?.code === 'OTP_NOT_FOUND')).toHaveLength(4);
     });
+    it('notifies birthdays in both friendship directions, respects privacy and deduplicates', async () => {
+      await repository.updateUser(actor.user.id, { dateOfBirth: '2000-12-18' });
+      await repository.updateUser(other.id, { dateOfBirth: '2001-12-18' });
+      const request = await repository.createFriendRequest({ requesterId: actor.user.id,
+        addresseeId: other.id, source: 'USERNAME', message: null });
+      await repository.acceptFriendRequest(request.id, other.id);
+      await repository.updatePrivacy(other.id, { birthDateAudience: 'NOBODY' });
+      expect(await repository.listFriendsWithBirthday(12, 18)).toEqual([
+        { recipientId: other.id, friendId: actor.user.id, friendName: 'Security A' },
+      ]);
+      await repository.updatePrivacy(other.id, { birthDateAudience: 'FRIENDS' });
+      expect(await repository.listFriendsWithBirthday(12, 18)).toHaveLength(2);
+      expect(await repository.listFriendsWithBirthday(12, 19)).toEqual([]);
+      const date = new Date('2026-12-18T01:00:00Z');
+      expect(await container.notificationService.notifyFriendsWithBirthday(date)).toBe(2);
+      expect(await container.notificationService.notifyFriendsWithBirthday(date)).toBe(0);
+      for (const id of [actor.user.id, other.id]) {
+        expect((await repository.listNotifications(id)).filter(n => n.type === 'BIRTHDAY')).toHaveLength(1);
+      }
+    });
     it('closes duplicate requests in both directions when a friendship is accepted', async () => {
       const first = await repository.createFriendRequest({ requesterId: actor.user.id,
         addresseeId: other.id, source: 'USERNAME', message: null });

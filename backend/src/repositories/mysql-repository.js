@@ -1036,7 +1036,7 @@ export class MySqlRepository {
        JOIN users recipient ON recipient.id = f.user_low_id AND recipient.account_status = 'ACTIVE'
        JOIN users birthday_user ON birthday_user.id = f.user_high_id
          AND birthday_user.account_status = 'ACTIVE'
-       LEFT JOIN user_privacy_settings privacy ON privacy.user_id = birthday_user.id
+       LEFT JOIN user_privacy_extensions privacy ON privacy.user_id = birthday_user.id
        WHERE birthday_user.date_of_birth IS NOT NULL
          AND MONTH(birthday_user.date_of_birth) = ? AND DAY(birthday_user.date_of_birth) = ?
          AND COALESCE(privacy.birth_date_audience, 'FRIENDS') IN ('EVERYONE', 'FRIENDS')
@@ -1047,7 +1047,7 @@ export class MySqlRepository {
        JOIN users recipient ON recipient.id = f.user_high_id AND recipient.account_status = 'ACTIVE'
        JOIN users birthday_user ON birthday_user.id = f.user_low_id
          AND birthday_user.account_status = 'ACTIVE'
-       LEFT JOIN user_privacy_settings privacy ON privacy.user_id = birthday_user.id
+       LEFT JOIN user_privacy_extensions privacy ON privacy.user_id = birthday_user.id
        WHERE birthday_user.date_of_birth IS NOT NULL
          AND MONTH(birthday_user.date_of_birth) = ? AND DAY(birthday_user.date_of_birth) = ?
          AND COALESCE(privacy.birth_date_audience, 'FRIENDS') IN ('EVERYONE', 'FRIENDS')`,
