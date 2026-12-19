@@ -550,4 +550,6 @@
     <string name="us_tab_members">People</string>
     <string name="us_operation_interrupted">The previous operation was interrupted. Data has been reloaded; check the result before trying again.</string>
     <string name="us_reopen_dialog">The screen was recreated. Reopen the dialog to continue.</string>
+    <string name="us_channel_marker">"#"</string>
+    <string name="us_private_channel_label">"🔒 %1$s"</string>
 </resources>

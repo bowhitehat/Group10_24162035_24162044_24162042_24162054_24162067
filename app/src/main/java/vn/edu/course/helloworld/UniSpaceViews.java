@@ -21,10 +21,8 @@ final class UniSpaceViews {
     }
     LinearLayout card(LinearLayout parent,String title,String subtitle,@Nullable Runnable action) {
         ItemUsCardBinding b=ItemUsCardBinding.inflate(inflater,parent,false);
-        boolean channel=title.startsWith("# "),privateChannel=title.startsWith("🔒 ");
-        b.cardBadge.setText(privateChannel?"🔒":channel?"#":initials(title));
-        b.cardBadge.setTextSize(channel||privateChannel?26:13);
-        b.cardTitle.setText(channel?title.substring(2):title);
+        b.cardBadge.setText(initials(title));
+        b.cardTitle.setText(title);
         b.cardSubtitle.setText(subtitle);
         b.cardSubtitle.setVisibility(subtitle.isEmpty()?View.GONE:View.VISIBLE);
         b.cardArrow.setVisibility(action==null?View.GONE:View.VISIBLE);
@@ -32,6 +30,33 @@ final class UniSpaceViews {
         parent.addView(b.getRoot());
         return b.getRoot();
     }
+    void channel(LinearLayout parent, JSONObject channel, Runnable action) {
+        ItemUsChannelBinding row = ItemUsChannelBinding.inflate(inflater, parent, false);
+        boolean privateChannel = channel.optBoolean("isPrivate");
+        String name = channel.optString("name");
+        row.channelName.setText(privateChannel ? context.getString(R.string.us_private_channel_label, name) : name);
+        row.channelAccess.setText(channel.optBoolean("canSend", true)
+                ? R.string.us_ui_can_send_messages_6558c4 : R.string.us_ui_read_only);
+        String description = channel.optString("description");
+        row.channelDescription.setText(description);
+        row.channelDescription.setVisibility(description.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        clickable(row.getRoot(), action);
+        parent.addView(row.getRoot());
+    }
+
+    com.google.android.material.button.MaterialButton secondaryAction(LinearLayout parent, String title, Runnable action) {
+        ItemUsActionBinding row = ItemUsActionBinding.inflate(inflater, parent, false);
+        com.google.android.material.button.MaterialButton button = row.getRoot();
+        button.setText(title);
+        button.setTextColor(context.getColor(R.color.us_accent_text));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(context.getColor(R.color.us_raised)));
+        button.setStrokeColor(android.content.res.ColorStateList.valueOf(context.getColor(R.color.us_outline)));
+        button.setStrokeWidth(Math.round(context.getResources().getDisplayMetrics().density));
+        button.setOnClickListener(view -> { if (!busy.getAsBoolean()) action.run(); });
+        parent.addView(button);
+        return button;
+    }
+
     void role(LinearLayout parent,String title,String subtitle,@Nullable JSONObject role,boolean label,@Nullable Runnable action) {
         LinearLayout row=card(parent,title,subtitle,action);
         ItemUsCardBinding b=ItemUsCardBinding.bind(row);
@@ -51,7 +76,7 @@ final class UniSpaceViews {
         b.heroEyebrow.setText(eyebrow); b.heroTitle.setText(title); b.heroSummary.setText(summary);
         parent.addView(b.getRoot());
     }
-    void action(LinearLayout parent,String title,Runnable action) {
+    com.google.android.material.button.MaterialButton action(LinearLayout parent,String title,Runnable action) {
         ItemUsActionBinding b=ItemUsActionBinding.inflate(inflater,parent,false);
         com.google.android.material.button.MaterialButton button=b.getRoot();
         button.setText(title);
@@ -61,6 +86,7 @@ final class UniSpaceViews {
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(context.getColor(primary?R.color.us_accent:R.color.us_raised)));
         button.setOnClickListener(v->{if(!busy.getAsBoolean())action.run();});
         parent.addView(button);
+        return button;
     }
     void rail(LinearLayout parent,String title,String description,boolean active,@Nullable String url,Runnable action) {
         ItemUsRailBinding b=ItemUsRailBinding.inflate(inflater,parent,false);

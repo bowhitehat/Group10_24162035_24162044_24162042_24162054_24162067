@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="48dp" android:gravity="center_vertical"
+    android:paddingHorizontal="12dp" android:paddingVertical="8dp"
+    android:checkMark="?android:attr/listChoiceIndicatorSingle" android:checkMarkTint="@color/us_accent_text"
+    android:textColor="@color/us_text" android:textSize="14sp"/>

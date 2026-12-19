@@ -1,6 +1,10 @@
 package vn.edu.course.helloworld;
 
 import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.os.SystemClock;
+import androidx.appcompat.app.AppCompatDelegate;
 import android.graphics.Bitmap;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -12,7 +16,9 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileOutputStream;
+import static androidx.test.espresso.Espresso.onData;
 import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.matcher.RootMatchers.isPlatformPopup;
 import static androidx.test.espresso.Espresso.pressBackUnconditionally;
 import static androidx.test.espresso.action.ViewActions.*;
 import static androidx.test.espresso.assertion.ViewAssertions.*;
@@ -27,10 +33,12 @@ public class UniSpaceInterfaceTest {
     private ZoloApi api;
     private long spaceId;
     private String name;
+    private EmulatorSystemDialogs systemDialogs;
 
     @Before public void prepare() throws Exception {
         org.junit.Assume.assumeTrue(Boolean.parseBoolean(
                 InstrumentationRegistry.getArguments().getString("tv3Integration", "false")));
+        systemDialogs = new EmulatorSystemDialogs();
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         api = ZoloApi.get(context);
         api.clearSession();
@@ -43,6 +51,7 @@ public class UniSpaceInterfaceTest {
     }
 
     @After public void cleanSession() {
+        if (systemDialogs != null) systemDialogs.close();
         if (api != null) api.clearSession();
     }
 
@@ -133,6 +142,73 @@ public class UniSpaceInterfaceTest {
             onView(withText("Rời UniSpace")).check(matches(isDisplayed()));
             capture(screen, "tv3-member-settings");
         }
+    }
+
+    @Test public void channelDraftAndSuggestionsSurvivePhysicalRotationInDarkMode() throws Exception {
+        api.authenticated("POST", "/spaces/" + spaceId + "/categories", new JSONObject().put("name", "Dự án"));
+        int oldNight = AppCompatDelegate.getDefaultNightMode();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                () -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES));
+        try (ActivityScenario<UniSpaceActivity> screen = ActivityScenario.launch(UniSpaceActivity.newIntent(context, spaceId))) {
+            waitFor("+ Tạo kênh", false);
+            screen.onActivity(activity -> assertEquals(Configuration.UI_MODE_NIGHT_YES,
+                    activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK));
+            capture(screen, "tv3-channel-dark");
+            onView(withHint("Tìm kênh")).perform(replaceText("chung"), closeSoftKeyboard());
+            onView(withText("+ Tạo kênh")).perform(scrollTo(), click());
+            onView(withHint("Tên kênh")).perform(replaceText("ke-hoach"), closeSoftKeyboard());
+            onView(withHint("Mô tả")).perform(replaceText("Nội dung đang nhập"), closeSoftKeyboard());
+            onView(withContentDescription("Danh mục kênh mới")).perform(scrollTo(), click());
+            capture(screen, "tv3-channel-picker-dark");
+            onData(is("Dự án")).inRoot(isPlatformPopup()).perform(click());
+            onView(withText("Kênh riêng tư")).perform(scrollTo(), click());
+
+            rotate(screen, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE);
+            onView(withHint("Tên kênh")).check(matches(withText("ke-hoach")));
+            onView(withHint("Mô tả")).check(matches(withText("Nội dung đang nhập")));
+            onView(withContentDescription("Danh mục kênh mới")).check(matches(withSpinnerText("Dự án")));
+            onView(withText("Kênh riêng tư")).check(matches(isChecked()));
+            capture(screen, "tv3-channel-draft-landscape");
+            onView(withText("Tạo")).check(matches(isDisplayed())).perform(click());
+            waitFor("Mở Cộng tác", false);
+            waitFor("+ Tạo danh mục", false);
+            onView(withHint("Tìm kênh")).check(matches(withText("chung")));
+            org.json.JSONArray channels = ((JSONObject) api.authenticated("GET", "/spaces/" + spaceId, null))
+                    .getJSONArray("channels");
+            JSONObject created = null;
+            for (int i = 0; i < channels.length(); i++) {
+                JSONObject channel = channels.getJSONObject(i);
+                if ("ke-hoach".equals(channel.optString("name"))) created = channel;
+            }
+            assertNotNull(created);
+            assertTrue(created.getBoolean("isPrivate"));
+            assertTrue(created.getLong("categoryId") > 0);
+            assertEquals("Nội dung đang nhập", created.getString("description"));
+
+            onView(withText("+ Tạo danh mục")).check(matches(isDisplayed())).perform(click());
+            onView(withText("Gợi ý tên danh mục")).perform(scrollTo(), click());
+            rotate(screen, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT);
+            onView(withText("Học tập")).perform(scrollTo()).check(matches(isDisplayed()));
+            capture(screen, "tv3-category-suggestions-dark");
+            onView(withText("Học tập")).perform(click());
+            onView(withHint("Tên danh mục")).check(matches(withText("Học tập")));
+            onView(withText("Hủy")).perform(click());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                    () -> AppCompatDelegate.setDefaultNightMode(oldNight));
+        }
+    }
+
+    private void rotate(ActivityScenario<UniSpaceActivity> screen, int requested, int orientation) {
+        screen.onActivity(activity -> activity.setRequestedOrientation(requested));
+        java.util.concurrent.atomic.AtomicInteger actual = new java.util.concurrent.atomic.AtomicInteger();
+        long end = SystemClock.uptimeMillis() + 12000;
+        do {
+            screen.onActivity(activity -> actual.set(activity.getResources().getConfiguration().orientation));
+            if (actual.get() == orientation) return;
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        assertEquals(orientation, actual.get());
     }
 
     private void capture(ActivityScenario<UniSpaceActivity> screen, String file) {

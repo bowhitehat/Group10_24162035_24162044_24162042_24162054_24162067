@@ -27,9 +27,9 @@
     <color name="zolo_privacy_banner_detail">#E9E8FF</color>
     <color name="us_background">#111522</color>
     <color name="us_panel">#171D2B</color>
-    <color name="us_surface">#222A3C</color>
+    <color name="us_surface">#1E2636</color>
     <color name="us_raised">#303A50</color>
-    <color name="us_outline">#414A61</color>
+    <color name="us_outline">#5B6680</color>
     <color name="us_text">#F5F6FC</color>
     <color name="us_muted">#BFC7D9</color>
     <color name="us_accent">#A5AEFF</color>

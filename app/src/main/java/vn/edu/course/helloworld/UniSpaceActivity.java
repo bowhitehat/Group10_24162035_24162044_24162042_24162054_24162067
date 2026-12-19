@@ -52,6 +52,10 @@ public class UniSpaceActivity extends AppCompatActivity {
     private UniSpaceRealtime realtime;
     private final java.util.Set<androidx.appcompat.app.AlertDialog> spaceDialogs = new java.util.HashSet<>();
     private String renderedRailKey;
+    private Bundle restoredEditor;
+    private java.util.function.Supplier<Bundle> saveEditor;
+    private String restoredScrollScreen;
+    private int restoredScrollY;
     private int realtimeScroll = -1;
     private String realtimeScreen;
     private String realtimeSearchHint;
@@ -66,7 +70,14 @@ public class UniSpaceActivity extends AppCompatActivity {
     };
 
     private final class SpaceDialogBuilder extends MaterialAlertDialogBuilder {
-        SpaceDialogBuilder() { super(UniSpaceActivity.this); }
+        SpaceDialogBuilder() {
+            super(UniSpaceActivity.this);
+            setBackground(shape(R.color.us_panel, 22));
+            if (landscape()) {
+                setBackgroundInsetTop(dp(8));
+                setBackgroundInsetBottom(dp(8));
+            }
+        }
         @Override public androidx.appcompat.app.AlertDialog create() {
             androidx.appcompat.app.AlertDialog dialog = super.create();
             spaceDialogs.add(dialog);
@@ -164,6 +175,11 @@ public class UniSpaceActivity extends AppCompatActivity {
             state.memberRoleId = savedInstanceState.getLong("memberRoleId");
             state.pendingInvite = savedInstanceState.getString("pendingInvite", state.pendingInvite);
         }
+        if (savedInstanceState != null && savedInstanceState.getLong("layoutUser") == api.userId()) {
+            restoredEditor = savedInstanceState.getBundle("channelEditor");
+            restoredScrollScreen = savedInstanceState.getString("scrollScreen");
+            restoredScrollY = savedInstanceState.getInt("scrollY");
+        }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -258,6 +274,8 @@ public class UniSpaceActivity extends AppCompatActivity {
     }
 
     private void dismissSpaceDialogs() {
+        saveEditor = null;
+        restoredEditor = null;
         for (androidx.appcompat.app.AlertDialog dialog : new java.util.ArrayList<>(spaceDialogs)) dialog.dismiss();
         spaceDialogs.clear();
     }
@@ -352,6 +370,11 @@ public class UniSpaceActivity extends AppCompatActivity {
         outState.putString("memberQuery", state.memberQuery);
         outState.putLong("memberRoleId", state.memberRoleId);
         outState.putString("pendingInvite", state.pendingInvite);
+        outState.putLong("layoutUser", api.userId());
+        outState.putString("scrollScreen", restoredScrollScreen != null ? restoredScrollScreen : state.key());
+        outState.putInt("scrollY", restoredScrollScreen != null ? restoredScrollY : binding.spaceScroll.getScrollY());
+        Bundle editor = saveEditor == null ? restoredEditor : saveEditor.get();
+        if (editor != null) outState.putBundle("channelEditor", editor);
     }
 
     private void reload() {
@@ -610,15 +633,27 @@ public class UniSpaceActivity extends AppCompatActivity {
         String base = "/" + state.spaceId;
         Runnable refresh = () -> loadSpace(state.spaceId);
         if (state.selectedTab == 0) {
-            hero(getString(R.string.us_ui_workspace), space.optString("name"),
-                    space.optString("description", "").isEmpty()
-                            ? getString(R.string.us_ui_a_place_for_your_group_to_chat_and_work_together)
-                            : space.optString("description"));
-            button(binding.spaceContent, getString(R.string.us_ui_open_collaboration), () ->
-                    startActivity(CollaborationActivity.forSpace(this, state.spaceId)));
+            JSONArray categories = space.optJSONArray("categories") == null ? new JSONArray() : space.optJSONArray("categories");
+            if (manageChannels) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setBaselineAligned(false);
+                binding.spaceContent.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+                MaterialButton create = views.action(actions, getString(R.string.us_ui_create_channel),
+                        () -> createChannelDialog(base, refresh, categories, 0, null));
+                MaterialButton category = views.secondaryAction(actions, getString(R.string.us_ui_create_category),
+                        () -> categoryNameDialog(null, base, refresh, null));
+                for (MaterialButton action : new MaterialButton[]{create, category}) {
+                    LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) action.getLayoutParams();
+                    params.width = 0;
+                    params.weight = 1;
+                    action.setPaddingRelative(dp(8), action.getPaddingTop(), dp(8), action.getPaddingBottom());
+                    if (action == category) params.setMarginStart(dp(8));
+                    action.setLayoutParams(params);
+                }
+            }
             TextView count = resultCount();
             LinearLayout results = resultList();
-            JSONArray categories = space.optJSONArray("categories") == null ? new JSONArray() : space.optJSONArray("categories");
             Runnable[] update = new Runnable[1];
             update[0] = () -> {
                 JSONArray matches = UniSpaceSearch.channels(channels, state.channelQuery);
@@ -632,9 +667,9 @@ public class UniSpaceActivity extends AppCompatActivity {
             };
             searchField(getString(R.string.us_ui_search_channels), state.channelQuery, value -> { state.channelQuery = value; update[0].run(); }, count);
             update[0].run();
+            views.secondaryAction(binding.spaceContent, getString(R.string.us_ui_open_collaboration), () ->
+                    startActivity(CollaborationActivity.forSpace(this, state.spaceId)));
             if (manageChannels) {
-                button(binding.spaceContent, getString(R.string.us_ui_create_channel), () -> createChannelDialog(base, refresh, categories, 0));
-                button(binding.spaceContent, getString(R.string.us_ui_create_category), () -> categoryNameDialog(null, base, refresh));
                 if (categories.length() > 1) button(binding.spaceContent, getString(R.string.us_ui_reorder_categories),
                         () -> categoryOrderDialog(categories, base, refresh));
                 JSONArray archived = space.optJSONArray("archivedChannels");
@@ -642,6 +677,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                 button(binding.spaceContent, getString(R.string.us_archived_count, archivedCount),
                         () -> archivedChannels(archived, base, refresh));
             }
+            restoreChannelEditor(categories, base, refresh, manageChannels);
         } else if (state.selectedTab == 1) {
             hero(getString(R.string.us_ui_connect_with_others), getString(R.string.us_ui_members_cd264c),
                     getString(R.string.us_member_explanation, members.length()));
@@ -725,6 +761,18 @@ public class UniSpaceActivity extends AppCompatActivity {
                         () -> mutate("DELETE", base + "/members/me", null, this::loadList)));
             }
         }
+        restoreScreenScroll();
+    }
+
+    private void restoreScreenScroll() {
+        if (restoredScrollScreen == null) return;
+        String screen = restoredScrollScreen;
+        int scroll = restoredScrollY;
+        restoredScrollScreen = null;
+        if (!screen.equals(state.key())) return;
+        androidx.core.view.OneShotPreDrawListener.add(binding.spaceScroll, () -> {
+            if (screen.equals(state.key())) binding.spaceScroll.scrollTo(0, scroll);
+        });
     }
 
     private String resultTitle(String title, int matched, int total) {
@@ -767,13 +815,13 @@ public class UniSpaceActivity extends AppCompatActivity {
         clear.setMinimumWidth(0);
         clear.setTextColor(getColor(R.color.us_accent_text));
         clear.setContentDescription(getString(R.string.us_ui_clear_dfc712) + hint.toLowerCase(java.util.Locale.ROOT));
-        clear.setVisibility(value.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        clear.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
         clear.setOnClickListener(view -> input.setText(""));
         row.addView(clear, new LinearLayout.LayoutParams(dp(64), dp(48)));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int beforeCount, int count) {
-                clear.setVisibility(text.length() == 0 ? View.INVISIBLE : View.VISIBLE);
+                clear.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
                 onChange.accept(text.toString());
                 if (input.hasFocus()) {
                     lastSearchEdit = android.os.SystemClock.uptimeMillis();
@@ -827,11 +875,16 @@ public class UniSpaceActivity extends AppCompatActivity {
                 new LinearLayout.LayoutParams(-1, -2));
     }
 
+    private boolean landscape() {
+        return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
     private void renderTabs(JSONObject space) {
         binding.spaceTabs.removeAllViews();
         binding.spaceTabsScroll.setVisibility(View.VISIBLE);
         String[] names = {getString(R.string.us_ui_channels_c96e1a), getString(R.string.us_ui_members_cd264c), getString(R.string.us_ui_roles_295353), getString(R.string.us_ui_administration)};
         int[] icons = {R.drawable.us_ic_hash, R.drawable.us_ic_members, R.drawable.us_ic_shield, R.drawable.us_ic_settings};
+        boolean landscape = landscape();
         for (int i = 0; i < names.length; i++) {
             final int tab = i;
             MaterialButton choice = new MaterialButton(this);
@@ -841,8 +894,8 @@ public class UniSpaceActivity extends AppCompatActivity {
             choice.setAllCaps(false);
             choice.setMinWidth(0);
             choice.setMinimumWidth(0);
-            choice.setMinHeight(dp(72));
-            choice.setMinimumHeight(dp(72));
+            choice.setMinHeight(dp(landscape ? 48 : 64));
+            choice.setMinimumHeight(dp(landscape ? 48 : 64));
             choice.setPadding(dp(3), dp(6), dp(3), dp(6));
             choice.setMaxLines(2);
             choice.setInsetTop(0);
@@ -851,7 +904,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             choice.setIconResource(icons[i]);
             choice.setIconSize(dp(16));
             choice.setIconPadding(dp(5));
-            choice.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_TOP);
+            choice.setIconGravity(landscape ? MaterialButton.ICON_GRAVITY_TEXT_START : MaterialButton.ICON_GRAVITY_TEXT_TOP);
             int text = getColor(tab == state.selectedTab ? R.color.us_on_accent : R.color.us_muted);
             choice.setTextColor(text);
             choice.setIconTint(android.content.res.ColorStateList.valueOf(text));
@@ -1674,10 +1727,7 @@ public class UniSpaceActivity extends AppCompatActivity {
                                     String base, boolean manage, Runnable refresh) {
         for (int i = 0; i < channels.length(); i++) {
             JSONObject channel = channels.optJSONObject(i);
-            card(parent, (channel.optBoolean("isPrivate") ? "🔒 " : "# ") + channel.optString("name"),
-                    (channel.optBoolean("canSend", true) ? getString(R.string.us_ui_can_send_messages_6558c4) : getString(R.string.us_ui_read_only)) + " · "
-                            + (channel.optString("description", "").isEmpty() ? getString(R.string.us_ui_open_conversation) : channel.optString("description")),
-                    () -> openChannel(channel, base, manage, refresh, categories));
+            views.channel(parent, channel, () -> openChannel(channel, base, manage, refresh, categories));
         }
     }
 
@@ -1715,9 +1765,9 @@ public class UniSpaceActivity extends AppCompatActivity {
                         ? new String[]{getString(R.string.us_ui_create_channel_here), getString(R.string.us_ui_reorder_channels)}
                         : new String[]{getString(R.string.us_ui_create_channel_here), getString(R.string.us_ui_reorder_channels), getString(R.string.us_ui_rename_category), getString(R.string.us_ui_delete_category)};
                 new SpaceDialogBuilder().setTitle(name).setItems(actions, (dialog, choice) -> {
-                    if (choice == 0) createChannelDialog(base, refresh, categories, id);
+                    if (choice == 0) createChannelDialog(base, refresh, categories, id, null);
                     else if (choice == 1) channelOrderDialog(channelsInCategory(allChannels, id), id, base, refresh);
-                    else if (choice == 2) categoryNameDialog(category, base, refresh);
+                    else if (choice == 2) categoryNameDialog(category, base, refresh, null);
                     else confirm(getString(R.string.us_ui_delete_category_cd2572) + name + "?",
                             getString(R.string.us_ui_channels_will_move_to_uncategorized_keeping_their_chat_history_an),
                             () -> mutate("DELETE", base + "/categories/" + id, null, refresh));
@@ -1730,23 +1780,100 @@ public class UniSpaceActivity extends AppCompatActivity {
         }
     }
 
-    private void categoryNameDialog(@Nullable JSONObject category, String base, Runnable refresh) {
+    private void categoryNameDialog(@Nullable JSONObject category, String base, Runnable refresh,
+                                    @Nullable Bundle draft) {
         LinearLayout fields = form();
-        EditText name = field(fields, getString(R.string.us_ui_category_name), category == null ? "" : category.optString("name"),
-                100, InputType.TYPE_CLASS_TEXT);
-        fields.addView(text(getString(R.string.us_ui_create_up_to_100_categories_in_each_unispace_to_organize_your_gro),
-                13, R.color.us_muted, false));
-        button(fields, getString(R.string.us_ui_suggest_category_names), () -> new SpaceDialogBuilder().setTitle(getString(R.string.us_ui_choose_a_suggested_name))
-                .setItems(new String[]{getString(R.string.us_ui_announcements), getString(R.string.us_ui_study), getString(R.string.us_ui_projects), getString(R.string.us_ui_resources), getString(R.string.us_ui_questions_and_answers), getString(R.string.us_ui_entertainment), getString(R.string.us_ui_activity), getString(R.string.us_ui_other)},
-                        (dialog, selected) -> name.setText(new String[]{getString(R.string.us_ui_announcements), getString(R.string.us_ui_study), getString(R.string.us_ui_projects), getString(R.string.us_ui_resources),
-                                getString(R.string.us_ui_questions_and_answers), getString(R.string.us_ui_entertainment), getString(R.string.us_ui_activity), getString(R.string.us_ui_other)}[selected]))
-                .setNegativeButton(getString(R.string.us_ui_cancel), null).show());
-        mutationDialog(category == null ? getString(R.string.us_ui_create_category_36cf34) : getString(R.string.us_ui_rename_category), category == null ? getString(R.string.us_ui_create) : getString(R.string.us_ui_save),
-                fields, category == null ? "POST" : "PATCH",
-                base + "/categories" + (category == null ? "" : "/" + category.optLong("id")), () -> {
+        String initialName = category == null ? "" : category.optString("name");
+        EditText name = field(fields, getString(R.string.us_ui_category_name),
+                draft == null ? initialName : draft.getString("name", initialName), 100, InputType.TYPE_CLASS_TEXT);
+        LinearLayout suggestions = new LinearLayout(this);
+        suggestions.setOrientation(LinearLayout.VERTICAL);
+        suggestions.setVisibility(draft != null && draft.getBoolean("suggestions") ? View.VISIBLE : View.GONE);
+        MaterialButton toggle = views.secondaryAction(fields, getString(R.string.us_ui_suggest_category_names), () ->
+                suggestions.setVisibility(suggestions.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        toggle.setIconResource(R.drawable.us_ic_expand);
+        toggle.setIconTint(android.content.res.ColorStateList.valueOf(getColor(R.color.us_accent_text)));
+        toggle.setIconGravity(MaterialButton.ICON_GRAVITY_END);
+        int[] names = {R.string.us_ui_announcements, R.string.us_ui_study, R.string.us_ui_projects,
+                R.string.us_ui_resources, R.string.us_ui_questions_and_answers, R.string.us_ui_entertainment,
+                R.string.us_ui_activity, R.string.us_ui_other};
+        for (int suggestion : names) {
+            views.secondaryAction(suggestions, getString(suggestion), () -> {
+                name.setText(suggestion);
+                name.setSelection(name.length());
+                suggestions.setVisibility(View.GONE);
+            });
+        }
+        fields.addView(suggestions);
+        fields.setFocusableInTouchMode(true);
+        fields.requestFocus();
+        long categoryId = category == null ? 0 : category.optLong("id");
+        androidx.appcompat.app.AlertDialog dialog = mutationDialog(
+                getString(categoryId == 0 ? R.string.us_ui_create_category_36cf34 : R.string.us_ui_rename_category),
+                getString(categoryId == 0 ? R.string.us_ui_create : R.string.us_ui_save),
+                fields, categoryId == 0 ? "POST" : "PATCH",
+                base + "/categories" + (categoryId == 0 ? "" : "/" + categoryId), () -> {
                     String value = requireName(name);
                     return value.isEmpty() ? null : new JSONObject().put("name", value);
                 }, refresh);
+        trackChannelEditor(dialog, fields, draft, "category", saved -> {
+            saved.putString("name", name.getText().toString());
+            saved.putLong("categoryId", categoryId);
+            saved.putBoolean("suggestions", suggestions.getVisibility() == View.VISIBLE);
+        });
+    }
+
+    private void restoreChannelEditor(JSONArray categories, String base, Runnable refresh, boolean manage) {
+        Bundle draft = restoredEditor;
+        restoredEditor = null;
+        if (draft == null || !manage || draft.getLong("spaceId") != state.spaceId || model.isBusy()) return;
+        long categoryId = draft.getLong("categoryId");
+        if ("channel".equals(draft.getString("kind"))) {
+            createChannelDialog(base, refresh, categories, categoryId, draft);
+        } else if (categoryId == 0) {
+            categoryNameDialog(null, base, refresh, draft);
+        } else {
+            for (int i = 0; i < categories.length(); i++) {
+                JSONObject category = categories.optJSONObject(i);
+                if (category.optLong("id") == categoryId) {
+                    categoryNameDialog(category, base, refresh, draft);
+                    return;
+                }
+            }
+        }
+    }
+
+    private void trackChannelEditor(@Nullable androidx.appcompat.app.AlertDialog dialog, LinearLayout fields,
+                                    @Nullable Bundle draft, String kind, Consumer<Bundle> saveFields) {
+        if (dialog == null) return;
+        for (int i = 0; i < fields.getChildCount(); i++) {
+            if (fields.getChildAt(i) instanceof EditText) {
+                EditText input = (EditText) fields.getChildAt(i);
+                input.setImeOptions(input.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            }
+        }
+        long spaceId = state.spaceId;
+        android.widget.ScrollView scroll = (android.widget.ScrollView) fields.getParent();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            if (landscape()) {
+                int width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(16), dp(600));
+                window.setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+        }
+        if (draft != null) androidx.core.view.OneShotPreDrawListener.add(scroll,
+                () -> scroll.scrollTo(0, draft.getInt("formScrollY")));
+        saveEditor = () -> {
+            if (!dialog.isShowing() || !dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled()) return null;
+            Bundle saved = new Bundle();
+            saved.putLong("spaceId", spaceId);
+            saved.putString("kind", kind);
+            saved.putInt("formScrollY", scroll.getScrollY());
+            saveFields.accept(saved);
+            return saved;
+        };
     }
 
     private Spinner categorySpinner(JSONArray categories, long selectedId) {
@@ -1758,10 +1885,8 @@ public class UniSpaceActivity extends AppCompatActivity {
             names[i + 1] = category.optString("name");
             if (category.optLong("id") == selectedId) selected = i + 1;
         }
-        Spinner spinner = new Spinner(this);
-        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner spinner = channelSpinner(names);
         spinner.setSelection(selected);
-        spinner.setMinimumHeight(dp(48));
         return spinner;
     }
 
@@ -1884,24 +2009,41 @@ public class UniSpaceActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void createChannelDialog(String base, Runnable refresh, JSONArray categories, long selectedCategoryId) {
+    private void createChannelDialog(String base, Runnable refresh, JSONArray categories, long selectedCategoryId,
+                                     @Nullable Bundle draft) {
         LinearLayout fields = form();
-        EditText name = field(fields, getString(R.string.us_ui_channel_name), "", 100, InputType.TYPE_CLASS_TEXT);
-        EditText description = field(fields, getString(R.string.us_ui_description), "", 300, InputType.TYPE_CLASS_TEXT);
+        EditText name = field(fields, getString(R.string.us_ui_channel_name),
+                draft == null ? "" : draft.getString("name", ""), 100, InputType.TYPE_CLASS_TEXT);
+        EditText description = field(fields, getString(R.string.us_ui_description),
+                draft == null ? "" : draft.getString("description", ""), 300,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         fields.addView(text(getString(R.string.us_ui_category_fc7b5c), 13, R.color.us_text, true));
         Spinner category = categorySpinner(categories, selectedCategoryId);
         category.setContentDescription(getString(R.string.us_ui_new_channel_category));
         fields.addView(category);
         android.widget.CheckBox privateChannel = new android.widget.CheckBox(this);
         privateChannel.setText(getString(R.string.us_ui_private_channel_b47d8a));
+        privateChannel.setMinHeight(dp(48));
+        privateChannel.setChecked(draft != null && draft.getBoolean("privateChannel"));
         fields.addView(privateChannel);
         fields.addView(text(getString(R.string.us_ui_private_channels_are_initially_visible_only_to_the_owner_and_chan), 13, R.color.us_muted, false));
-        mutationDialog(getString(R.string.us_ui_create_channel_836b1c), getString(R.string.us_ui_create), fields, "POST", base + "/channels", () -> {
-            String value = UiUtils.text(name.getText());
-            if (value.isEmpty()) throw new JSONException(getString(R.string.us_ui_enter_a_channel_name));
-            return new JSONObject().put("name", value).put("description", UiUtils.text(description.getText()))
-                    .put("isPrivate", privateChannel.isChecked()).put("categoryId", selectedCategoryValue(categories, category));
-        }, refresh);
+        fields.setFocusableInTouchMode(true);
+        fields.requestFocus();
+        androidx.appcompat.app.AlertDialog dialog = mutationDialog(
+                getString(R.string.us_ui_create_channel_836b1c), getString(R.string.us_ui_create),
+                fields, "POST", base + "/channels", () -> {
+                    String value = requireName(name);
+                    if (value.isEmpty()) return null;
+                    return new JSONObject().put("name", value).put("description", UiUtils.text(description.getText()))
+                            .put("isPrivate", privateChannel.isChecked()).put("categoryId", selectedCategoryValue(categories, category));
+                }, refresh);
+        trackChannelEditor(dialog, fields, draft, "channel", saved -> {
+            saved.putString("name", name.getText().toString());
+            saved.putString("description", description.getText().toString());
+            Object categoryId = selectedCategoryValue(categories, category);
+            saved.putLong("categoryId", categoryId instanceof Long ? (Long) categoryId : 0);
+            saved.putBoolean("privateChannel", privateChannel.isChecked());
+        });
     }
 
     private void channelPermissions(String base, long channelId, Runnable refresh) {
@@ -1977,9 +2119,18 @@ public class UniSpaceActivity extends AppCompatActivity {
         });
     }
 
-    private android.widget.Spinner accessSpinner(String[] items) {
-        android.widget.Spinner spinner = new android.widget.Spinner(this);
-        spinner.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, items));
+    private Spinner accessSpinner(String[] items) {
+        return channelSpinner(items);
+    }
+
+    private Spinner channelSpinner(String[] items) {
+        Spinner spinner = new androidx.appcompat.widget.AppCompatSpinner(this, Spinner.MODE_DROPDOWN);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.item_us_picker_value, items);
+        adapter.setDropDownViewResource(R.layout.item_us_picker_option);
+        spinner.setAdapter(adapter);
+        spinner.setBackgroundResource(R.drawable.us_bg_picker);
+        spinner.setPopupBackgroundResource(R.drawable.us_bg_picker);
+        spinner.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         spinner.setMinimumHeight(dp(48));
         return spinner;
     }
@@ -2478,6 +2629,7 @@ public class UniSpaceActivity extends AppCompatActivity {
             case JOIN_REQUESTS: renderJoinRequests(command.spaceId,command.before,command.all,data); break;
             default: throw new IllegalArgumentException("Not a root screen");
         }
+        restoreScreenScroll();
     }
 
     private void acceptCompletion(UniSpaceViewModel.Completion result) {
