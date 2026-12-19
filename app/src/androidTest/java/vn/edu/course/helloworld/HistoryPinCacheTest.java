@@ -94,7 +94,8 @@ public class HistoryPinCacheTest {
                 row.createdAtEpoch = timestamp;
                 row.nextAttemptAtEpoch = timestamp;
                 row.content = "pending";
-                cache.enqueue(row);
+                // Legacy rows already present on disk before the current login.
+                db.chatCacheDao().upsertPending(row);
             }
             assertNull(cache.pendingMessage("pending-500"));
             assertEquals(1, cache.pendingOutboxMessages().size());
@@ -103,5 +104,49 @@ public class HistoryPinCacheTest {
             assertEquals(2, cache.pendingOutboxMessages().size());
             assertEquals(Long.valueOf(500), cache.nextOutboxHeadAttemptAt());
         } finally { db.close(); }
+    }
+
+    @Test public void newTextAndImageRemainVisibleWithLockedPinAndServerClockAhead() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ChatDatabase db = Room.inMemoryDatabaseBuilder(context, ChatDatabase.class).build();
+        String token = token(91, UUID.randomUUID().toString());
+        ChatCacheRepository cache = new ChatCacheRepository(context, token, db);
+        LiveData<List<ChatApi.MessageDto>>[] observed = new LiveData[1];
+        CountDownLatch visible = new CountDownLatch(1);
+        Observer<List<ChatApi.MessageDto>> observer = rows -> {
+            if (rows.size() == 2) visible.countDown();
+        };
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                observed[0] = cache.observeMessages(9);
+                observed[0].observeForever(observer);
+            });
+            for (String type : new String[]{"TEXT", "IMAGE"}) {
+                PendingMessage row = new PendingMessage();
+                row.accountId = 91; row.senderId = 91; row.conversationId = 9;
+                row.clientMessageId = UUID.randomUUID().toString(); row.type = type;
+                row.createdAtEpoch = 500; // Device time is behind server hstart=1000.
+                row.content = "TEXT".equals(type) ? "New outgoing" : null;
+                row.localFilePath = "IMAGE".equals(type) ? "/test/pending-image.jpg" : null;
+                cache.enqueue(row);
+                assertNotNull(cache.pendingMessage(row.clientMessageId));
+            }
+            assertTrue("New outgoing rows must reach the Chat observer", visible.await(5, TimeUnit.SECONDS));
+            assertTrue(HistoryPinState.locked(context, token));
+            assertEquals(2, cache.pendingOutboxMessages().size());
+            assertNotNull(cache.nextOutboxHeadAttemptAt());
+            // Recreating the repository/process must not lose session ownership.
+            assertEquals(2, new ChatCacheRepository(context, token, db).pendingOutboxMessages().size());
+            String nextToken = token(91, UUID.randomUUID().toString());
+            ChatCacheRepository next = new ChatCacheRepository(context, nextToken, db);
+            assertTrue("Prior session pending history stays private", next.pendingOutboxMessages().isEmpty());
+            assertTrue(new ChatCacheRepository(context, token(92, UUID.randomUUID().toString()), db)
+                    .pendingOutboxMessages().isEmpty());
+            HistoryPinState.save(context, nextToken, new JSONObject().put("unlocked", true).put("minMessageId", 0));
+            assertEquals(2, next.pendingOutboxMessages().size());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> observed[0].removeObserver(observer));
+            db.close();
+        }
     }
 }

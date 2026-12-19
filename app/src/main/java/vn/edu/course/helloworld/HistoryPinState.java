@@ -24,6 +24,26 @@ final class HistoryPinState {
         return value.optString("sub") + ":" + value.optString("sid");
     }
     static String sessionKey(String token) { return key(token); }
+    private static SharedPreferences outgoing(Context context) {
+        return context.getSharedPreferences("zolo_outgoing_history_sessions", Context.MODE_PRIVATE);
+    }
+    private static String outgoingKey(String token, String clientId) {
+        return claims(token).optString("sub") + ":" + clientId;
+    }
+    @android.annotation.SuppressLint("ApplySharedPref") // Persist ownership before Room publishes the outgoing row.
+    static void rememberOutgoing(Context context, String token, String clientId) {
+        // Bind locally composed messages to a session, not the server/device clocks.
+        if (!outgoing(context).edit().putString(outgoingKey(token, clientId), key(token)).commit())
+            throw new IllegalStateException("Could not persist outgoing message session");
+    }
+    static boolean outgoingVisible(Context context, String token, String clientId, long createdAt) {
+        if (!locked(context, token)) return true;
+        String owner = outgoing(context).getString(outgoingKey(token, clientId), null);
+        return owner != null ? owner.equals(key(token)) : createdAt >= startedAt(token);
+    }
+    static void forgetOutgoing(Context context, String token, String clientId) {
+        outgoing(context).edit().remove(outgoingKey(token, clientId)).apply();
+    }
     static long minimum(Context context, String token) {
         JSONObject value = claims(token);
         return prefs(context).getLong(key(token) + ":min", value.optLong("hmin", 0));

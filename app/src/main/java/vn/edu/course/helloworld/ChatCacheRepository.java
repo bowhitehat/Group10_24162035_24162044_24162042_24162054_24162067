@@ -179,7 +179,11 @@ final class ChatCacheRepository {
     void enqueue(PendingMessage message) {
         if (!isAvailable() || message == null || isConversationRevoked(message.conversationId)) return;
         database.runInTransaction(() -> {
-            if (!isConversationRevoked(message.conversationId)) dao.upsertPending(message);
+            if (!isConversationRevoked(message.conversationId)) {
+                if (message.accountId != accountId) return;
+                HistoryPinState.rememberOutgoing(context, accessToken, message.clientMessageId);
+                dao.upsertPending(message);
+            }
         });
     }
     List<PendingMessage> pendingMessages(long conversationId) { return isAvailable() && !isConversationRevoked(conversationId) ? visiblePending(dao.pendingMessages(accountId, conversationId)) : Collections.emptyList(); }
@@ -210,7 +214,12 @@ final class ChatCacheRepository {
         return row != null && !isConversationRevoked(row.conversationId) && pendingVisible(row) ? row : null;
     }
     void retryPending(String clientMessageId) { if (isAvailable()) dao.retryPending(accountId, clientMessageId); }
-    void removePending(String clientMessageId) { if (isAvailable()) dao.deletePending(accountId, clientMessageId); }
+    void removePending(String clientMessageId) {
+        if (isAvailable()) {
+            dao.deletePending(accountId, clientMessageId);
+            HistoryPinState.forgetOutgoing(context, accessToken, clientMessageId);
+        }
+    }
     long accountId() { return accountId; }
 
     ConversationUiState conversationUiState(long conversationId) {
@@ -360,8 +369,7 @@ final class ChatCacheRepository {
     }
 
     private boolean pendingVisible(PendingMessage row) {
-        return !HistoryPinState.locked(context, accessToken)
-                || row.createdAtEpoch >= HistoryPinState.startedAt(accessToken);
+        return HistoryPinState.outgoingVisible(context, accessToken, row.clientMessageId, row.createdAtEpoch);
     }
 
     private List<PendingMessage> visiblePending(List<PendingMessage> rows) {
