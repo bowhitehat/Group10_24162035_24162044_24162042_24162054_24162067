@@ -1203,6 +1203,7 @@ final class ZoloApi {
     }
 
     static final class NotificationDto {
+        java.util.Map<String, String> data;
         long id;
         String type;
         String title;

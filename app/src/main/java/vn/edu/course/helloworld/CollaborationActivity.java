@@ -53,6 +53,8 @@ import android.text.TextWatcher;
 import android.text.Editable;
 
 public class CollaborationActivity extends AppCompatActivity {
+    private static final String EXTRA_TASK_ID = "zolo.collaboration.task_id";
+    private static final String EXTRA_RECIPIENT_ID = "zolo.collaboration.recipient_id";
     private static final String EXTRA_SPACE_ID = "zolo.collaboration.space_id";
     private static final String EXTRA_MESSAGE_ID = "zolo.collaboration.message_id";
     private static final String[] TASK_STATES = {"TODO", "IN_PROGRESS", "DONE", "CANCELED"};
@@ -80,6 +82,11 @@ public class CollaborationActivity extends AppCompatActivity {
         queuedRealtimeSpace = 0;
         model.refreshRealtimeGroup(spaceId);
     };
+    static Intent forTask(Context context, long spaceId, long taskId, long recipientId) {
+        return forSpace(context, spaceId).putExtra(EXTRA_TASK_ID, taskId)
+                .putExtra(EXTRA_RECIPIENT_ID, recipientId);
+    }
+
     public static Intent forSpace(Context context, long spaceId) {
         return new Intent(context, CollaborationActivity.class).putExtra(EXTRA_SPACE_ID, spaceId);
     }
@@ -107,9 +114,16 @@ public class CollaborationActivity extends AppCompatActivity {
             failedVotePollId = pendingVotePollId; pendingVotePollId = 0;
         }
         ZoloApi zoloApi = ZoloApi.get(this);
+        long recipient = getIntent().getLongExtra(EXTRA_RECIPIENT_ID, 0);
+        if (recipient > 0 && recipient != ChatCacheRepository.accountIdFromToken(zoloApi.getAccessToken())) {
+            finish(); return;
+        }
+
 
         if (savedInstanceState == null) {
             long spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
+            long taskId = getIntent().getLongExtra(EXTRA_TASK_ID, 0);
+            if (taskId > 0) selectedTaskKey = spaceId + ":task:" + taskId;
             model.requestSpace(spaceId);
             model.requestMessage(spaceId, getIntent().getLongExtra(EXTRA_MESSAGE_ID, 0));
         }
@@ -237,6 +251,11 @@ public class CollaborationActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         ZoloApi api = ZoloApi.get(this);
+        long notificationRecipient = getIntent().getLongExtra(EXTRA_RECIPIENT_ID, 0);
+        if (notificationRecipient > 0
+                && notificationRecipient != ChatCacheRepository.accountIdFromToken(api.getAccessToken())) {
+            finish(); return;
+        }
         if (!api.hasSession()) model.endSharedSession();
         else {
             model.useSharedSession(Long.toString(ChatCacheRepository.accountIdFromToken(api.getAccessToken())), api::authenticated);
@@ -346,6 +365,9 @@ public class CollaborationActivity extends AppCompatActivity {
             JSONObject task=tasks.optJSONObject(i);
             LinearLayout holder=new LinearLayout(this); renderTask(holder,task);
             View card=holder.getChildAt(0); holder.removeView(card);
+            if (task.optLong("id") == getIntent().getLongExtra(EXTRA_TASK_ID, 0)) {
+                card.post(() -> card.requestRectangleOnScreen(new android.graphics.Rect(0, 0, card.getWidth(), card.getHeight()), false));
+            }
             taskDetails.addItem(group.optLong("id")+":task:"+task.optLong("id"),task.optString("title"),card);
         }
         restoreDraft();

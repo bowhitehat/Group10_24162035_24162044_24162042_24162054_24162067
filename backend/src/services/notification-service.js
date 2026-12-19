@@ -1,3 +1,4 @@
+import { migrateTaskNotificationSchema } from './task-notification-migration.js';
 export class NotificationService {
   constructor(repository, fcmProvider) {
     this.repository = repository;
@@ -5,6 +6,10 @@ export class NotificationService {
   }
 
   async notify(userId, payload) {
+    if (payload.type === 'TASK_ASSIGNED' && this.repository.pool) {
+      await (this.taskSchemaReady ??= migrateTaskNotificationSchema(this.repository.pool)
+        .catch(error => { this.taskSchemaReady = null; throw error; }));
+    }
     const stored = await this.repository.createNotification({ userId, ...payload });
     if (!stored) return null;
     const tokens = await this.repository.listDevicePushTokens(userId);

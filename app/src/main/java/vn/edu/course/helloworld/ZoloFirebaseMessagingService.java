@@ -78,6 +78,10 @@ public class ZoloFirebaseMessagingService extends FirebaseMessagingService {
         createChannel(this);
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if ("TASK_ASSIGNED".equals(type)) {
+            open = TaskNotificationIntent.create(this, message.getData());
+            if (open == null) return;
+        }
         PendingIntent pending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         android.app.Notification notification = new android.app.Notification.Builder(this, CHANNEL_ID)

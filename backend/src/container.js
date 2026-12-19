@@ -62,6 +62,7 @@ export function createContainer(config, overrides = {}) {
     mediaService,
     callService,
     collaboration: repository.pool ? new CollaborationRepository(repository.pool, {
+      notificationService,
       unispaceEnabled: config.collaboration.unispaceEnabled,
     }) : null,
   };

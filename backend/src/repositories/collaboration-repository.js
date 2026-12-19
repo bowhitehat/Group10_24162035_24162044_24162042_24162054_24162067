@@ -40,9 +40,11 @@ function validateTaskDueDate(dueDate, previousDate = null) {
 export class CollaborationRepository {
   constructor(pool, {
     unispaceEnabled = false,
+    notificationService = null,
     spaceRepository = (db) => new MySqlSpaceRepository(db, { includeCollaborationGroups: unispaceEnabled }),
   } = {}) {
     this.pool = pool;
+    this.notificationService = notificationService;
     this.unispaceEnabled = unispaceEnabled;
     this.spaceRepository = spaceRepository;
     this.publishChange = null;
@@ -115,6 +117,7 @@ export class CollaborationRepository {
 
   async inGroup(id, userId, action, allowUnmapped = false) {
     let change;
+    const assignments = [];
     const result = await this.transaction(async (db) => {
       await db.execute('SELECT id FROM spaces WHERE id = ? FOR UPDATE', [id]);
       const [[group]] = await db.execute(
@@ -133,10 +136,21 @@ export class CollaborationRepository {
           ? await conversationAccess(db, group.conversationId, userId)
           : await archivedChannelAccess(db, group.channelId, userId)).canSend;
       }
-      return action(db, group, (type, resourceId) => {
+      return action(db, group, (type, resourceId, assignment) => {
         change = { type, spaceId: id, resourceId };
+        if (assignment) assignments.push({ ...assignment, taskId: resourceId, spaceId: id });
       });
     });
+    for (const assignment of assignments) {
+      if (!this.notificationService || !assignment.assigneeId || assignment.assigneeId === userId) continue;
+      try {
+        await this.notificationService.notify(assignment.assigneeId, {
+          type: 'TASK_ASSIGNED', title: 'Bạn được giao công việc',
+          body: assignment.title,
+          data: { spaceId: String(assignment.spaceId), taskId: String(assignment.taskId) },
+        });
+      } catch (error) { console.warn('Could not notify task assignment:', error.message); }
+    }
     if (change && this.publishChange) {
       try {
         await this.publishChange({ ...change, timestamp: new Date().toISOString() });
@@ -388,7 +402,7 @@ export class CollaborationRepository {
       [group.id, userId, task.title, task.description, task.dueDate],
     );
     await this.assignTask(db, insertId, userId, task.assigneeId);
-    changed('task_created', insertId);
+    changed('task_created', insertId, { assigneeId: task.assigneeId, title: task.title });
     return { id: insertId };
   }
 
@@ -457,7 +471,7 @@ export class CollaborationRepository {
       await db.execute('DELETE FROM task_assignees WHERE task_id = ? AND NOT (user_id <=> ?)',
         [taskId, task.assigneeId]);
       await this.assignTask(db, taskId, userId, task.assigneeId);
-      changed('task_updated', taskId);
+      changed('task_updated', taskId, unchangedAssignee ? null : { assigneeId: task.assigneeId, title: task.title });
       return { id: taskId };
     });
   }
@@ -477,7 +491,7 @@ export class CollaborationRepository {
           "UPDATE tasks SET status = ?, completed_at = IF(? = 'DONE', CURRENT_TIMESTAMP(3), NULL) WHERE id = ?",
           [status, status, taskId],
         );
-        changed('task_updated', taskId);
+        changed('task_updated', taskId, unchangedAssignee ? null : { assigneeId: task.assigneeId, title: task.title });
       }
       return { status };
     });

@@ -528,7 +528,8 @@ public class HomeActivity extends AppCompatActivity {
         }
         if (text.length() == 0) text.append(getString(R.string.tv1_home_no_notifications));
         if (getSupportFragmentManager().findFragmentByTag(HomeNotificationsDialog.TAG) == null) {
-            HomeNotificationsDialog.create(text.toString()).show(
+            (notifications.isEmpty() ? HomeNotificationsDialog.create(text.toString())
+                    : HomeNotificationsDialog.create(notifications, ChatCacheRepository.accountIdFromToken(api.getAccessToken()))).show(
                     getSupportFragmentManager(), HomeNotificationsDialog.TAG);
         }
     }
