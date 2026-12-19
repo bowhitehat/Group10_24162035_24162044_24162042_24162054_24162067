@@ -3,6 +3,7 @@
     <string name="tv1_security_phone_unlinked">☎  Chưa liên kết số điện thoại</string>
     <string name="tv1_security_email_unlinked">✉  Chưa liên kết email</string>
     <string name="tv1_security_no_devices">Không có thiết bị đăng nhập</string>
+    <string name="tv1_security_offline_devices">Không có tín hiệu mạng — không thể tải danh sách thiết bị</string>
     <string name="tv1_security_device_default">Thiết bị Zolo</string>
     <string name="tv1_security_this_device_active">Thiết bị này • đang hoạt động</string>
     <string name="tv1_security_last_active">Hoạt động gần nhất: %1$s</string>

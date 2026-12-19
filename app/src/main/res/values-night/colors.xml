@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="zolo_primary">#A69BFF</color>
+    <color name="zolo_primary">#C4BAFF</color>
     <color name="zolo_primary_dark">#C9C2FF</color>
     <color name="zolo_header_start">#392D79</color>
     <color name="zolo_header_end">#5E51B7</color>
-    <color name="zolo_primary_soft">#302C50</color>
+    <color name="zolo_primary_soft">#36304F</color>
     <color name="zolo_blue">#65C9F7</color>
     <color name="zolo_coral">#FF9595</color>
     <color name="zolo_success">#59D7A5</color>

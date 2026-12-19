@@ -38,8 +38,10 @@ public class HomeActivity extends AppCompatActivity {
     private static final String STATE_SECTION = "home.selectedSection";
 
     private ActivityHomeBinding binding;
+    private HomeUiViewModel uiState;
     private ZoloApi api;
     private ChatCacheRepository chatCache;
+    private Tv1OfflineCache tv1Cache;
     private FriendAdapter friendAdapter;
     private FriendRequestAdapter requestAdapter;
     private OutgoingFriendRequestAdapter outgoingAdapter;
@@ -58,14 +60,15 @@ public class HomeActivity extends AppCompatActivity {
                 Runnable action = pendingNetworkAction;
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
-                else if (!granted) Toast.makeText(this,
-                        R.string.tv1_local_network_required, Toast.LENGTH_LONG).show();
+                else if (!granted) InAppNotice.makeText(this,
+                        R.string.tv1_local_network_required, InAppNotice.LENGTH_LONG).show();
             });
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         CallActivity.listenForIncoming(this);
+        uiState = new androidx.lifecycle.ViewModelProvider(this).get(HomeUiViewModel.class);
         api = ZoloApi.get(this);
         if (!api.hasSession()) {
             openLogin();
@@ -74,6 +77,8 @@ public class HomeActivity extends AppCompatActivity {
         binding = ActivityHomeBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         chatCache = new ChatCacheRepository(this, api.getAccessToken());
+        tv1Cache = new Tv1OfflineCache(this, api.getAccessToken());
+        restoreOfflineDashboard();
         chatCache.observeOutgoingFriendRequests().observe(this, cached -> {
             if (!isUsable()) return;
             outgoingRequests = cached == null ? Collections.emptyList() : cached;
@@ -118,6 +123,7 @@ public class HomeActivity extends AppCompatActivity {
         binding.logoutButton.setOnClickListener(view -> confirmLogout());
         renderDashboard();
         openPendingProfileLink();
+        if ("confirmLogout".equals(Tv1DialogState.get(this).key)) confirmLogout();
     }
 
     private void openPendingProfileLink() {
@@ -142,7 +148,8 @@ public class HomeActivity extends AppCompatActivity {
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    if (isUsable()) InAppNotice.makeText(this,
+                            UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -164,12 +171,13 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, CollaborationActivity.class));
                 return false;
             }
+            uiState.section(item.getItemId());
             showSection(item.getItemId());
             return true;
         });
-        int selected = savedInstanceState == null ? R.id.nav_contacts
+        int selected = savedInstanceState == null ? uiState.section()
                 : savedInstanceState.getInt(STATE_SECTION, R.id.nav_contacts);
-        if (getIntent().getBooleanExtra("open_contacts", false)) selected = R.id.nav_contacts;
+        if (savedInstanceState == null && getIntent().getBooleanExtra("open_contacts", false)) selected = R.id.nav_contacts;
         binding.bottomNavigation.setSelectedItemId(selected);
         showSection(selected);
     }
@@ -208,9 +216,10 @@ public class HomeActivity extends AppCompatActivity {
                         } catch (Exception e) {
                             runOnUiThread(() -> {
                                 if (!isUsable()) return;
-                                Toast.makeText(HomeActivity.this, getString(
-                                        R.string.tv1_home_open_chat_failed, e.getMessage()),
-                                        Toast.LENGTH_SHORT).show();
+                                InAppNotice.makeText(HomeActivity.this, getString(
+                                        R.string.tv1_home_open_chat_failed,
+                                        UiUtils.userMessage(HomeActivity.this, e)),
+                                        InAppNotice.LENGTH_SHORT).show();
                             });
                         }
                     });
@@ -251,6 +260,7 @@ public class HomeActivity extends AppCompatActivity {
         binding.contactSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                uiState.query(s.toString());
                 friendAdapter.filter(s.toString());
                 requestAdapter.filter(s.toString());
             }
@@ -259,6 +269,7 @@ public class HomeActivity extends AppCompatActivity {
         binding.friendLabelFilters.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (checkedIds.isEmpty()) return;
             int id = checkedIds.get(0);
+            uiState.filter(id);
             String label = FriendAdapter.FILTER_ALL;
             if (id == R.id.filterFavorite) label = FriendAdapter.FILTER_FAVORITE;
             else if (id == R.id.filterFamily) label = "Gia đình";
@@ -266,6 +277,8 @@ public class HomeActivity extends AppCompatActivity {
             else if (id == R.id.filterWork) label = "Công việc";
             friendAdapter.filterLabel(label);
         });
+        binding.contactSearchInput.setText(uiState.query());
+        binding.friendLabelFilters.check(uiState.filter());
     }
 
     private void loadDashboard() {
@@ -280,6 +293,7 @@ public class HomeActivity extends AppCompatActivity {
                 List<ZoloApi.UserDto> loadedSuggestions = api.friendSuggestions();
                 List<ZoloApi.NotificationDto> loadedNotifications = api.notifications();
                 ZoloApi.UserDto loadedProfile = api.me();
+                tv1Cache.saveDashboard(loadedProfile, loadedFriends, loadedRequests);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     contactsLoading = false;
@@ -289,7 +303,6 @@ public class HomeActivity extends AppCompatActivity {
                     suggestions = loadedSuggestions;
                     notifications = loadedNotifications;
                     myProfile = loadedProfile;
-                    cacheProfile(loadedProfile);
                     renderDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -298,7 +311,7 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     contactsLoading = false;
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -316,8 +329,8 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, getString(R.string.tv1_request_sent_to, displayName(user)),
-                            Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_request_sent_to, displayName(user)),
+                            InAppNotice.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -340,10 +353,10 @@ public class HomeActivity extends AppCompatActivity {
                     requestActionInProgress = false;
                     String name = request.requester == null
                             ? getString(R.string.tv1_home_unknown_user) : displayName(request.requester);
-                    Toast.makeText(this, getString(accept
+                    InAppNotice.makeText(this, getString(accept
                                     ? R.string.tv1_home_friend_accepted
                                     : R.string.tv1_home_friend_declined, name),
-                            Toast.LENGTH_SHORT).show();
+                            InAppNotice.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -375,7 +388,7 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, R.string.tv1_home_revoked, Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, R.string.tv1_home_revoked, InAppNotice.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -437,7 +450,7 @@ public class HomeActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     requestActionInProgress = false;
-                    Toast.makeText(this, R.string.tv1_home_friend_saved, Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, R.string.tv1_home_friend_saved, InAppNotice.LENGTH_SHORT).show();
                     loadDashboard();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -514,15 +527,13 @@ public class HomeActivity extends AppCompatActivity {
                     .append(notification.title).append("\n   ").append(notification.body);
         }
         if (text.length() == 0) text.append(getString(R.string.tv1_home_no_notifications));
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.tv1_home_notifications)
-                .setMessage(text.toString())
-                .setPositiveButton(R.string.tv1_home_read_notifications,
-                        (dialog, which) -> markNotificationsRead())
-                .show();
+        if (getSupportFragmentManager().findFragmentByTag(HomeNotificationsDialog.TAG) == null) {
+            HomeNotificationsDialog.create(text.toString()).show(
+                    getSupportFragmentManager(), HomeNotificationsDialog.TAG);
+        }
     }
 
-    private void markNotificationsRead() {
+    void markNotificationsRead() {
         ZoloApi.IO.execute(() -> {
             try {
                 api.markNotificationsRead();
@@ -571,18 +582,21 @@ public class HomeActivity extends AppCompatActivity {
                             getString(R.string.tv1_home_share_invite)));
                 });
             } catch (IOException error) {
-                runOnUiThread(() -> Toast.makeText(this,
-                        R.string.backend_unavailable, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> InAppNotice.makeText(this,
+                        R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show());
             }
         });
     }
 
+    private void restoreOfflineDashboard() {
+        if (tv1Cache == null) return;
+        myProfile = tv1Cache.loadMyProfile();
+        friends = tv1Cache.loadFriends();
+        requests = tv1Cache.loadIncomingRequests();
+    }
+
     private void cacheProfile(ZoloApi.UserDto profile) {
-        getSharedPreferences("zolo_profile", MODE_PRIVATE).edit()
-                .putString("name", profile.displayName)
-                .putString("username", profile.username)
-                .putString("bio", profile.bio)
-                .apply();
+        Tv1OfflineCache.saveBasicProfilePrefs(this, profile);
     }
 
     private String displayName(ZoloApi.UserDto user) {
@@ -607,24 +621,24 @@ public class HomeActivity extends AppCompatActivity {
         if (!isUsable()) return;
         contactsLoading = false;
         if (error.status == 401 || !api.hasSession()) openLogin();
-        else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+        else InAppNotice.makeText(this, UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
     }
 
     private void handleActionError(ZoloApi.ApiException error) {
         if (!isUsable()) return;
         requestActionInProgress = false;
         if (error.status == 401 || !api.hasSession()) openLogin();
-        else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+        else InAppNotice.makeText(this, UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
     }
 
     private void handleActionNetworkError() {
         if (!isUsable()) return;
         requestActionInProgress = false;
-        Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+        InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
     }
 
     private void confirmLogout() {
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "confirmLogout", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_home_logout_title)
                 .setMessage(R.string.tv1_home_logout_message)
                 .setNegativeButton(R.string.tv1_home_stay, null)
@@ -639,7 +653,7 @@ public class HomeActivity extends AppCompatActivity {
                             openLogin();
                         });
                     });
-                }).show();
+                }));
     }
 
     @SuppressLint("InlinedApi") // Runtime guard is inside requiresLocalNetworkPermission.

@@ -68,7 +68,7 @@ public class BlockedUsersActivity extends AppCompatActivity {
                 api.unblockUser(userId);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, getString(R.string.tv1_blocked_unblocked), Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_blocked_unblocked), InAppNotice.LENGTH_SHORT).show();
                     loadBlockedUsers();
                 });
             } catch (IOException error) {
@@ -81,9 +81,8 @@ public class BlockedUsersActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!isUsable()) return;
             binding.loadingIndicator.setVisibility(View.GONE);
-            Toast.makeText(this, error.getMessage() == null
-                    ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                    InAppNotice.LENGTH_LONG).show();
         });
     }
 

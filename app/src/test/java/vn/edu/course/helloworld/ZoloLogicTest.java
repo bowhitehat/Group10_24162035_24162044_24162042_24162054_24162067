@@ -42,4 +42,19 @@ public class ZoloLogicTest {
                 new JSONObject().put("id", 9).put("spaceId", 42));
         assertEquals(42, conversation.spaceId);
     }
+
+    @Test
+    public void hidesRawSocketErrorsBehindNetworkSignalMessage() {
+        String fallback = "Không có tín hiệu mạng";
+        java.net.ConnectException connectError =
+                new java.net.ConnectException("Failed to connect to /127.0.0.1:3000");
+        assertEquals(fallback, UiUtils.resolveUserMessage(connectError, fallback));
+        assertEquals(fallback, UiUtils.resolveUserMessage(null, fallback));
+
+        ZoloApi.ApiException apiError = new ZoloApi.ApiException(401, "INVALID_PASSWORD", "Sai mật khẩu");
+        assertEquals("Sai mật khẩu", UiUtils.resolveUserMessage(apiError, fallback));
+
+        ZoloApi.ApiException emptyApiError = new ZoloApi.ApiException(500, "SERVER_ERROR", "  ");
+        assertEquals(fallback, UiUtils.resolveUserMessage(emptyApiError, fallback));
+    }
 }

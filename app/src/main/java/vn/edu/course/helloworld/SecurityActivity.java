@@ -51,6 +51,19 @@ public class SecurityActivity extends AppCompatActivity {
         binding.twoFactorSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (!bindingValues) updateTwoFactor(checked);
         });
+        renderCachedSecurityInfo();
+    }
+
+    @Override protected void onPostCreate(@Nullable Bundle state) {
+        super.onPostCreate(state);
+        String dialog = Tv1DialogState.get(this).key;
+        Object[] payload = Tv1DialogState.get(this).payload;
+        if ("updateTwoFactor".equals(dialog)) updateTwoFactor(false);
+        if ("confirmRevokeDevice".equals(dialog) && payload != null) confirmRevokeDevice((ZoloApi.DeviceDto) payload[0]);
+        if ("showPhoneOtpDialog".equals(dialog) && payload != null) showPhoneOtpDialog((String) payload[0], (String) payload[1], (String) payload[2]);
+        if ("showChangePasswordDialog".equals(dialog)) showChangePasswordDialog();
+        if ("showChangePhoneDialog".equals(dialog)) showChangePhoneDialog();
+        if ("confirmRevokeOthers".equals(dialog)) confirmRevokeOthers();
     }
 
     @Override
@@ -65,24 +78,52 @@ public class SecurityActivity extends AppCompatActivity {
                 ZoloApi.UserDto me = api.me();
                 ZoloApi.PrivacyDto privacy = api.privacy();
                 List<ZoloApi.DeviceDto> devices = api.devices();
+                new Tv1OfflineCache(this, api.getAccessToken()).saveMyProfile(me);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    binding.phoneText.setText(me.phone == null
-                            ? getString(R.string.tv1_security_phone_unlinked)
-                            : "☎  " + me.phone + "     ✓");
-                    binding.emailText.setText(me.email == null
-                            ? getString(R.string.tv1_security_email_unlinked) : "✉  " + me.email + "     ✓");
-                    binding.personalInfoName.setText(me.displayName);
+                    bindAccountSummary(me);
                     bindingValues = true;
                     binding.twoFactorSwitch.setChecked(privacy.twoFactorEnabled);
                     bindingValues = false;
                     binding.twoFactorSwitch.setEnabled(true);
                     renderDevices(devices);
                 });
-            } catch (IOException error) {
+            } catch (ZoloApi.ApiException error) {
                 showError(error);
+            } catch (IOException error) {
+                runOnUiThread(this::renderOfflineSecurity);
             }
         });
+    }
+
+    private void bindAccountSummary(@Nullable ZoloApi.UserDto me) {
+        if (me == null) return;
+        binding.phoneText.setText(me.phone == null || me.phone.trim().isEmpty()
+                ? getString(R.string.tv1_security_phone_unlinked)
+                : "☎  " + me.phone + "     ✓");
+        binding.emailText.setText(me.email == null || me.email.trim().isEmpty()
+                ? getString(R.string.tv1_security_email_unlinked)
+                : "✉  " + me.email + "     ✓");
+        if (me.displayName != null && !me.displayName.trim().isEmpty()) {
+            binding.personalInfoName.setText(me.displayName);
+        }
+    }
+
+    private void renderCachedSecurityInfo() {
+        if (!isUsable()) return;
+        ZoloApi.UserDto cached = new Tv1OfflineCache(this, api.getAccessToken()).loadMyProfile();
+        bindAccountSummary(cached);
+    }
+
+    private void renderOfflineSecurity() {
+        if (!isUsable()) return;
+        renderCachedSecurityInfo();
+        binding.twoFactorSwitch.setEnabled(false);
+        binding.logoutOtherDevicesButton.setEnabled(false);
+        binding.devicesContainer.removeAllViews();
+        TextView offline = text(getString(R.string.tv1_security_offline_devices), 14, false);
+        offline.setTextColor(getColor(R.color.zolo_text_secondary));
+        binding.devicesContainer.addView(offline);
     }
 
     private void renderDevices(List<ZoloApi.DeviceDto> devices) {
@@ -143,7 +184,8 @@ public class SecurityActivity extends AppCompatActivity {
         LinearLayout fields = dialogFields();
         EditText password = passwordField(getString(R.string.tv1_security_current_password));
         fields.addView(password);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.get(this).payload = new Object[]{false};
+        Tv1DialogState.show(this, "updateTwoFactor", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_security_disable_otp_title)
                 .setMessage(R.string.tv1_security_disable_otp_note)
                 .setView(fields)
@@ -152,12 +194,12 @@ public class SecurityActivity extends AppCompatActivity {
                     String value = password.getText().toString();
                     password.setText("");
                     if (value.isEmpty()) {
-                        Toast.makeText(this, R.string.tv1_security_password_required, Toast.LENGTH_LONG).show();
+                        InAppNotice.makeText(this, R.string.tv1_security_password_required, InAppNotice.LENGTH_LONG).show();
                         return;
                     }
                     saveTwoFactor(false, value);
                 })
-                .show();
+                );
     }
 
     private void saveTwoFactor(boolean enabled, @Nullable String currentPassword) {
@@ -171,8 +213,8 @@ public class SecurityActivity extends AppCompatActivity {
                     binding.twoFactorSwitch.setChecked(enabled);
                     bindingValues = false;
                     binding.twoFactorSwitch.setEnabled(true);
-                    Toast.makeText(this, enabled ? R.string.tv1_security_otp_enabled
-                            : R.string.tv1_security_otp_disabled, Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, enabled ? R.string.tv1_security_otp_enabled
+                            : R.string.tv1_security_otp_disabled, InAppNotice.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
@@ -195,7 +237,7 @@ public class SecurityActivity extends AppCompatActivity {
         fields.addView(current);
         fields.addView(next);
         fields.addView(confirm);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showChangePasswordDialog", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_security_change_password)
                 .setMessage(R.string.tv1_security_other_devices_revoke_note)
                 .setView(fields)
@@ -205,12 +247,12 @@ public class SecurityActivity extends AppCompatActivity {
                     String newValue = UiUtils.text(next.getText());
                     if (oldValue.isEmpty() || newValue.length() < 6
                             || !newValue.equals(UiUtils.text(confirm.getText()))) {
-                        Toast.makeText(this, R.string.tv1_security_invalid_password, Toast.LENGTH_LONG).show();
+                        InAppNotice.makeText(this, R.string.tv1_security_invalid_password, InAppNotice.LENGTH_LONG).show();
                         return;
                     }
                     changePassword(oldValue, newValue);
                 })
-                .show();
+                );
     }
 
     private void changePassword(String current, String next) {
@@ -218,8 +260,8 @@ public class SecurityActivity extends AppCompatActivity {
             try {
                 api.changePassword(current, next);
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this,
-                            R.string.tv1_security_password_changed, Toast.LENGTH_LONG).show();
+                    if (isUsable()) InAppNotice.makeText(this,
+                            R.string.tv1_security_password_changed, InAppNotice.LENGTH_LONG).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -236,20 +278,20 @@ public class SecurityActivity extends AppCompatActivity {
         EditText password = passwordField(getString(R.string.tv1_security_current_password));
         fields.addView(phone);
         fields.addView(password);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showChangePhoneDialog", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_security_change_phone)
                 .setMessage(R.string.tv1_security_phone_change_note)
                 .setView(fields)
                 .setNegativeButton(R.string.tv1_cancel, null)
                 .setPositiveButton(R.string.tv1_security_send_otp, (dialog, which) -> requestPhoneOtp(
                         UiUtils.text(phone.getText()), UiUtils.text(password.getText())))
-                .show();
+                );
     }
 
     private void requestPhoneOtp(String phone, String password) {
         if (phone.length() < 9 || password.isEmpty()) {
-            Toast.makeText(this, R.string.tv1_security_phone_password_required,
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, R.string.tv1_security_phone_password_required,
+                    InAppNotice.LENGTH_LONG).show();
             return;
         }
         ZoloApi.IO.execute(() -> {
@@ -268,7 +310,8 @@ public class SecurityActivity extends AppCompatActivity {
         EditText code = new EditText(this);
         code.setHint(R.string.tv1_security_otp_hint);
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.get(this).payload = new Object[]{phone, password, devOtp};
+        Tv1DialogState.show(this, "showPhoneOtpDialog", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_security_verify_phone)
                 .setMessage(devOtp == null ? getString(R.string.tv1_security_otp_sent)
                         : getString(R.string.tv1_security_dev_otp, devOtp))
@@ -276,20 +319,20 @@ public class SecurityActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.tv1_cancel, null)
                 .setPositiveButton(R.string.tv1_security_confirm, (dialog, which) -> confirmPhoneChange(
                         phone, password, UiUtils.text(code.getText())))
-                .show();
+                );
     }
 
     private void confirmPhoneChange(String phone, String password, String code) {
         if (!code.matches("\\d{6}")) {
-            Toast.makeText(this, R.string.tv1_security_otp_six_digits, Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, R.string.tv1_security_otp_six_digits, InAppNotice.LENGTH_LONG).show();
             return;
         }
         ZoloApi.IO.execute(() -> {
             try {
                 api.confirmPhoneChange(phone, password, code);
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this,
-                            R.string.tv1_security_phone_changed, Toast.LENGTH_LONG).show();
+                    if (isUsable()) InAppNotice.makeText(this,
+                            R.string.tv1_security_phone_changed, InAppNotice.LENGTH_LONG).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -299,13 +342,14 @@ public class SecurityActivity extends AppCompatActivity {
     }
 
     private void confirmRevokeDevice(ZoloApi.DeviceDto device) {
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.get(this).payload = new Object[]{device};
+        Tv1DialogState.show(this, "confirmRevokeDevice", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_security_revoke_device_question,
                         safe(device.deviceName, getString(R.string.tv1_security_device_generic))))
                 .setMessage(R.string.tv1_security_revoke_note)
                 .setNegativeButton(R.string.tv1_cancel, null)
                 .setPositiveButton(R.string.tv1_security_sign_out, (dialog, which) -> revokeDevice(device.id))
-                .show();
+                );
     }
 
     private void revokeDevice(long deviceId) {
@@ -313,8 +357,8 @@ public class SecurityActivity extends AppCompatActivity {
             try {
                 api.revokeDevice(deviceId);
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this, R.string.tv1_security_device_revoked,
-                            Toast.LENGTH_SHORT).show();
+                    if (isUsable()) InAppNotice.makeText(this, R.string.tv1_security_device_revoked,
+                            InAppNotice.LENGTH_SHORT).show();
                     loadSecurity();
                 });
             } catch (IOException error) {
@@ -324,7 +368,7 @@ public class SecurityActivity extends AppCompatActivity {
     }
 
     private void confirmRevokeOthers() {
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "confirmRevokeOthers", new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.tv1_security_revoke_others_question)
                 .setMessage(R.string.tv1_security_current_kept)
                 .setNegativeButton(R.string.tv1_cancel, null)
@@ -332,14 +376,14 @@ public class SecurityActivity extends AppCompatActivity {
                     try {
                         api.revokeOtherDevices();
                         runOnUiThread(() -> {
-                            if (isUsable()) Toast.makeText(this,
-                                    R.string.tv1_security_others_revoked, Toast.LENGTH_SHORT).show();
+                            if (isUsable()) InAppNotice.makeText(this,
+                                    R.string.tv1_security_others_revoked, InAppNotice.LENGTH_SHORT).show();
                             loadSecurity();
                         });
                     } catch (IOException error) {
                         showError(error);
                     }
-                })).show();
+                })));
     }
 
     private LinearLayout dialogFields() {
@@ -385,14 +429,14 @@ public class SecurityActivity extends AppCompatActivity {
     private void showError(Exception error) {
         runOnUiThread(() -> {
             if (!isUsable()) return;
-            String message = error.getMessage() == null ? getString(R.string.backend_unavailable) : error.getMessage();
+            String message = UiUtils.userMessage(this, error);
             if (error instanceof ZoloApi.ApiException) {
                 String code = ((ZoloApi.ApiException) error).code;
                 if ("REAUTH_REQUIRED".equals(code)) message = getString(R.string.tv1_security_password_required);
                 if ("INVALID_PASSWORD".equals(code)) message = getString(R.string.tv1_security_wrong_password);
                 if ("RATE_LIMITED".equals(code)) message = getString(R.string.tv1_security_try_later);
             }
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, message, InAppNotice.LENGTH_LONG).show();
         });
     }
 

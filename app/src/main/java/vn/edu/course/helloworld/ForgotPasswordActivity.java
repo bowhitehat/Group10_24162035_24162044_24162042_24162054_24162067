@@ -25,9 +25,9 @@ public class ForgotPasswordActivity extends AppCompatActivity {
                 Runnable action = pendingNetworkAction;
                 pendingNetworkAction = null;
                 if (granted && action != null) action.run();
-                else if (!granted) Toast.makeText(this,
+                else if (!granted) InAppNotice.makeText(this,
                         getString(R.string.tv1_local_network_required),
-                        Toast.LENGTH_LONG).show();
+                        InAppNotice.LENGTH_LONG).show();
             });
 
     @Override
@@ -77,7 +77,7 @@ public class ForgotPasswordActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });

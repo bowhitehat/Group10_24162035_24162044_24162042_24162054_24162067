@@ -115,4 +115,20 @@ final class UiUtils {
     static String text(CharSequence value) {
         return value == null ? "" : value.toString().trim();
     }
+
+    static String userMessage(Context context, @androidx.annotation.Nullable Throwable error) {
+        return resolveUserMessage(error, context.getString(R.string.backend_unavailable));
+    }
+
+    static String resolveUserMessage(
+            @androidx.annotation.Nullable Throwable error,
+            String networkFallback) {
+        if (error instanceof ZoloApi.ApiException) {
+            String message = error.getMessage();
+            if (message != null && !message.trim().isEmpty()) {
+                return message;
+            }
+        }
+        return networkFallback;
+    }
 }

@@ -26,6 +26,7 @@ const environmentSchema = z.object({
   OTP_TTL_MINUTES: z.coerce.number().int().min(1).max(30).default(5),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
   OTP_DEV_ECHO: booleanFromEnv.default(false),
+  DEMO_OTP_USER_IDS: z.string().default(''),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().default(587),
   SMTP_SECURE: booleanFromEnv.default(false),
@@ -94,6 +95,7 @@ export function loadConfig(overrides = {}) {
       ttlMinutes: parsed.OTP_TTL_MINUTES,
       maxAttempts: parsed.OTP_MAX_ATTEMPTS,
       // Never expose real delivery codes, even if an old shell still has demo mode enabled.
+      demoUserIds: isProduction ? [] : parsed.DEMO_OTP_USER_IDS.split(',').map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0),
       devEcho: !isProduction && parsed.OTP_DEV_ECHO && !parsed.SMTP_HOST && !parsed.SMS_WEBHOOK_URL,
     },
     smtp: {

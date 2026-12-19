@@ -74,6 +74,7 @@ public class PrivacyActivity extends AppCompatActivity {
                     renderPrivacy(value);
                     busy = false;
                     setSwitchesEnabled(true);
+                    restoreAudienceDialog();
                 });
             } catch (IOException error) {
                 showError(error);
@@ -131,6 +132,14 @@ public class PrivacyActivity extends AppCompatActivity {
         bindingValues = false;
     }
 
+    private void restoreAudienceDialog() {
+        String key = Tv1DialogState.get(this).key;
+        if (getString(R.string.tv1_audience_birthday_question).equals(key)) binding.birthdayAudienceRow.performClick();
+        else if (getString(R.string.tv1_audience_bio_question).equals(key)) binding.bioAudienceRow.performClick();
+        else if (getString(R.string.tv1_audience_status_question).equals(key)) binding.statusAudienceRow.performClick();
+        else if (getString(R.string.tv1_audience_mutual_question).equals(key)) binding.mutualAudienceRow.performClick();
+    }
+
     private void chooseAudience(String title, String current,
                                 java.util.function.Consumer<String> setter) {
         if (busy) return;
@@ -138,7 +147,7 @@ public class PrivacyActivity extends AppCompatActivity {
         String[] labels = {getString(R.string.tv1_audience_everyone),
                 getString(R.string.tv1_audience_friends), getString(R.string.tv1_audience_nobody)};
         int selected = java.util.Arrays.asList(values).indexOf(current);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, title, new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setSingleChoiceItems(labels, Math.max(0, selected), (dialog, which) -> {
                     setter.accept(values[which]);
@@ -147,7 +156,7 @@ public class PrivacyActivity extends AppCompatActivity {
                     savePrivacy();
                 })
                 .setNegativeButton(R.string.tv1_cancel, null)
-                .show();
+                );
     }
 
     private void renderAudienceLabels() {
@@ -194,9 +203,8 @@ public class PrivacyActivity extends AppCompatActivity {
             busy = false;
             if (lastServerPrivacy != null) renderPrivacy(lastServerPrivacy);
             setSwitchesEnabled(lastServerPrivacy != null);
-            Toast.makeText(this, error.getMessage() == null
-                            ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                    InAppNotice.LENGTH_LONG).show();
         });
     }
 

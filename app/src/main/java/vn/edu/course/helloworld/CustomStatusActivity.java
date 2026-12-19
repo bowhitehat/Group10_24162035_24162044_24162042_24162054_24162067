@@ -18,6 +18,7 @@ public class CustomStatusActivity extends AppCompatActivity {
     private ActivityCustomStatusBinding binding;
     private ZoloApi api;
     private boolean busy;
+    private StatusDraftViewModel uiState;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -26,6 +27,7 @@ public class CustomStatusActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
         api = ZoloApi.get(this);
+        uiState = new androidx.lifecycle.ViewModelProvider(this).get(StatusDraftViewModel.class);
 
         binding.backButton.setOnClickListener(view -> finish());
         binding.presenceToggle.check(R.id.presenceOnline);
@@ -42,7 +44,25 @@ public class CustomStatusActivity extends AppCompatActivity {
         };
         binding.statusTextInput.addTextChangedListener(previewWatcher);
         binding.statusEmojiInput.addTextChangedListener(previewWatcher);
-        loadStatus();
+        Bundle draft = uiState.draft();
+        if (draft == null) loadStatus();
+        else {
+            binding.statusTextInput.setText(draft.getString("text"));
+            binding.statusEmojiInput.setText(draft.getString("emoji"));
+            binding.presenceToggle.check(draft.getInt("presence", R.id.presenceOnline));
+            binding.expiryToggle.check(draft.getInt("expiry", R.id.expiryNever));
+            updatePreview();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        Bundle draft = new Bundle();
+        draft.putString("text", UiUtils.text(binding.statusTextInput.getText()));
+        draft.putString("emoji", UiUtils.text(binding.statusEmojiInput.getText()));
+        draft.putInt("presence", binding.presenceToggle.getCheckedButtonId());
+        draft.putInt("expiry", binding.expiryToggle.getCheckedButtonId());
+        uiState.draft(draft);
+        super.onSaveInstanceState(out);
     }
 
     private void loadStatus() {
@@ -76,8 +96,8 @@ public class CustomStatusActivity extends AppCompatActivity {
                 api.updateStatus(new ZoloApi.StatusUpdate(text, emoji, presence, expiresAt));
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, clear ? R.string.tv1_status_cleared : R.string.tv1_status_saved,
-                            Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, clear ? R.string.tv1_status_cleared : R.string.tv1_status_saved,
+                            InAppNotice.LENGTH_SHORT).show();
                     finish();
                 });
             } catch (IOException error) {
@@ -136,9 +156,8 @@ public class CustomStatusActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!isUsable()) return;
             setBusy(false);
-            Toast.makeText(this, error.getMessage() == null
-                            ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                    InAppNotice.LENGTH_LONG).show();
         });
     }
 

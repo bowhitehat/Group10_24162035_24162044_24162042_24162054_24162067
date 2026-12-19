@@ -3,6 +3,7 @@
     <string name="tv1_security_phone_unlinked">☎  No phone number linked</string>
     <string name="tv1_security_email_unlinked">✉  No email linked</string>
     <string name="tv1_security_no_devices">No signed in devices</string>
+    <string name="tv1_security_offline_devices">No network signal — cannot load device list</string>
     <string name="tv1_security_device_default">Zolo device</string>
     <string name="tv1_security_this_device_active">This device • active</string>
     <string name="tv1_security_last_active">Last active: %1$s</string>

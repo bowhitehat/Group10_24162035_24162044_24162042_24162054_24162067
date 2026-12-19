@@ -22,8 +22,8 @@
     <string name="content_decline_friend">Từ chối lời mời kết bạn</string>
     <string name="friends_empty">Chưa có bạn bè</string>
     <string name="friend_requests_empty">Không có lời mời kết bạn mới</string>
-    <string name="friends_load_failed">Không tải được danh bạ từ backend</string>
-    <string name="backend_unavailable">Không kết nối được backend. Hãy chạy server cổng 3000.</string>
+    <string name="friends_load_failed">Không có tín hiệu mạng</string>
+    <string name="backend_unavailable">Không có tín hiệu mạng</string>
     <string name="chat_no_messages">Chưa có tin nhắn nào</string>
     <string name="chat_send">Gửi</string>
     <string name="chat_input_hint">Nhập tin nhắn...</string>
@@ -171,4 +171,8 @@
     <string name="profile_photo_hint">Chụm hai ngón tay hoặc chạm hai lần để phóng to</string>
     <string name="profile_photo_zoom_in">Phóng to</string>
     <string name="profile_photo_zoom_out">Thu nhỏ</string>
+    <string name="chat_offline_cached">Không kết nối được máy chủ. Đang hiển thị dữ liệu đã lưu trên máy.</string>
+    <string name="chat_offline_no_cache">Không kết nối được máy chủ và chưa có tin nhắn lưu trên máy cho cuộc trò chuyện này.</string>
+    <string name="chat_offline_pin_locked">Lịch sử đang khóa bằng PIN. Kết nối máy chủ và nhập PIN để đồng bộ tin nhắn cũ.</string>
+    <string name="conversations_offline_empty">Không kết nối được máy chủ. Tài khoản này chưa có hội thoại lưu trên máy.</string>
 </resources>

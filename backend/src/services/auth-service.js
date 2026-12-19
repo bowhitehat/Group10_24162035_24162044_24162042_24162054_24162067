@@ -299,7 +299,9 @@ export class AuthService {
       expiresAt,
       requestIp,
     });
-    await this.otpProvider.send({
+    const demo = this.config.env !== 'production' && purpose === 'LOGIN'
+      && (this.config.otp.demoUserIds ?? []).includes(Number(userId));
+    if (!demo) await this.otpProvider.send({
       channel,
       destination,
       code,
@@ -309,7 +311,7 @@ export class AuthService {
     return {
       accepted: true,
       expiresInSeconds: this.config.otp.ttlMinutes * 60,
-      ...(this.config.otp.devEcho ? { devOtp: code } : {}),
+      ...((demo || this.config.otp.devEcho) ? { devOtp: code } : {}),
     };
   }
 

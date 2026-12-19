@@ -176,13 +176,19 @@ public class ConversationListActivity extends AppCompatActivity {
                         allConversations = convs;
                         filterConversations(searchInput.getText().toString().trim());
                     }
+                    emptyText.setText(R.string.conversation_empty);
                     swipeRefresh.setRefreshing(false);
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     swipeRefresh.setRefreshing(false);
-                    Toast.makeText(this, R.string.conversations_load_failed, Toast.LENGTH_SHORT).show();
+                    if (e instanceof CollaborationApi.ApiException || e instanceof ZoloApi.ApiException) {
+                        InAppNotice.makeText(this, e.getMessage(), InAppNotice.LENGTH_LONG).show();
+                    } else {
+                        emptyText.setText(R.string.conversations_offline_empty);
+                        InAppNotice.makeText(this, R.string.chat_offline_cached, InAppNotice.LENGTH_LONG).show();
+                    }
                 });
             }
         });

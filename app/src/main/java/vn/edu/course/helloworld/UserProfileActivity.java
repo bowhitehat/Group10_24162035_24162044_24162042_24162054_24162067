@@ -87,8 +87,8 @@ public class UserProfileActivity extends AppCompatActivity {
                     runOnUiThread(() -> {
                         if (!isUsable()) return;
                         binding.messageButton.setEnabled(true);
-                        Toast.makeText(this, getString(R.string.tv1_profile_chat_failed,
-                                e.getMessage()), Toast.LENGTH_SHORT).show();
+                        InAppNotice.makeText(this, getString(R.string.tv1_profile_chat_failed,
+                                UiUtils.userMessage(this, e)), InAppNotice.LENGTH_SHORT).show();
                     });
                 }
             });
@@ -110,38 +110,55 @@ public class UserProfileActivity extends AppCompatActivity {
                     binding.messageButton.setEnabled(profile.isFriend);
                 });
             } catch (IOException error) {
+                Tv1OfflineCache tv1Cache = new Tv1OfflineCache(this, api.getAccessToken());
+                ZoloApi.UserDto cachedUser = tv1Cache.findUser(userId);
                 ChatCacheRepository cache = new ChatCacheRepository(this, api.getAccessToken());
                 ChatCacheRepository.IO.execute(() -> {
                     ChatApi.ConversationDto stored = cache.directConversation(userId);
                     runOnUiThread(() -> {
                         if (!isUsable()) return;
-                        if (stored == null) {
-                            Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                        ZoloApi.UserDto fallback = cachedUser;
+                        if (fallback == null && stored != null) {
+                            fallback = new ZoloApi.UserDto();
+                            fallback.id = userId;
+                            fallback.displayName = stored.displayName();
+                            if (!stored.otherMembers.isEmpty()) {
+                                ChatApi.MemberDto member = stored.otherMembers.get(0);
+                                fallback.username = member.username;
+                                fallback.avatarUrl = member.avatarUrl;
+                            }
+                            if (fallback.username == null) fallback.username = "";
+                        }
+                        if (fallback == null) {
+                            InAppNotice.makeText(this, UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
                             finish();
                             return;
                         }
-                        ZoloApi.UserDto cachedProfile = new ZoloApi.UserDto();
-                        cachedProfile.id = userId;
-                        cachedProfile.displayName = stored.displayName();
-                        if (!stored.otherMembers.isEmpty()) {
-                            ChatApi.MemberDto member = stored.otherMembers.get(0);
-                            cachedProfile.username = member.username;
-                            cachedProfile.avatarUrl = member.avatarUrl;
+                        loadedProfile = fallback;
+                        bindProfile(fallback);
+                        if (cachedUser == null) {
+                            binding.profileRelationship.setVisibility(View.GONE);
                         }
-                        if (cachedProfile.username == null) cachedProfile.username = "";
-                        loadedProfile = cachedProfile;
-                        bindProfile(cachedProfile);
-                        binding.profileRelationship.setVisibility(View.GONE);
                         binding.safetyActions.setVisibility(View.GONE);
                         binding.profileMutualFriends.setVisibility(View.GONE);
-                        binding.messageButton.setEnabled(true);
+                        binding.messageButton.setEnabled(fallback.isFriend || stored != null);
                     });
                 });
             }
         });
     }
 
+    private boolean restoredDialog;
+
     private void bindProfile(ZoloApi.UserDto profile) {
+        if (!restoredDialog && loadedProfile != null) {
+            restoredDialog = true;
+            String key = Tv1DialogState.get(this).key;
+            if ("showBlockDialog".equals(key)) showBlockDialog();
+            else if ("showReportCategories".equals(key)) showReportCategories();
+            else if ("showReportDetails".equals(key) && Tv1DialogState.get(this).payload != null)
+                showReportDetails((String) Tv1DialogState.get(this).payload[0]);
+        }
         binding.profileDisplayName.setText(profile.displayName);
         binding.profileUsername.setText(getString(R.string.tv1_profile_handle_presence,
                 profile.username, presenceLabel(profile)));
@@ -196,7 +213,7 @@ public class UserProfileActivity extends AppCompatActivity {
         reason.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         reason.setPadding(padding, padding / 2, padding, padding / 2);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showBlockDialog", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_profile_block_question,
                         displayName(loadedProfile)))
                 .setMessage(getString(R.string.tv1_profile_block_warning))
@@ -204,7 +221,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 .setNegativeButton(getString(R.string.tv1_cancel), null)
                 .setPositiveButton(getString(R.string.tv1_block), (dialog, which) -> blockUser(
                         UiUtils.text(reason.getText())))
-                .show();
+                );
     }
 
     private void blockUser(String reason) {
@@ -214,7 +231,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 api.blockUser(userId, reason.isEmpty() ? null : reason);
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, getString(R.string.tv1_profile_blocked), Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_profile_blocked), InAppNotice.LENGTH_SHORT).show();
                     setResult(RESULT_OK);
                     finish();
                 });
@@ -228,15 +245,16 @@ public class UserProfileActivity extends AppCompatActivity {
         if (loadedProfile == null) return;
         String[] labels = {getString(R.string.tv1_profile_report_spam), getString(R.string.tv1_profile_report_impersonation), getString(R.string.tv1_profile_report_harassment), getString(R.string.tv1_profile_report_other)};
         String[] values = {"SPAM", "IMPERSONATION", "HARASSMENT", "OTHER"};
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showReportCategories", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_profile_report_question,
                         displayName(loadedProfile)))
                 .setItems(labels, (dialog, which) -> showReportDetails(values[which]))
                 .setNegativeButton(getString(R.string.tv1_cancel), null)
-                .show();
+                );
     }
 
     private void showReportDetails(String category) {
+        Tv1DialogState.get(this).payload = new Object[]{category};
         EditText details = new EditText(this);
         details.setHint(getString(R.string.tv1_profile_report_details_hint));
         details.setMinLines(3);
@@ -244,13 +262,13 @@ public class UserProfileActivity extends AppCompatActivity {
         details.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         details.setPadding(padding, padding / 2, padding, padding / 2);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showReportDetails", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_profile_report_info))
                 .setView(details)
                 .setNegativeButton(getString(R.string.tv1_profile_back), (dialog, which) -> showReportCategories())
                 .setPositiveButton(getString(R.string.tv1_profile_send_report), (dialog, which) -> reportUser(
                         category, UiUtils.text(details.getText())))
-                .show();
+                );
     }
 
     private void reportUser(String category, String details) {
@@ -261,7 +279,7 @@ public class UserProfileActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setSafetyEnabled(true);
-                    Toast.makeText(this, getString(R.string.tv1_profile_report_sent), Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_profile_report_sent), InAppNotice.LENGTH_LONG).show();
                 });
             } catch (IOException error) {
                 showActionError(error);
@@ -273,9 +291,8 @@ public class UserProfileActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!isUsable()) return;
             setSafetyEnabled(true);
-            Toast.makeText(this, error.getMessage() == null
-                    ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                    InAppNotice.LENGTH_LONG).show();
         });
     }
 

@@ -78,6 +78,14 @@ public class SettingsActivity extends AppCompatActivity {
         if ("main".equals(page) && profileNameView != null) loadProfile();
     }
 
+    @Override protected void onPostCreate(@Nullable Bundle state) {
+        super.onPostCreate(state);
+        String dialog = Tv1DialogState.get(this).key;
+        if ("confirmClearCache".equals(dialog)) confirmClearCache();
+        if ("chooseTheme".equals(dialog)) chooseTheme();
+        if ("chooseLanguage".equals(dialog)) chooseLanguage();
+    }
+
     private void buildScreen() {
         ActivitySettingsBinding binding = ActivitySettingsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
@@ -233,7 +241,7 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void confirmClearCache() {
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "confirmClearCache", new MaterialAlertDialogBuilder(this)
                 .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_111)))
                 .setMessage(SettingsText.get(this, getString(R.string.tv1_settings_label_112)))
                 .setNegativeButton(SettingsText.get(this, getString(R.string.tv1_settings_label_113)), null)
@@ -242,11 +250,11 @@ public class SettingsActivity extends AppCompatActivity {
                     clearChildren(getExternalCacheDir());
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
-                        Toast.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_115)), Toast.LENGTH_SHORT).show();
+                        InAppNotice.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_115)), InAppNotice.LENGTH_SHORT).show();
                         content.removeAllViews();
                         showStorage();
                     });
-                })).show();
+                })));
     }
 
     private void showNotifications() {
@@ -429,7 +437,7 @@ public class SettingsActivity extends AppCompatActivity {
                 SettingsText.get(this, getString(R.string.tv1_settings_label_104)), SettingsText.get(this, getString(R.string.tv1_settings_label_105))};
         String current = SettingsPreferences.getString(this, SettingsPreferences.THEME_MODE, "system");
         int selected = java.util.Arrays.asList(values).indexOf(current);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "chooseTheme", new MaterialAlertDialogBuilder(this)
                 .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_98)))
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     SettingsPreferences.putString(this, SettingsPreferences.THEME_MODE, values[which]);
@@ -438,7 +446,7 @@ public class SettingsActivity extends AppCompatActivity {
                             ? AppCompatDelegate.MODE_NIGHT_NO : which == 2
                             ? AppCompatDelegate.MODE_NIGHT_YES
                             : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-                }).show();
+                }));
     }
 
     private void chooseLanguage() {
@@ -446,14 +454,14 @@ public class SettingsActivity extends AppCompatActivity {
         String[] labels = {"Tiếng Việt", "English"};
         String current = SettingsPreferences.getString(this, SettingsPreferences.LANGUAGE, "vi");
         int selected = "en".equals(current) ? 1 : 0;
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "chooseLanguage", new MaterialAlertDialogBuilder(this)
                 .setTitle(SettingsText.get(this, getString(R.string.tv1_settings_label_102)))
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     SettingsPreferences.putString(this, SettingsPreferences.LANGUAGE, values[which]);
                     dialog.dismiss();
                     AppCompatDelegate.setApplicationLocales(
                             LocaleListCompat.forLanguageTags(values[which]));
-                }).show();
+                }));
     }
 
     private void showAbout() {
@@ -479,8 +487,8 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void exportMessages(Uri destination) {
-        Toast.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_41)),
-                Toast.LENGTH_SHORT).show();
+        InAppNotice.makeText(this, SettingsText.get(this, getString(R.string.tv1_settings_label_41)),
+                InAppNotice.LENGTH_SHORT).show();
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi chat = new ChatApi(UiUtils.apiUrl(this), ZoloApi.get(this));
@@ -513,12 +521,12 @@ public class SettingsActivity extends AppCompatActivity {
                     }
                     writer.flush();
                 }
-                runOnUiThread(() -> Toast.makeText(this,
-                        SettingsText.get(this, getString(R.string.tv1_settings_label_45)), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> InAppNotice.makeText(this,
+                        SettingsText.get(this, getString(R.string.tv1_settings_label_45)), InAppNotice.LENGTH_LONG).show());
             } catch (Exception error) {
-                runOnUiThread(() -> Toast.makeText(this,
+                runOnUiThread(() -> InAppNotice.makeText(this,
                         SettingsText.get(this, getString(R.string.tv1_settings_label_46)) + error.getMessage(),
-                        Toast.LENGTH_LONG).show());
+                        InAppNotice.LENGTH_LONG).show());
             }
         });
     }
@@ -589,8 +597,8 @@ public class SettingsActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 accountActionInProgress = false;
                 if (!switched) {
-                    Toast.makeText(this, SettingsText.get(this,
-                            getString(R.string.tv1_settings_label_35)), Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, SettingsText.get(this,
+                            getString(R.string.tv1_settings_label_35)), InAppNotice.LENGTH_LONG).show();
                     return;
                 }
                 cacheProfile(account.displayName, account.username);
@@ -638,7 +646,8 @@ public class SettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     accountActionInProgress = false;
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                            InAppNotice.LENGTH_LONG).show();
                 });
             }
         });

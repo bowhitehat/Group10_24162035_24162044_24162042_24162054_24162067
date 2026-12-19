@@ -128,7 +128,7 @@ public class HistoryPinActivity extends AppCompatActivity {
                 HistoryPinState.save(this, token, state);
                 runOnUiThread(() -> {
                     if (!current()) return;
-                    android.widget.Toast.makeText(this, R.string.history_pin_success, android.widget.Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.history_pin_success, InAppNotice.LENGTH_LONG).show();
                     ChatOutboxManager.request(this, new ChatCacheRepository(this, api.getAccessToken()), api, generation);
                     setResult(RESULT_OK);
                     finish();

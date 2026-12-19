@@ -28,6 +28,7 @@ public class AddFriendActivity extends AppCompatActivity {
 
     public static final String EXTRA_PHONE_TAB = "phone_tab";
     private ActivityAddFriendBinding binding;
+    private FriendSearchViewModel uiState;
     private ZoloApi api;
     private ZoloApi.UserDto selectedUser;
     private ZoloApi.ProfileLinkDto currentProfileLink;
@@ -44,7 +45,7 @@ public class AddFriendActivity extends AppCompatActivity {
     private final ActivityResultLauncher<ScanOptions> qrScanner =
             registerForActivityResult(new ScanContract(), result -> {
                 if (result.getContents() == null) {
-                    Toast.makeText(this, getString(R.string.tv1_scanner_closed), Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_scanner_closed), InAppNotice.LENGTH_SHORT).show();
                     return;
                 }
                 String invite = SpaceInviteLink.tokenFrom(result.getContents());
@@ -59,8 +60,8 @@ public class AddFriendActivity extends AppCompatActivity {
                     return;
                 }
                 if (username == null) {
-                    Toast.makeText(this, getString(R.string.tv1_invalid_qr),
-                            Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_invalid_qr),
+                            InAppNotice.LENGTH_LONG).show();
                     return;
                 }
                 searchUser(username, "QR", true);
@@ -69,6 +70,9 @@ public class AddFriendActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        uiState = new androidx.lifecycle.ViewModelProvider(this).get(FriendSearchViewModel.class);
+        selectedUser = uiState.user;
+        selectedSource = uiState.source;
         api = ZoloApi.get(this);
         if (!api.hasSession()) {
             openLogin();
@@ -83,6 +87,7 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.backButton.setOnClickListener(view -> finish());
         binding.addFriendTabs.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
+            uiState.tab = checkedId;
             boolean qr = checkedId == R.id.qrTabButton;
             boolean phone = checkedId == R.id.phoneTabButton;
             binding.phoneContent.setVisibility(phone ? View.VISIBLE : View.GONE);
@@ -91,7 +96,7 @@ public class AddFriendActivity extends AppCompatActivity {
                     checkedId == R.id.usernameTabButton ? View.VISIBLE : View.GONE);
         });
 
-        if (getIntent().getBooleanExtra(EXTRA_PHONE_TAB, false)) {
+        if (uiState.tab == 0 && getIntent().getBooleanExtra(EXTRA_PHONE_TAB, false)) {
             binding.addFriendTabs.check(R.id.phoneTabButton);
         }
 
@@ -102,6 +107,15 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.pickContactButton.setOnClickListener(view -> pickContact());
         binding.searchUsernameButton.setOnClickListener(view -> searchUsername());
         binding.sendFriendRequestButton.setOnClickListener(view -> showRequestDialog());
+        if (uiState.tab != 0) binding.addFriendTabs.check(uiState.tab);
+        if (selectedUser != null) showPhoneResult(selectedUser);
+    }
+
+    @Override protected void onPostCreate(@Nullable Bundle state) {
+        super.onPostCreate(state);
+        String dialog = Tv1DialogState.get(this).key;
+        if ("showRequestDialog".equals(dialog)) showRequestDialog();
+        if ("rotateProfileLink".equals(dialog)) rotateProfileLink();
     }
 
     private void renderOwnQr() {
@@ -120,7 +134,8 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> bindProfileLink(link));
             } catch (IOException error) {
                 runOnUiThread(() -> {
-                    if (isUsable()) Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    if (isUsable()) InAppNotice.makeText(this,
+                            UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -137,7 +152,7 @@ public class AddFriendActivity extends AppCompatActivity {
 
     private void shareProfile() {
         if (currentProfileLink == null) {
-            Toast.makeText(this, getString(R.string.tv1_qr_pending), Toast.LENGTH_SHORT).show();
+            InAppNotice.makeText(this, getString(R.string.tv1_qr_pending), InAppNotice.LENGTH_SHORT).show();
             return;
         }
         Intent share = new Intent(Intent.ACTION_SEND);
@@ -148,7 +163,7 @@ public class AddFriendActivity extends AppCompatActivity {
     }
 
     private void rotateProfileLink() {
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "rotateProfileLink", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_renew_question))
                 .setMessage(getString(R.string.tv1_renew_warning))
                 .setNegativeButton(getString(R.string.tv1_cancel), null)
@@ -161,7 +176,7 @@ public class AddFriendActivity extends AppCompatActivity {
                                 if (!isUsable()) return;
                                 setBusy(false);
                                 bindProfileLink(link);
-                                Toast.makeText(this, getString(R.string.tv1_renew_done), Toast.LENGTH_SHORT).show();
+                                InAppNotice.makeText(this, getString(R.string.tv1_renew_done), InAppNotice.LENGTH_SHORT).show();
                             });
                         } catch (IOException error) {
                             showApiError(error instanceof ZoloApi.ApiException
@@ -169,7 +184,7 @@ public class AddFriendActivity extends AppCompatActivity {
                                     : new ZoloApi.ApiException(0, "NETWORK", getString(R.string.backend_unavailable)));
                         }
                     });
-                }).show();
+                }));
     }
 
     private void bindProfileLink(ZoloApi.ProfileLinkDto link) {
@@ -190,7 +205,9 @@ public class AddFriendActivity extends AppCompatActivity {
                     if (!isUsable()) return;
                     setBusy(false);
                     selectedUser = user;
+                    uiState.user = selectedUser;
                     selectedSource = "QR";
+                    uiState.source = selectedSource;
                     showRequestDialog();
                 });
             } catch (ZoloApi.ApiException error) {
@@ -199,7 +216,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -211,6 +228,7 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.phoneSearchLayout.setError(null);
         binding.phoneResultCard.setVisibility(View.GONE);
         selectedUser = null;
+                    uiState.user = selectedUser;
         if (digits.length() < 9) {
             binding.phoneSearchLayout.setError(getString(R.string.tv1_phone_min_digits));
             return;
@@ -251,7 +269,7 @@ public class AddFriendActivity extends AppCompatActivity {
             String phone = cursor.getString(1);
             findContactOrInvite(name, phone);
         } catch (Exception error) {
-            Toast.makeText(this, getString(R.string.tv1_contact_read_failed), Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, getString(R.string.tv1_contact_read_failed), InAppNotice.LENGTH_LONG).show();
         }
     }
 
@@ -268,7 +286,9 @@ public class AddFriendActivity extends AppCompatActivity {
                     else {
                         binding.addFriendTabs.check(R.id.phoneTabButton);
                         selectedUser = results.get(0);
+                    uiState.user = selectedUser;
                         selectedSource = "CONTACT_SYNC";
+                    uiState.source = selectedSource;
                         showPhoneResult(selectedUser);
                     }
                 });
@@ -276,7 +296,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -315,10 +335,10 @@ public class AddFriendActivity extends AppCompatActivity {
                     setBusy(false);
                     if (match == null) {
                         if (confirmImmediately) {
-                            Toast.makeText(this, "QR".equals(source)
+                            InAppNotice.makeText(this, "QR".equals(source)
                                             ? getString(R.string.tv1_qr_not_found)
                                             : getString(R.string.tv1_username_not_found),
-                                    Toast.LENGTH_LONG).show();
+                                    InAppNotice.LENGTH_LONG).show();
                         } else {
                             binding.phoneSearchLayout.setError(
                                     getString(R.string.tv1_phone_not_found));
@@ -326,7 +346,9 @@ public class AddFriendActivity extends AppCompatActivity {
                         return;
                     }
                     selectedUser = match;
+                    uiState.user = selectedUser;
                     selectedSource = source;
+                    uiState.source = selectedSource;
                     if (confirmImmediately) showRequestDialog();
                     else showPhoneResult(match);
                 });
@@ -336,7 +358,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -350,6 +372,8 @@ public class AddFriendActivity extends AppCompatActivity {
     }
 
     private void showPhoneResult(ZoloApi.UserDto user) {
+        uiState.user = user;
+        uiState.source = selectedSource;
         String name = displayName(user);
         binding.phoneResultAvatar.setText(ProfileFormatter.initials(name));
         binding.phoneResultAvatarImage.setImageUrl(user.avatarUrl);
@@ -374,14 +398,14 @@ public class AddFriendActivity extends AppCompatActivity {
         messageInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(200)});
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         messageInput.setPadding(padding, padding / 2, padding, padding / 2);
-        new MaterialAlertDialogBuilder(this)
+        Tv1DialogState.show(this, "showRequestDialog", new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_add_with, displayName(user)))
                 .setMessage(getString(R.string.tv1_request_note, user.username))
                 .setView(messageInput)
                 .setNegativeButton(getString(R.string.tv1_cancel), null)
                 .setPositiveButton(getString(R.string.tv1_send_request), (dialog, which) ->
                         sendSelectedRequest(UiUtils.text(messageInput.getText())))
-                .show();
+                );
     }
 
     private void sendSelectedRequest(String message) {
@@ -399,9 +423,9 @@ public class AddFriendActivity extends AppCompatActivity {
                     setBusy(false);
                     binding.sendFriendRequestButton.setText(getString(R.string.tv1_sent));
                     binding.sendFriendRequestButton.setEnabled(false);
-                    Toast.makeText(this,
+                    InAppNotice.makeText(this,
                             getString(R.string.tv1_request_sent_to, displayName(target)),
-                            Toast.LENGTH_SHORT).show();
+                            InAppNotice.LENGTH_SHORT).show();
                 });
             } catch (ZoloApi.ApiException error) {
                 showApiError(error);
@@ -409,7 +433,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     setBusy(false);
-                    Toast.makeText(this, R.string.backend_unavailable, Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, R.string.backend_unavailable, InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -420,7 +444,7 @@ public class AddFriendActivity extends AppCompatActivity {
             if (!isUsable()) return;
             setBusy(false);
             if (error.status == 401 || !api.hasSession()) openLogin();
-            else Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+            else InAppNotice.makeText(this, UiUtils.userMessage(this, error), InAppNotice.LENGTH_LONG).show();
         });
     }
 

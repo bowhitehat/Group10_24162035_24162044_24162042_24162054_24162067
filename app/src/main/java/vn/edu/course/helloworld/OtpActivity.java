@@ -35,12 +35,14 @@ public class OtpActivity extends AppCompatActivity {
     private ActivityOtpBinding binding;
     private EditText[] digits;
     private String demoOtp;
+    private OtpUiViewModel uiState;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int secondsRemaining = 60;
 
     private final Runnable countdown = new Runnable() {
         @Override
         public void run() {
+            secondsRemaining = uiState.remaining();
             if (secondsRemaining > 0) {
                 binding.resendButton.setText(getString(R.string.tv1_otp_resend_in,
                         secondsRemaining));
@@ -61,8 +63,12 @@ public class OtpActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         UiUtils.applyEdgeToEdge(this, binding.getRoot());
 
+        uiState = new androidx.lifecycle.ViewModelProvider(this).get(OtpUiViewModel.class);
         String backendOtp = getIntent().getStringExtra(EXTRA_DEV_OTP);
         if (backendOtp != null && backendOtp.matches("\\d{6}")) demoOtp = backendOtp;
+        if (uiState.initialized) demoOtp = uiState.demoOtp;
+        else { uiState.demoOtp = demoOtp; uiState.initialized = true; }
+        secondsRemaining = uiState.remaining();
         updateDemoCodeButton();
 
         String flow = getIntent().getStringExtra(EXTRA_FLOW);
@@ -265,18 +271,20 @@ public class OtpActivity extends AppCompatActivity {
                     if (!isUsable()) return;
                     demoOtp = result.devOtp != null && result.devOtp.matches("\\d{6}")
                             ? result.devOtp : null;
+                    uiState.demoOtp = demoOtp;
                     updateDemoCodeButton();
+                    uiState.resetCooldown();
                     secondsRemaining = 60;
                     handler.removeCallbacks(countdown);
                     handler.post(countdown);
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, getString(R.string.tv1_otp_resent), Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_otp_resent), InAppNotice.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, error.getMessage(), InAppNotice.LENGTH_LONG).show();
                 });
             }
         });
@@ -294,18 +302,20 @@ public class OtpActivity extends AppCompatActivity {
                     if (!isUsable()) return;
                     demoOtp = result.devOtp != null && result.devOtp.matches("\\d{6}")
                             ? result.devOtp : null;
+                    uiState.demoOtp = demoOtp;
                     updateDemoCodeButton();
+                    uiState.resetCooldown();
                     secondsRemaining = 60;
                     handler.removeCallbacks(countdown);
                     handler.post(countdown);
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, getString(R.string.tv1_otp_resent), Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_otp_resent), InAppNotice.LENGTH_SHORT).show();
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
                     binding.resendButton.setEnabled(true);
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    InAppNotice.makeText(this, error.getMessage(), InAppNotice.LENGTH_LONG).show();
                 });
             }
         });

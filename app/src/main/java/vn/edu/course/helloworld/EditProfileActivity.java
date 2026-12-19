@@ -194,8 +194,8 @@ public class EditProfileActivity extends AppCompatActivity {
                         .apply();
                 runOnUiThread(() -> {
                     if (!isUsable()) return;
-                    Toast.makeText(this, getString(R.string.tv1_profile_updated),
-                            Toast.LENGTH_SHORT).show();
+                    InAppNotice.makeText(this, getString(R.string.tv1_profile_updated),
+                            InAppNotice.LENGTH_SHORT).show();
                     finish();
                 });
             } catch (IOException error) {
@@ -276,7 +276,7 @@ public class EditProfileActivity extends AppCompatActivity {
             else binding.editCoverImage.setDraftBitmap(image);
         } catch (IOException error) {
             if (avatar) avatarDraftPath = null; else coverDraftPath = null;
-            Toast.makeText(this, R.string.profile_draft_missing, Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, R.string.profile_draft_missing, InAppNotice.LENGTH_LONG).show();
         }
     }
 
@@ -316,9 +316,8 @@ public class EditProfileActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (!isUsable()) return;
             setBusy(false);
-            Toast.makeText(this, error.getMessage() == null
-                            ? getString(R.string.backend_unavailable) : error.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            InAppNotice.makeText(this, UiUtils.userMessage(this, error),
+                    InAppNotice.LENGTH_LONG).show();
         });
     }
 

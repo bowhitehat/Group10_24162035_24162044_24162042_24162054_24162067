@@ -22,8 +22,8 @@
     <string name="content_decline_friend">Decline friend request</string>
     <string name="friends_empty">No friends yet</string>
     <string name="friend_requests_empty">No new friend requests</string>
-    <string name="friends_load_failed">Could not load contacts from the server</string>
-    <string name="backend_unavailable">Cannot connect to the server. Start it on port 3000.</string>
+    <string name="friends_load_failed">No network signal</string>
+    <string name="backend_unavailable">No network signal</string>
     <string name="chat_no_messages">No messages yet</string>
     <string name="chat_send">Send</string>
     <string name="chat_input_hint">Type a message…</string>
@@ -171,4 +171,8 @@
     <string name="profile_photo_hint">Pinch or double-tap to zoom</string>
     <string name="profile_photo_zoom_in">Zoom in</string>
     <string name="profile_photo_zoom_out">Zoom out</string>
+    <string name="chat_offline_cached">Cannot reach the server. Showing data saved on this device.</string>
+    <string name="chat_offline_no_cache">Cannot reach the server. No messages are saved on this device for this conversation yet.</string>
+    <string name="chat_offline_pin_locked">History is locked with a PIN. Connect to the server and enter your PIN to sync older messages.</string>
+    <string name="conversations_offline_empty">Cannot reach the server. No conversations are saved on this device for this account yet.</string>
 </resources>

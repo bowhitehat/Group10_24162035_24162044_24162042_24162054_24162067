@@ -1997,7 +1997,13 @@ public class ChatActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (adapter.getItemCount() == 0) {
-                        Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                        if (error instanceof CollaborationApi.ApiException || error instanceof ZoloApi.ApiException) {
+                            InAppNotice.makeText(this, error.getMessage(), InAppNotice.LENGTH_LONG).show();
+                        } else {
+                            InAppNotice.makeText(this, HistoryPinState.locked(this, zoloApi.getAccessToken())
+                                    ? R.string.chat_offline_pin_locked : R.string.chat_offline_no_cache,
+                                    InAppNotice.LENGTH_LONG).show();
+                        }
                     }
                 });
             }
