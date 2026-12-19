@@ -550,4 +550,6 @@
     <string name="us_tab_members">Thành viên</string>
     <string name="us_operation_interrupted">Tác vụ trước đã bị gián đoạn. Dữ liệu đã được tải lại; hãy kiểm tra kết quả trước khi thử lại.</string>
     <string name="us_reopen_dialog">Màn hình đã được tạo lại. Hãy mở lại hộp thoại để tiếp tục.</string>
+    <string name="us_channel_marker">"#"</string>
+    <string name="us_private_channel_label">"🔒 %1$s"</string>
 </resources>

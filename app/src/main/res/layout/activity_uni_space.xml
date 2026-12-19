@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="@color/us_background">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="64dp"
+    <LinearLayout android:layout_width="match_parent" android:layout_height="@dimen/us_header_height"
         android:orientation="horizontal" android:gravity="center_vertical" android:background="@color/us_panel"
         android:paddingEnd="8dp">
         <ImageButton android:id="@+id/spaceBack" android:layout_width="48dp" android:layout_height="48dp"
@@ -51,7 +51,7 @@
             </ScrollView>
         </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp"
+    <LinearLayout android:layout_width="match_parent" android:layout_height="@dimen/us_profile_height"
         android:background="@color/us_panel" android:orientation="horizontal" android:gravity="center_vertical"
         android:paddingHorizontal="16dp">
         <TextView android:id="@+id/spaceProfileAvatar" android:layout_width="34dp" android:layout_height="34dp"

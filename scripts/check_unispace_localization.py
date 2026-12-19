@@ -47,7 +47,7 @@ def main():
             value=node.get(android+attr,"")
             assert not value or value.startswith("@string/"), f"Hardcoded XML {attr}: {value}"
     pairs=[(f"us_{fg}",f"us_{bg}") for fg in ("text","muted") for bg in ("background","panel","surface","raised")]
-    pairs += [("us_on_accent","us_accent"),("us_accent_text","us_surface"),("us_accent_text","us_panel"),
+    pairs += [("us_on_accent","us_accent"),("us_accent_text","us_surface"),("us_accent_text","us_panel"), ("us_accent_text","us_raised"),
               ("us_danger","us_danger_surface"),("us_danger","us_raised")]
     base=colors("values")
     for mode,palette in (("light",base),("dark",{**base,**colors("values-night")})):

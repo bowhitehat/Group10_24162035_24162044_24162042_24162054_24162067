@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginBottom="6dp" android:orientation="horizontal"
+    android:gravity="center_vertical" android:background="@drawable/us_bg_channel"
+    android:minHeight="64dp" android:paddingHorizontal="12dp" android:paddingVertical="9dp">
+    <TextView android:layout_width="32dp" android:layout_height="32dp"
+        android:layout_marginEnd="10dp" android:background="@drawable/us_bg_badge"
+        android:gravity="center" android:importantForAccessibility="no"
+        android:text="@string/us_channel_marker" android:textColor="@color/us_accent_text" android:textSize="17sp" android:textStyle="bold"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView android:id="@+id/channelName" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/us_text" android:textSize="15sp" android:textStyle="bold"
+            android:maxLines="2" android:ellipsize="end"/>
+        <TextView android:id="@+id/channelDescription" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:textColor="@color/us_muted"
+            android:textSize="13sp" android:maxLines="2" android:ellipsize="end"/>
+        <TextView android:id="@+id/channelAccess" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="3dp" android:textColor="@color/us_accent_text" android:textSize="12sp"/>
+    </LinearLayout>
+    <androidx.appcompat.widget.AppCompatImageView android:layout_width="18dp" android:layout_height="18dp"
+        android:layout_marginStart="8dp" android:src="@drawable/us_ic_chevron" app:tint="@color/us_accent_text"
+        android:importantForAccessibility="no"/>
+</LinearLayout>
