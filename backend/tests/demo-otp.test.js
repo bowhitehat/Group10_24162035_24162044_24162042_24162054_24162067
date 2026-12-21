@@ -17,8 +17,8 @@ describe('local demo OTP delivery', () => {
       destination: 'fixture@example.invalid', channel: 'EMAIL', purpose, requestIp: '127.0.0.1' });
     return { result, provider };
   }
-  it('returns a local demo code without emailing a demo mailbox', async () => {
-    const { result, provider } = await issue();
+  it.each(['LOGIN', 'RESET_PASSWORD', 'CHANGE_PHONE'])('returns demo OTP for %s without sending mail', async purpose => {
+    const { result, provider } = await issue({ purpose });
     expect(result.devOtp).toMatch(/^\d{6}$/);
     expect(provider.messages).toHaveLength(0);
   });

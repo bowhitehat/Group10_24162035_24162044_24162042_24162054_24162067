@@ -299,7 +299,7 @@ export class AuthService {
       expiresAt,
       requestIp,
     });
-    const demo = this.config.env !== 'production' && purpose === 'LOGIN'
+    const demo = this.config.env !== 'production' && purpose !== 'REGISTER'
       && (this.config.otp.demoUserIds ?? []).includes(Number(userId));
     if (!demo) await this.otpProvider.send({
       channel,
