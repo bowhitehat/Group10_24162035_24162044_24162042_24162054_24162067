@@ -35,6 +35,14 @@ final class ProfilePhotoViewer {
     }
 
     static void bind(AppCompatActivity activity, NetworkImageView source, int description) {
+        PhotoViewerViewModel state = new androidx.lifecycle.ViewModelProvider(activity).get(PhotoViewerViewModel.class);
+        activity.getLifecycle().addObserver(new DefaultLifecycleObserver() {
+            @Override public void onStart(LifecycleOwner owner) {
+                if (state.bitmap != null && state.description == description) {
+                    show(activity, new BitmapDrawable(activity.getResources(), state.bitmap), description);
+                }
+            }
+        });
         source.setContentDescription(activity.getString(description));
         source.setOnClickListener(v -> {
             if (!(source.getDrawable() instanceof BitmapDrawable) || activity.isFinishing()) return;
@@ -43,6 +51,9 @@ final class ProfilePhotoViewer {
     }
 
     private static void show(AppCompatActivity activity, BitmapDrawable photo, int description) {
+        PhotoViewerViewModel state = new androidx.lifecycle.ViewModelProvider(activity).get(PhotoViewerViewModel.class);
+        state.bitmap = photo.getBitmap();
+        state.description = description;
         Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
             @Override public void dismiss() {
                 // Record before removing the window; onDismiss is posted later.
@@ -76,6 +87,7 @@ final class ProfilePhotoViewer {
         ZoomImage image = new ZoomImage(activity);
         // A new drawable shares the immutable bitmap, but not the thumbnail's bounds.
         image.setImageBitmap(photo.getBitmap());
+        image.viewport = state;
         image.setContentDescription(activity.getString(description));
         root.addView(image, new LinearLayout.LayoutParams(-1, 0, 1));
         TextView hint = new TextView(activity);
@@ -94,10 +106,15 @@ final class ProfilePhotoViewer {
         root.addView(controls);
         dialog.setContentView(root);
         DefaultLifecycleObserver observer = new DefaultLifecycleObserver() {
-            @Override public void onStop(LifecycleOwner owner) { dialog.dismiss(); }
+            @Override public void onStop(LifecycleOwner owner) {
+                if (activity.isChangingConfigurations()) image.captureViewport();
+                else state.clear();
+                dialog.dismiss();
+            }
         };
         activity.getLifecycle().addObserver(observer);
         dialog.setOnDismissListener(d -> {
+            if (!activity.isChangingConfigurations()) state.clear();
             activity.getLifecycle().removeObserver(observer);
             image.setImageDrawable(null);
         });
@@ -127,6 +144,17 @@ final class ProfilePhotoViewer {
         private final ScaleGestureDetector pinch;
         private final GestureDetector gestures;
         private float zoom = 1;
+        private PhotoViewerViewModel viewport;
+        void captureViewport() {
+            if (viewport == null || getDrawable() == null) return;
+            Matrix inverse = new Matrix();
+            if (!transform.invert(inverse)) return;
+            float[] center = {getWidth() / 2f, getHeight() / 2f};
+            inverse.mapPoints(center);
+            viewport.zoom = zoom;
+            viewport.centerX = center[0] / getDrawable().getIntrinsicWidth();
+            viewport.centerY = center[1] / getDrawable().getIntrinsicHeight();
+        }
 
         ZoomImage(Context context) {
             super(context);
@@ -161,7 +189,15 @@ final class ProfilePhotoViewer {
             zoom = 1;
             transform.setRectToRect(new RectF(0, 0, getDrawable().getIntrinsicWidth(),
                     getDrawable().getIntrinsicHeight()), new RectF(0, 0, w, h), Matrix.ScaleToFit.CENTER);
-            setImageMatrix(transform);
+            if (viewport != null) {
+                zoom = viewport.zoom;
+                transform.postScale(zoom, zoom, w / 2f, h / 2f);
+                float[] center = {viewport.centerX * getDrawable().getIntrinsicWidth(),
+                        viewport.centerY * getDrawable().getIntrinsicHeight()};
+                transform.mapPoints(center);
+                transform.postTranslate(w / 2f - center[0], h / 2f - center[1]);
+            }
+            constrain();
         }
 
         void zoom(float factor, float x, float y) {

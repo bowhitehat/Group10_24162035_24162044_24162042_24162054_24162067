@@ -39,6 +39,9 @@ public class HomeActivity extends AppCompatActivity {
 
     private ActivityHomeBinding binding;
     private HomeUiViewModel uiState;
+    private EditText friendAliasInput;
+    private Spinner friendLabelInput;
+    private CheckBox friendFavoriteInput;
     private ZoloApi api;
     private ChatCacheRepository chatCache;
     private Tv1OfflineCache tv1Cache;
@@ -124,6 +127,7 @@ public class HomeActivity extends AppCompatActivity {
         renderDashboard();
         openPendingProfileLink();
         if ("confirmLogout".equals(Tv1DialogState.get(this).key)) confirmLogout();
+        if (uiState.editingFriend != null) showFriendPreferences(uiState.editingFriend);
     }
 
     private void openPendingProfileLink() {
@@ -186,6 +190,11 @@ public class HomeActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         if (binding != null) {
             outState.putInt(STATE_SECTION, binding.bottomNavigation.getSelectedItemId());
+        }
+        if (uiState != null && uiState.editingFriend != null && friendAliasInput != null) {
+            uiState.friendAlias = friendAliasInput.getText().toString();
+            uiState.friendLabel = friendLabelInput.getSelectedItemPosition();
+            uiState.friendFavorite = friendFavoriteInput.isChecked();
         }
         super.onSaveInstanceState(outState);
     }
@@ -400,6 +409,8 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void showFriendPreferences(ZoloApi.UserDto friend) {
+        boolean restoring = uiState.editingFriend != null && uiState.editingFriend.id == friend.id;
+        uiState.editingFriend = friend;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(20 * getResources().getDisplayMetrics().density);
@@ -407,7 +418,8 @@ public class HomeActivity extends AppCompatActivity {
 
         EditText aliasInput = new EditText(this);
         aliasInput.setHint(R.string.tv1_home_alias_hint);
-        aliasInput.setText(friend.alias);
+        aliasInput.setText(restoring ? uiState.friendAlias : friend.alias);
+        friendAliasInput = aliasInput;
         content.addView(aliasInput, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -419,24 +431,30 @@ public class HomeActivity extends AppCompatActivity {
         for (int index = 1; index < LABELS.length; index++) {
             if (LABELS[index].equals(friend.label)) selected = index;
         }
-        labelSpinner.setSelection(selected);
+        labelSpinner.setSelection(restoring ? uiState.friendLabel : selected);
+        friendLabelInput = labelSpinner;
         content.addView(labelSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         CheckBox favorite = new CheckBox(this);
         favorite.setText(R.string.tv1_home_favorite);
-        favorite.setChecked(friend.favorite);
+        favorite.setChecked(restoring ? uiState.friendFavorite : friend.favorite);
+        friendFavoriteInput = favorite;
         content.addView(favorite);
 
-        new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.tv1_home_manage_friend, displayName(friend)))
                 .setView(content)
                 .setNegativeButton(R.string.tv1_home_cancel, null)
-                .setPositiveButton(R.string.tv1_home_save, (dialog, which) -> updateFriendPreferences(
+                .setPositiveButton(R.string.tv1_home_save, (confirmedDialog, which) -> updateFriendPreferences(
                         friend.id, nullable(UiUtils.text(aliasInput.getText())),
                         LABELS[labelSpinner.getSelectedItemPosition()],
                         favorite.isChecked()))
-                .show();
+                .create();
+        dialog.setOnDismissListener(ignored -> {
+            if (!isChangingConfigurations()) uiState.editingFriend = null;
+        });
+        dialog.show();
     }
 
     private void updateFriendPreferences(long friendId, String alias, String label,

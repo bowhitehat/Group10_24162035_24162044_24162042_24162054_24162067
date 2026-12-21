@@ -22,6 +22,7 @@ public class HistoryPinActivity extends AppCompatActivity {
     private MaterialButton submit;
     private EditText pin, confirm, password, oldPin;
     private String action;
+    private HistoryPinViewModel model;
 
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
@@ -29,6 +30,7 @@ public class HistoryPinActivity extends AppCompatActivity {
         token = api.getAccessToken();
         generation = api.sessionGeneration();
         if (!api.hasSession()) { finish(); return; }
+        model = new androidx.lifecycle.ViewModelProvider(this).get(HistoryPinViewModel.class);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(getColor(R.color.zolo_background));
@@ -46,14 +48,22 @@ public class HistoryPinActivity extends AppCompatActivity {
         skip.setText(R.string.history_pin_later);
         skip.setOnClickListener(v -> finish());
         content.addView(skip);
-        ZoloApi.IO.execute(() -> {
-            try {
-                JSONObject state = (JSONObject) api.authenticated("GET", "/auth/history-pin", null);
-                if (!current()) return;
-                HistoryPinState.save(this, token, state);
-                runOnUiThread(() -> { if (current()) form(state); });
-            } catch (Exception error) { showError(error); }
-        });
+        model.updates.observe(this, ignored -> renderState());
+        model.load(this, api);
+    }
+
+    private void renderState() {
+        if (!current()) return;
+        if (model.success) {
+            InAppNotice.makeText(this, R.string.history_pin_success, InAppNotice.LENGTH_LONG).show();
+            setResult(RESULT_OK);
+            finish();
+            return;
+        }
+        if (model.state != null && pin == null) form(model.state);
+        if (submit != null) submit.setEnabled(!model.busy);
+        if (model.busy) status.setText(R.string.history_pin_loading);
+        else if (model.error != null) showError(model.error);
     }
 
     private boolean current() {
@@ -90,6 +100,14 @@ public class HistoryPinActivity extends AppCompatActivity {
         input.setTypeface(android.graphics.Typeface.DEFAULT);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(numeric ? 6 : 72)});
         input.setSaveEnabled(false);
+        input.setText(model.fields.get(hint));
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                model.fields.put(hint, s.toString());
+            }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         content.addView(input, new LinearLayout.LayoutParams(-1, -2));
         return input;
@@ -119,22 +137,7 @@ public class HistoryPinActivity extends AppCompatActivity {
             if (password != null) body.put("currentPassword", password.getText().toString());
             if (oldPin != null) body.put("oldPin", oldPin.getText().toString());
         } catch (Exception ignored) { return; }
-        submit.setEnabled(false);
-        status.setText(R.string.history_pin_loading);
-        ZoloApi.IO.execute(() -> {
-            try {
-                JSONObject state = (JSONObject) api.authenticated("POST", "/auth/history-pin/" + action, body);
-                if (!current()) return;
-                HistoryPinState.save(this, token, state);
-                runOnUiThread(() -> {
-                    if (!current()) return;
-                    InAppNotice.makeText(this, R.string.history_pin_success, InAppNotice.LENGTH_LONG).show();
-                    ChatOutboxManager.request(this, new ChatCacheRepository(this, api.getAccessToken()), api, generation);
-                    setResult(RESULT_OK);
-                    finish();
-                });
-            } catch (Exception error) { showError(error); }
-        });
+        model.submit(this, api, action, body);
     }
 
     private void showError(Exception error) {
