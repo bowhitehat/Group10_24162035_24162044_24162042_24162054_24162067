@@ -116,6 +116,13 @@ public class ChatActivity extends AppCompatActivity {
     private boolean isDirectConversation;
     private final java.util.Map<Long, Long> memberReadCursors = new java.util.HashMap<>();
     private int activeOtherMemberCount;
+    private boolean restoreCreateGroupDialog;
+    private boolean restoringCreateGroupSelection;
+    private boolean createGroupDialogRequested;
+    private String restoredCreateGroupName = "";
+    private long[] restoredCreateGroupMemberIds = new long[0];
+    private EditText activeCreateGroupNameInput;
+    private java.util.Set<Long> activeCreateGroupMemberIds;
 
     private View chatRoot;
     private RecyclerView recyclerView;
@@ -257,6 +264,11 @@ public class ChatActivity extends AppCompatActivity {
             followingLatest = !sourceNavigationActive
                     && savedInstanceState.getBoolean("chat.followingLatest", sourceMessageId <= 0);
             isStickerPanelOpen = savedInstanceState.getBoolean("chat.stickerPanelOpen", false);
+            restoreCreateGroupDialog = savedInstanceState.getBoolean("chat.createGroupDialogOpen", false);
+            restoringCreateGroupSelection = restoreCreateGroupDialog;
+            restoredCreateGroupName = savedInstanceState.getString("chat.createGroupName", "");
+            long[] restoredIds = savedInstanceState.getLongArray("chat.createGroupMemberIds");
+            if (restoredIds != null) restoredCreateGroupMemberIds = restoredIds;
             if (!sourceNavigationActive && !followingLatest) {
                 restoredReadingMessageId = savedInstanceState.getLong("chat.readingMessageId", 0);
                 restoredReadingOffset = savedInstanceState.getInt("chat.readingOffset", 0);
@@ -518,6 +530,11 @@ public class ChatActivity extends AppCompatActivity {
         loadInitialMessages();
         fetchConversationDetails();
         applySavedBackground();
+        if (restoreCreateGroupDialog) {
+            restoreCreateGroupDialog = false;
+            createGroupDialogRequested = true;
+            showCreateGroupWithPersonDialog();
+        }
     }
 
     private void setupStickerPicker() {
@@ -917,6 +934,7 @@ public class ChatActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.chat_member_unknown, Toast.LENGTH_SHORT).show();
             return;
         }
+        createGroupDialogRequested = true;
 
         ZoloApi.IO.execute(() -> {
             try {
@@ -942,19 +960,41 @@ public class ChatActivity extends AppCompatActivity {
         RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
 
         java.util.Set<Long> selectedIds = new java.util.HashSet<>();
-        selectedIds.add(targetUserId);
+        if (restoringCreateGroupSelection) {
+            for (long memberId : restoredCreateGroupMemberIds) selectedIds.add(memberId);
+        } else {
+            selectedIds.add(targetUserId);
+        }
+        restoringCreateGroupSelection = false;
+        activeCreateGroupNameInput = groupNameInput;
+        activeCreateGroupMemberIds = selectedIds;
+        groupNameInput.setText(restoredCreateGroupName);
 
-        // Pre-add chip cho người đang chat hiện tại
-        com.google.android.material.chip.Chip currentPersonChip = new com.google.android.material.chip.Chip(this);
-        currentPersonChip.setTag(targetUserId);
         String targetName = convName != null && !convName.isEmpty() && !"null".equalsIgnoreCase(convName) ? convName : getString(R.string.chat_member);
-        currentPersonChip.setText(targetName);
-        currentPersonChip.setCloseIconVisible(true);
-        currentPersonChip.setOnCloseIconClickListener(v -> {
-            chipGroup.removeView(currentPersonChip);
-            selectedIds.remove(targetUserId);
-        });
-        chipGroup.addView(currentPersonChip);
+        if (selectedIds.contains(targetUserId)) {
+            com.google.android.material.chip.Chip currentPersonChip = new com.google.android.material.chip.Chip(this);
+            currentPersonChip.setTag(targetUserId);
+            currentPersonChip.setText(targetName);
+            currentPersonChip.setCloseIconVisible(true);
+            currentPersonChip.setOnCloseIconClickListener(v -> {
+                chipGroup.removeView(currentPersonChip);
+                selectedIds.remove(targetUserId);
+            });
+            chipGroup.addView(currentPersonChip);
+        }
+
+        for (ZoloApi.UserDto user : friends) {
+            if (user.id == targetUserId || !selectedIds.contains(user.id)) continue;
+            com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(this);
+            chip.setTag(user.id);
+            chip.setText(user.displayName != null && !user.displayName.isEmpty() ? user.displayName : user.username);
+            chip.setCloseIconVisible(true);
+            chip.setOnCloseIconClickListener(v -> {
+                chipGroup.removeView(chip);
+                selectedIds.remove(user.id);
+            });
+            chipGroup.addView(chip);
+        }
 
         ConversationListActivity.GroupMemberAdapter memberAdapter =
                 new ConversationListActivity.GroupMemberAdapter(friends, selectedIds,
@@ -1020,6 +1060,13 @@ public class ChatActivity extends AppCompatActivity {
                 finish();
             });
         }));
+        dialog.setOnDismissListener(ignored -> {
+            activeCreateGroupNameInput = null;
+            activeCreateGroupMemberIds = null;
+            createGroupDialogRequested = false;
+            restoredCreateGroupName = "";
+            restoredCreateGroupMemberIds = new long[0];
+        });
         dialog.show();
     }
 
@@ -2138,6 +2185,23 @@ public class ChatActivity extends AppCompatActivity {
         outState.putBoolean("chat.stickerPanelOpen", isStickerPanelOpen);
         outState.putBoolean("chat.emojiPanelOpen", emojiContainer != null
                 && emojiContainer.getVisibility() == View.VISIBLE);
+        boolean groupDialogOpen = createGroupDialogRequested || activeCreateGroupMemberIds != null;
+        outState.putBoolean("chat.createGroupDialogOpen", groupDialogOpen);
+        if (groupDialogOpen) {
+            outState.putString("chat.createGroupName", activeCreateGroupNameInput == null
+                    || activeCreateGroupNameInput.getText() == null
+                    ? restoredCreateGroupName : activeCreateGroupNameInput.getText().toString());
+            java.util.Set<Long> selected = activeCreateGroupMemberIds;
+            if (selected == null) {
+                selected = new java.util.HashSet<>();
+                if (!restoringCreateGroupSelection) selected.add(targetUserId);
+                for (long memberId : restoredCreateGroupMemberIds) selected.add(memberId);
+            }
+            long[] memberIds = new long[selected.size()];
+            int index = 0;
+            for (long memberId : selected) memberIds[index++] = memberId;
+            outState.putLongArray("chat.createGroupMemberIds", memberIds);
+        }
         if (inputField != null) {
             outState.putString(STATE_DRAFT, inputField.getText().toString());
             outState.putInt("chat.draftCursorStart", Math.max(0, inputField.getSelectionStart()));

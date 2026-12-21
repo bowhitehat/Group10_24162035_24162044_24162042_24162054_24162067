@@ -54,6 +54,11 @@ public class ConversationListActivity extends AppCompatActivity {
 
     private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
     private List<ZoloApi.UserDto> friendList = new ArrayList<>();
+    private boolean restoreGroupDialog;
+    private String restoredGroupName = "";
+    private ArrayList<Long> restoredGroupMemberIds = new ArrayList<>();
+    private EditText activeGroupNameInput;
+    private Set<Long> activeGroupMemberIds;
 
     public static Intent newIntent(Context context) {
         return new Intent(context, ConversationListActivity.class);
@@ -62,6 +67,12 @@ public class ConversationListActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            restoreGroupDialog = savedInstanceState.getBoolean("group.dialogOpen", false);
+            restoredGroupName = savedInstanceState.getString("group.name", "");
+            restoredGroupMemberIds = savedInstanceState.getLongArray("group.memberIds") == null
+                    ? new ArrayList<>() : toLongList(savedInstanceState.getLongArray("group.memberIds"));
+        }
         CallActivity.listenForIncoming(this);
         setContentView(R.layout.activity_conversation_list);
         UiUtils.applyEdgeToEdge(this, findViewById(R.id.convListRoot));
@@ -211,7 +222,22 @@ public class ConversationListActivity extends AppCompatActivity {
 
     @Override protected void onSaveInstanceState(@NonNull Bundle state) {
         state.putLong("adaptive.selectedConversation", selectedConversationId);
+        state.putBoolean("group.dialogOpen", activeGroupMemberIds != null);
+        if (activeGroupMemberIds != null) {
+            state.putString("group.name", activeGroupNameInput == null || activeGroupNameInput.getText() == null
+                    ? "" : activeGroupNameInput.getText().toString());
+            long[] memberIds = new long[activeGroupMemberIds.size()];
+            int index = 0;
+            for (long memberId : activeGroupMemberIds) memberIds[index++] = memberId;
+            state.putLongArray("group.memberIds", memberIds);
+        }
         super.onSaveInstanceState(state);
+    }
+
+    private static ArrayList<Long> toLongList(long[] values) {
+        ArrayList<Long> result = new ArrayList<>(values.length);
+        for (long value : values) result.add(value);
+        return result;
     }
 
     private void openChat(ChatApi.ConversationDto conv) {
@@ -241,6 +267,10 @@ public class ConversationListActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     friendList = friends;
+                    if (restoreGroupDialog) {
+                        restoreGroupDialog = false;
+                        showCreateGroupDialog(restoredGroupName, restoredGroupMemberIds);
+                    }
                 });
             } catch (IOException ignored) {}
         });
@@ -319,6 +349,10 @@ public class ConversationListActivity extends AppCompatActivity {
     // ─── Create Group ─────────────────────────────────────────────────────────
 
     private void showCreateGroupDialog() {
+        showCreateGroupDialog("", new ArrayList<>());
+    }
+
+    private void showCreateGroupDialog(String initialName, List<Long> initialMemberIds) {
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_create_group, null);
         EditText groupNameInput = dialogView.findViewById(R.id.createGroupNameInput);
         com.google.android.material.textfield.TextInputLayout groupNameLayout =
@@ -328,8 +362,29 @@ public class ConversationListActivity extends AppCompatActivity {
         ChipGroup chipGroup = dialogView.findViewById(R.id.createGroupSelectedChips);
         RecyclerView memberList = dialogView.findViewById(R.id.createGroupFriendList);
 
-        Set<Long> selectedIds = new HashSet<>();
         List<ZoloApi.UserDto> friends = new ArrayList<>(friendList);
+        Set<Long> availableIds = new HashSet<>();
+        for (ZoloApi.UserDto friend : friends) availableIds.add(friend.id);
+        Set<Long> selectedIds = new HashSet<>();
+        for (Long memberId : initialMemberIds) {
+            if (availableIds.contains(memberId)) selectedIds.add(memberId);
+        }
+        activeGroupNameInput = groupNameInput;
+        activeGroupMemberIds = selectedIds;
+        groupNameInput.setText(initialName);
+
+        for (ZoloApi.UserDto selectedUser : friends) {
+            if (!selectedIds.contains(selectedUser.id)) continue;
+            Chip chip = new Chip(this);
+            chip.setTag(selectedUser.id);
+            chip.setText(selectedUser.displayName != null ? selectedUser.displayName : selectedUser.username);
+            chip.setCloseIconVisible(true);
+            chip.setOnCloseIconClickListener(v -> {
+                chipGroup.removeView(chip);
+                selectedIds.remove(selectedUser.id);
+            });
+            chipGroup.addView(chip);
+        }
 
         GroupMemberAdapter memberAdapter = new GroupMemberAdapter(friends, selectedIds,
                 (user, selected) -> {
@@ -397,6 +452,10 @@ public class ConversationListActivity extends AppCompatActivity {
                 loadConversations();
             });
         }));
+        dialog.setOnDismissListener(ignored -> {
+            activeGroupNameInput = null;
+            activeGroupMemberIds = null;
+        });
         dialog.show();
     }
 
