@@ -230,12 +230,59 @@ public class CollaborationViewModelTest {
         assertNull(model.auxiliary());
     }
 
+    @Test public void pickerRestoresUncommittedDateAndCancelDoesNotChangeDraft() throws Exception {
+        model.startTaskDraft(null, null); model.updateDraft("dueDate", "2090-01-02");
+        model.openDatePicker("2090-01-02"); model.selectPickerDate("2091-03-04");
+        replace(new SavedStateHandle(snapshot())); model.useSharedSession("7", transport);
+        assertEquals("2091-03-04", model.datePicker().optString("date"));
+        assertEquals("2090-01-02", model.draft().optString("dueDate"));
+        model.cancelDatePicker(); assertEquals("2090-01-02", model.draft().optString("dueDate"));
+        model.openDatePicker("2091-03-04"); assertTrue(model.acceptPickerDate());
+        assertEquals("2091-03-04", model.draft().optString("dueDate")); assertNull(model.datePicker());
+    }
+    @Test public void pickerRejectsPastDateAndIsDroppedWithDraftAndSession() {
+        model.startTaskDraft(null, null); model.openDatePicker("1900-01-01");
+        assertFalse(model.acceptPickerDate()); assertEquals("", model.draft().optString("dueDate"));
+        model.cancelDraft(); assertNull(model.datePicker());
+        model.startTaskDraft(null, null); model.openDatePicker("2090-01-01");
+        model.useSharedSession("different-session", transport); assertNull(model.datePicker()); assertNull(model.draft());
+    }
+    @Test public void closeConfirmationSurvivesProcessRestoreWithoutWritesAndConsumesOnce() {
+        model.requestConfirmation(CollaborationViewModel.Confirmation.CLOSE_POLL, 11);
+        assertNotNull(model.confirmation());
+        replace(new SavedStateHandle(snapshot())); transport.requests.clear(); model.useSharedSession("7", transport);
+        assertNotNull(model.confirmation()); assertTrue(transport.requests.stream().allMatch(p -> p.startsWith("GET")));
+        model.acceptConfirmation(); model.acceptConfirmation();
+        assertEquals(1, transport.requests.stream().filter(p -> p.equals("POST /collaboration/groups/42/polls/11/close")).count());
+        assertNull(model.confirmation());
+    }
+    @Test public void confirmationCancelNavigationSessionAndRevokedPermissionNeverMutate() {
+        model.requestConfirmation(CollaborationViewModel.Confirmation.REMOVE_MEMBER, 8); model.cancelConfirmation(); model.acceptConfirmation();
+        assertTrue(transport.requests.isEmpty());
+        model.requestConfirmation(CollaborationViewModel.Confirmation.CLOSE_POLL, 11); model.requestSpace(99); assertNull(model.confirmation());
+        model.requestSpace(42); model.requestConfirmation(CollaborationViewModel.Confirmation.CLOSE_POLL, 11);
+        transport.pollCanClose = false; model.openGroup(42); model.acceptConfirmation();
+        assertTrue(transport.requests.stream().allMatch(p -> p.startsWith("GET")));
+        transport.pollCanClose = true; model.requestConfirmation(CollaborationViewModel.Confirmation.CLOSE_POLL, 11);
+        model.useSharedSession("new-session", transport); assertNull(model.confirmation());
+    }
+    @Test public void memberAndLeaveConfirmationsRetainTheirTarget() {
+        model.requestConfirmation(CollaborationViewModel.Confirmation.REMOVE_MEMBER, 8);
+        replace(new SavedStateHandle(snapshot())); model.useSharedSession("7", transport); model.acceptConfirmation();
+        assertEquals(1, transport.requests.stream().filter(p -> p.equals("DELETE /collaboration/groups/42/members/8")).count());
+        transport.ownerId = 8; model.openGroup(42);
+        model.requestConfirmation(CollaborationViewModel.Confirmation.LEAVE_GROUP, 7);
+        replace(new SavedStateHandle(snapshot())); model.useSharedSession("7", transport); model.acceptConfirmation(); model.acceptConfirmation();
+        assertEquals(1, transport.requests.stream().filter(p -> p.equals("DELETE /collaboration/groups/42/members/7")).count());
+    }
+
     private static final class FakeTransport implements CollaborationApi.AuthenticatedTransport {
         final List<String> requests = new ArrayList<>();
         JSONObject lastBody;
         CollaborationApi.ApiException failure, groupFailure;
         Runnable duringMutation, onSourceRead;
-        boolean listed = true;
+        boolean listed = true, pollCanClose = true;
+        long ownerId = 7;
         String sourceContent = "Source text", friendName = "Private friend";
         @Override public Object send(String method, String path, JSONObject body) throws java.io.IOException, org.json.JSONException {
             requests.add(method + " " + path);
@@ -250,7 +297,10 @@ public class CollaborationViewModelTest {
             if (method.equals("GET") && groupFailure != null) throw groupFailure;
             if (!method.equals("GET")) { lastBody = body; if (duringMutation != null) duringMutation.run(); return new JSONObject(); }
             return new JSONObject().put("id", 42).put("name", "UniSpace").put("canCreateTask", true)
-                    .put("members", new JSONArray().put(new JSONObject().put("id", 7)).put(new JSONObject().put("id", 8)));
+                    .put("userId", 7).put("ownerId", ownerId).put("role", "OWNER")
+                    .put("polls", new JSONArray().put(new JSONObject().put("id", 11).put("status", "OPEN").put("canClose", pollCanClose)))
+                    .put("members", new JSONArray().put(new JSONObject().put("id", 7).put("role", "OWNER"))
+                            .put(new JSONObject().put("id", 8).put("role", "MEMBER").put("displayName", "Member Eight")));
         }
     }
     private static class InlineExecutor extends AbstractExecutorService {
