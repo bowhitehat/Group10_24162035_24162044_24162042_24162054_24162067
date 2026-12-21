@@ -8,11 +8,12 @@ import { MemoryRepository } from '../src/repositories/memory-repository.js';
 import { CapturingOtpProvider } from '../src/providers/otp-provider.js';
 
 let app;
+let repository;
 let registrationIpCounter = 1;
 
 beforeEach(() => {
   const config = testConfig();
-  const repository = new MemoryRepository();
+  repository = new MemoryRepository();
   const otpProvider = new CapturingOtpProvider();
   app = createApp(createContainer(config, { repository, otpProvider }));
 });
@@ -52,6 +53,38 @@ async function registerUser({
 }
 
 describe('Zolo TV1 API', () => {
+  it('finds registered accounts by phone, username and QR while enforcing discovery and blocks', async () => {
+    const target = await registerUser();
+    const seeker = await registerUser({ email: 'seeker@example.com', username: 'search.user', deviceUid: 'search-device' });
+    await repository.updateUser(target.user.id, { phoneE164: '+84912345678' });
+    const find = (q, source) => request(app).get('/api/v1/users/search')
+      .query({ q, source }).auth(seeker.accessToken, { type: 'bearer' });
+    for (const q of ['0912345678', '+84912345678', '0912 345 678']) {
+      const response = await find(q, 'PHONE').expect(200);
+      expect(response.body.data.map(user => user.id)).toEqual([target.user.id]);
+    }
+    for (const source of ['USERNAME', 'QR']) {
+      const response = await find('minh.nguyen', source).expect(200);
+      expect(response.body.data.map(user => user.id)).toEqual([target.user.id]);
+    }
+    expect((await find('091234567', 'PHONE').expect(200)).body.data).toEqual([]);
+    expect((await find('minh', 'QR').expect(200)).body.data).toEqual([]);
+    await find('minh.nguyen', 'UNKNOWN').expect(422);
+    for (const [source, q, setting] of [
+      ['PHONE', '0912345678', 'discoverableByPhone'],
+      ['USERNAME', 'minh.nguyen', 'discoverableByUsername'],
+      ['QR', 'minh.nguyen', 'discoverableByQr'],
+    ]) {
+      await repository.updatePrivacy(target.user.id, { [setting]: false });
+      expect((await find(q, source).expect(200)).body.data).toEqual([]);
+      await repository.updatePrivacy(target.user.id, { [setting]: true });
+    }
+    await repository.blockUser(target.user.id, seeker.user.id);
+    for (const [q, source] of [['0912345678', 'PHONE'], ['minh.nguyen', 'USERNAME'], ['minh.nguyen', 'QR']]) {
+      expect((await find(q, source).expect(200)).body.data).toEqual([]);
+    }
+  });
+
   it('rejects expired access, rotates refresh and invalidates access and refresh after logout', async () => {
     const session = await registerUser();
     const claims = jwt.decode(session.accessToken);
