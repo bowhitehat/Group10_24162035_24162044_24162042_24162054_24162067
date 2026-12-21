@@ -65,6 +65,8 @@ public class CollaborationActivity extends AppCompatActivity {
     private long shownGroupId;
     private AlertDialog draftDialog;
     private AlertDialog auxiliaryDialog;
+    private AlertDialog confirmationDialog;
+    private DatePickerDialog dueDateDialog;
     private boolean handlingEvents;
     // Presentation only: business data and mutation outcomes still come from the existing ViewModel.
     private long pendingVotePollId, failedVotePollId;
@@ -114,7 +116,7 @@ public class CollaborationActivity extends AppCompatActivity {
             model.requestMessage(spaceId, getIntent().getLongExtra(EXTRA_MESSAGE_ID, 0));
         }
 
-        if (zoloApi.hasSession()) model.useSharedSession(Long.toString(ChatCacheRepository.accountIdFromToken(zoloApi.getAccessToken())), zoloApi::authenticated);
+        if (zoloApi.hasSession()) model.useSharedSession(HistoryPinState.sessionKey(zoloApi.getAccessToken()), zoloApi::authenticated);
         else model.endSharedSession();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -183,6 +185,8 @@ public class CollaborationActivity extends AppCompatActivity {
         } else {
             renderGroup(content, model.group());
         }
+        restoreConfirmation();
+        if (model.datePicker() == null) dismissDatePicker();
     }
 
     void setRealtimeSocket(Socket socket) {
@@ -239,7 +243,7 @@ public class CollaborationActivity extends AppCompatActivity {
         ZoloApi api = ZoloApi.get(this);
         if (!api.hasSession()) model.endSharedSession();
         else {
-            model.useSharedSession(Long.toString(ChatCacheRepository.accountIdFromToken(api.getAccessToken())), api::authenticated);
+            model.useSharedSession(HistoryPinState.sessionKey(api.getAccessToken()), api::authenticated);
             setRealtimeSocket(SharedSocketManager.get(this).socket());
         }
         realtimeStarted = true;
@@ -308,13 +312,11 @@ public class CollaborationActivity extends AppCompatActivity {
             boolean canRemove = legacyManagement && id != userId && !"OWNER".equals(role)
                     && ("OWNER".equals(myRole) || ("ADMIN".equals(myRole) && "MEMBER".equals(role)));
             renderMemberRow(memberCard, name, roleLabel(role), id == userId, canRemove,
-                    () -> confirm(getString(R.string.collab_remove_member_confirm, name),
-                            () -> model.mutateGroup("DELETE", "/members/" + id, null, false)));
+                    () -> model.requestConfirmation(CollaborationViewModel.Confirmation.REMOVE_MEMBER, id));
             if (i < members.length() - 1) divider(memberCard);
         }
         if (legacyManagement && userId != group.optLong("ownerId")) {
-            destructiveButton(content, getString(R.string.collab_leave_group), () -> confirm(getString(R.string.collab_leave_group_confirm),
-                    () -> model.mutateGroup("DELETE", "/members/" + userId, null, true)));
+            destructiveButton(content, getString(R.string.collab_leave_group), () -> model.requestConfirmation(CollaborationViewModel.Confirmation.LEAVE_GROUP, userId));
         }
 
         boolean channelAvailable = group.optBoolean("channelAvailable", true);
@@ -394,7 +396,7 @@ public class CollaborationActivity extends AppCompatActivity {
         item.closePoll.setVisibility(canClose ? View.VISIBLE : View.GONE);
         item.closeDivider.setVisibility(canClose ? View.VISIBLE : View.GONE);
         trackAction(item.closePoll, canClose && open);
-        item.closePoll.setOnClickListener(view -> confirm(getString(R.string.collab_close_poll_confirm), () -> model.mutateGroup("POST", path + "/close", null, false)));
+        item.closePoll.setOnClickListener(view -> model.requestConfirmation(CollaborationViewModel.Confirmation.CLOSE_POLL, pollId));
         updateVoteFeedback();
     }
 
@@ -425,6 +427,10 @@ public class CollaborationActivity extends AppCompatActivity {
         out.putLong("ui.pending_vote", pendingVotePollId); out.putLong("ui.failed_vote", failedVotePollId);
         out.putLong("ui.shown_group", shownGroupId);
         out.putString("ui.selected_poll", selectedPollKey); out.putString("ui.selected_task", selectedTaskKey);
+        if (dueDateDialog != null && dueDateDialog.isShowing()) {
+            android.widget.DatePicker picker = dueDateDialog.getDatePicker();
+            model.selectPickerDate(LocalDate.of(picker.getYear(), picker.getMonth() + 1, picker.getDayOfMonth()).toString());
+        }
         super.onSaveInstanceState(out);
     }
 
@@ -511,9 +517,11 @@ public class CollaborationActivity extends AppCompatActivity {
     private void restoreDraft() {
         JSONObject draft = model.draft();
         if (draft == null || model.group() == null || draft.optLong("spaceId") != model.group().optLong("id")) return;
-        if (draftDialog != null) return;
-        if ("poll".equals(draft.optString("kind"))) showPollDraft(draft);
-        else showTaskDraft(draft);
+        if (draftDialog == null) {
+            if ("poll".equals(draft.optString("kind"))) showPollDraft(draft);
+            else showTaskDraft(draft);
+        }
+        restoreDueDatePicker();
     }
     private void watchDraft(EditText field, String key) {
         // Keep the form's Save/Cancel controls available in landscape instead of opening
@@ -553,7 +561,10 @@ public class CollaborationActivity extends AppCompatActivity {
         form.clearDueDate.setOnClickListener(view -> { model.updateDraft("dueDate", ""); updateDraftDate(form); });
         form.dueDate.setOnClickListener(view -> {
             String date = text(model.draft(), "dueDate");
-            showDueDatePicker(date.isEmpty() ? null : LocalDate.parse(date), selected -> { model.updateDraft("dueDate", selected.toString()); updateDraftDate(form); });
+            LocalDate today = LocalDate.now(TASK_TIME_ZONE);
+            LocalDate initial = date.isEmpty() ? today : LocalDate.parse(date);
+            model.openDatePicker(initial.isBefore(today) ? today.toString() : initial.toString());
+            restoreDueDatePicker();
         });
         JSONArray members = model.group().optJSONArray("members");
         if (members == null) members = new JSONArray();
@@ -591,10 +602,16 @@ public class CollaborationActivity extends AppCompatActivity {
     }
     private void showDraftForm(String title, LinearLayout content, TextView error, Supplier<JSONObject> payload) {
         draftDialog = openForm(title, content);
+        AlertDialog activeDraft = draftDialog;
         if (model.interruptedSave()) { error.setText(model.draft().optLong("sourceId") > 0 ? R.string.collab_interrupted_source_save : R.string.collab_interrupted_save); error.setVisibility(View.VISIBLE); }
         draftDialog.setOnDismissListener(dialog -> {
-            draftDialog = null;
-            if (!isChangingConfigurations() && !isFinishing()) model.cancelDraft();
+            if (draftDialog == activeDraft) draftDialog = null;
+        });
+        draftDialog.setOnCancelListener(dialog -> {
+            if (draftDialog == activeDraft && !isChangingConfigurations() && !isDestroyed()) model.cancelDraft();
+        });
+        draftDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
+            if (draftDialog == activeDraft) model.cancelDraft();
         });
         draftDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (Boolean.TRUE.equals(model.busy().getValue())) return;
@@ -637,6 +654,9 @@ public class CollaborationActivity extends AppCompatActivity {
     }
     @Override protected void onDestroy() {
         realtimeSocket = null;
+        if (isFinishing()) model.dismissTransientDialogs();
+        dismissDatePicker();
+        dismissConfirmation();
         if (draftDialog != null) { draftDialog.setOnDismissListener(null); draftDialog.dismiss(); draftDialog = null; }
         if (auxiliaryDialog != null) { auxiliaryDialog.setOnDismissListener(null); auxiliaryDialog.dismiss(); auxiliaryDialog = null; }
         super.onDestroy();
@@ -817,9 +837,42 @@ public class CollaborationActivity extends AppCompatActivity {
         }
     }
 
-    private void confirm(String title, Runnable action) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setNegativeButton(getString(R.string.collab_cancel), null)
-                .setPositiveButton(getString(R.string.collab_confirm), (dialog, index) -> action.run()).show();
+    private void dismissConfirmation() {
+        if (confirmationDialog == null) return;
+        confirmationDialog.setOnDismissListener(null);
+        confirmationDialog.dismiss(); confirmationDialog = null;
+    }
+
+    private void restoreConfirmation() {
+        JSONObject pending = model.confirmation();
+        if (pending == null || !model.canConfirm(pending)) {
+            if (model.group() != null && pending != null) model.cancelConfirmation();
+            dismissConfirmation(); return;
+        }
+        if (confirmationDialog != null || isFinishing() || isDestroyed()) return;
+        String action = pending.optString("action");
+        String title = getString(CollaborationViewModel.Confirmation.CLOSE_POLL.name().equals(action)
+                ? R.string.collab_close_poll_confirm : R.string.collab_leave_group_confirm);
+        if (CollaborationViewModel.Confirmation.REMOVE_MEMBER.name().equals(action))
+            title = getString(R.string.collab_remove_member_confirm, pending.optString("name"));
+        confirmationDialog = new MaterialAlertDialogBuilder(this).setTitle(title)
+                .setNegativeButton(R.string.collab_cancel, (dialog, which) -> model.cancelConfirmation())
+                .setPositiveButton(R.string.collab_confirm, null).create();
+        AlertDialog activeConfirmation = confirmationDialog;
+        confirmationDialog.setOnDismissListener(dialog -> {
+            if (confirmationDialog == activeConfirmation) confirmationDialog = null;
+        });
+        confirmationDialog.setOnCancelListener(dialog -> {
+            if (confirmationDialog == activeConfirmation && !isChangingConfigurations() && !isDestroyed()) model.cancelConfirmation();
+        });
+        confirmationDialog.show();
+        confirmationDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (confirmationDialog != activeConfirmation || model.confirmation() == null
+                    || Boolean.TRUE.equals(model.busy().getValue())) return;
+            confirmationDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            // Detach the dismiss callback before a synchronous redraw can replace the dialog.
+            dismissConfirmation(); model.acceptConfirmation();
+        });
     }
 
     private LinearLayout panel() {
@@ -1056,18 +1109,53 @@ public class CollaborationActivity extends AppCompatActivity {
         return false;
     }
 
-    private void showDueDatePicker(LocalDate current, Consumer<LocalDate> onSelect) {
+    private void dismissDatePicker() {
+        if (dueDateDialog == null) return;
+        dueDateDialog.setOnDismissListener(null); dueDateDialog.setOnCancelListener(null);
+        dueDateDialog.dismiss(); dueDateDialog = null;
+    }
+
+    private void restoreDueDatePicker() {
+        JSONObject pending = model.datePicker();
+        if (pending == null || dueDateDialog != null || draftDialog == null || isFinishing() || isDestroyed()) return;
+        JSONObject draft = model.draft();
+        if (draft == null || !pending.optString("draftId").equals(draft.optString("draftId"))
+                || pending.optLong("spaceId") != draft.optLong("spaceId")) { model.cancelDatePicker(); return; }
         LocalDate today = LocalDate.now(TASK_TIME_ZONE);
-        LocalDate initial = current == null || current.isBefore(today) ? today : current;
-        DatePickerDialog picker = new DatePickerDialog(this, (view, year, month, day) ->
-                onSelect.accept(LocalDate.of(year, month + 1, day)),
+        LocalDate selected = LocalDate.parse(pending.optString("date"));
+        // An overnight recreation must still enforce the original no-past-date rule.
+        LocalDate initial = selected.isBefore(today) ? today : selected;
+        model.selectPickerDate(initial.toString());
+        dueDateDialog = new DatePickerDialog(this, null,
                 initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
-        Calendar minimum = Calendar.getInstance();
-        minimum.clear();
+        Calendar minimum = Calendar.getInstance(); minimum.clear();
         minimum.set(today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth());
-        picker.getDatePicker().setMinDate(minimum.getTimeInMillis());
-        picker.setTitle(getString(R.string.collab_due_date));
-        picker.show();
+        dueDateDialog.getDatePicker().setMinDate(minimum.getTimeInMillis());
+        dueDateDialog.getDatePicker().init(initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth(),
+                (picker, year, month, day) -> model.selectPickerDate(LocalDate.of(year, month + 1, day).toString()));
+        dueDateDialog.setTitle(R.string.collab_due_date);
+        DatePickerDialog activePicker = dueDateDialog;
+        dueDateDialog.setOnDismissListener(dialog -> { if (dueDateDialog == activePicker) dueDateDialog = null; });
+        dueDateDialog.setOnCancelListener(dialog -> {
+            if (dueDateDialog == activePicker && !isChangingConfigurations() && !isDestroyed()) model.cancelDatePicker();
+        });
+        dueDateDialog.show();
+        dueDateDialog.getButton(DatePickerDialog.BUTTON_NEGATIVE).setOnClickListener(view -> {
+            if (dueDateDialog != activePicker) return;
+            model.cancelDatePicker(); dismissDatePicker();
+        });
+        dueDateDialog.getButton(DatePickerDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (dueDateDialog != activePicker || Boolean.TRUE.equals(model.busy().getValue())) return;
+            if (!model.acceptPickerDate()) { notifyUser(getString(R.string.collab_past_due_date)); return; }
+            dismissDatePicker();
+            if (draftDialog != null) {
+                MaterialButton date = draftDialog.findViewById(R.id.dueDate);
+                View clear = draftDialog.findViewById(R.id.clearDueDate);
+                String value = text(model.draft(), "dueDate");
+                if (date != null) date.setText(dueDateLabel(value.isEmpty() ? null : LocalDate.parse(value)));
+                if (clear != null) clear.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        });
     }
 
     private String dueDateLabel(LocalDate date) {

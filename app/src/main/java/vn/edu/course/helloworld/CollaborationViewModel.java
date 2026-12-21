@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 
 /** Owns UI state. SavedState contains drafts/navigation/events, never sessions, sockets or server lists. */
 public final class CollaborationViewModel extends ViewModel {
+    enum Confirmation { CLOSE_POLL, LEAVE_GROUP, REMOVE_MEMBER }
     enum LoadState { IDLE, LOADING, READY, ERROR }
     private final ExecutorService executor;
     private final Executor main;
@@ -66,6 +67,8 @@ public final class CollaborationViewModel extends ViewModel {
     JSONObject taskSource() { return nullableObject(saved.get("collab.source")); }
     String taskRequestId() { return saved.get("collab.request_id"); }
     JSONObject draft() { return nullableObject(saved.get("collab.draft")); }
+    JSONObject datePicker() { return nullableObject(saved.get("collab.date_picker")); }
+    JSONObject confirmation() { return nullableObject(saved.get("collab.confirmation")); }
     JSONObject auxiliary() { return saved.get("collab.auxiliary") == null || auxiliaryData == null ? null : object(auxiliaryData.toString()); }
     boolean interruptedSave() { return Boolean.TRUE.equals(saved.get("collab.interrupted")); }
 
@@ -89,7 +92,8 @@ public final class CollaborationViewModel extends ViewModel {
         cancelRealtimeRefresh(); groupsError = null; groups = new JSONArray(); group = null;
         auxiliaryData = null; auxiliaryRequested = false;
         for (String key : new String[]{"collab.selected", "collab.message_space", "collab.message_id",
-                "collab.source", "collab.request_id", "collab.draft", "collab.auxiliary", "collab.saving", "collab.interrupted"}) saved.remove(key);
+                "collab.source", "collab.request_id", "collab.draft", "collab.auxiliary", "collab.saving", "collab.interrupted",
+                "collab.date_picker", "collab.confirmation"}) saved.remove(key);
         events.setValue(Collections.emptyList()); persistEvents();
     }
     void loadGroups() {
@@ -112,7 +116,12 @@ public final class CollaborationViewModel extends ViewModel {
             }
         });
     }
-    void requestSpace(long id) { if (id > 0) saved.set("collab.selected", id); }
+    void requestSpace(long id) {
+        if (id > 0) {
+            if (id != number("collab.selected")) dismissTransientDialogs();
+            saved.set("collab.selected", id);
+        }
+    }
     void requestMessage(long spaceId, long messageId) {
         if (spaceId > 0 && messageId > 0 && draft() == null) {
             saved.set("collab.message_space", spaceId); saved.set("collab.message_id", messageId);
@@ -129,7 +138,7 @@ public final class CollaborationViewModel extends ViewModel {
                 return;
             }
         }
-        saved.remove("collab.selected"); clearDraft(); closeAuxiliary();
+        saved.remove("collab.selected"); dismissTransientDialogs(); clearDraft(); closeAuxiliary();
         emitMessage(new CollaborationUiText(R.string.collab_space_unavailable));
     }
     void openGroup(long id) { requestSpace(id); run(() -> authorizedGroupScreen(id)); }
@@ -148,7 +157,7 @@ public final class CollaborationViewModel extends ViewModel {
         try { return groupScreen(id); }
         catch (CollaborationApi.ApiException error) {
             if (error.status != 403 && error.status != 404) throw error;
-            return () -> { group = null; saved.remove("collab.selected"); clearDraft(); closeAuxiliary();
+            return () -> { group = null; saved.remove("collab.selected"); dismissTransientDialogs(); clearDraft(); closeAuxiliary();
                 emitMessage(CollaborationUiText.failure(error)); loadGroups(); };
         }
     }
@@ -232,6 +241,7 @@ public final class CollaborationViewModel extends ViewModel {
     void clearTaskSource() { saved.remove("collab.source"); saved.remove("collab.request_id"); }
     void backToGroups() {
         if (isBusy()) return;
+        dismissTransientDialogs();
         clearDraft(); closeAuxiliary(); saved.remove("collab.selected");
         group = null; redraw(); loadGroups();
     }
@@ -263,8 +273,88 @@ public final class CollaborationViewModel extends ViewModel {
         try { data.put(field, value == null ? JSONObject.NULL : value); saved.set("collab.draft", data.toString()); }
         catch (JSONException impossible) { throw new IllegalArgumentException(impossible); }
     }
-    void clearDraft() { saved.remove("collab.draft"); saved.remove("collab.interrupted"); clearTaskSource(); }
+    void clearDraft() { cancelDatePicker(); saved.remove("collab.draft"); saved.remove("collab.interrupted"); clearTaskSource(); }
     void cancelDraft() { if (!isBusy()) { clearDraft(); redraw(); } }
+    void openDatePicker(String initialDate) {
+        JSONObject draft = draft();
+        if (isBusy() || draft == null || !"task".equals(draft.optString("kind"))) return;
+        try {
+            saved.set("collab.date_picker", new JSONObject().put("draftId", draft.optString("draftId"))
+                    .put("spaceId", draft.optLong("spaceId")).put("date", initialDate).toString());
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+    void selectPickerDate(String date) {
+        JSONObject picker = datePicker();
+        if (!ownsDatePicker(picker)) return;
+        try { picker.put("date", date); saved.set("collab.date_picker", picker.toString()); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+    private boolean ownsDatePicker(JSONObject picker) {
+        JSONObject draft = draft();
+        return signedIn && picker != null && draft != null && group != null
+                && picker.optString("draftId").equals(draft.optString("draftId"))
+                && picker.optLong("spaceId") == group.optLong("id");
+    }
+    boolean acceptPickerDate() {
+        JSONObject picker = datePicker();
+        if (!ownsDatePicker(picker) || isBusy()) return false;
+        String date = picker.optString("date");
+        try {
+            if (java.time.LocalDate.parse(date).isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) return false;
+        } catch (java.time.DateTimeException invalid) { return false; }
+        updateDraft("dueDate", date); cancelDatePicker(); return true;
+    }
+    void cancelDatePicker() { saved.remove("collab.date_picker"); }
+    void dismissTransientDialogs() { cancelDatePicker(); cancelConfirmation(); }
+    void requestConfirmation(Confirmation action, long targetId) {
+        if (!signedIn || isBusy() || group == null || confirmation() != null) return;
+        try {
+            JSONObject pending = new JSONObject().put("action", action.name()).put("targetId", targetId)
+                    .put("spaceId", group.optLong("id"));
+            if (!canConfirm(pending)) return;
+            if (action == Confirmation.REMOVE_MEMBER) {
+                JSONObject member = find(group.optJSONArray("members"), targetId);
+                pending.put("name", member.optString("displayName"));
+            }
+            saved.set("collab.confirmation", pending.toString()); redraw();
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+    boolean canConfirm(JSONObject pending) {
+        if (!signedIn || group == null || pending == null || pending.optLong("spaceId") != group.optLong("id")) return false;
+        long target = pending.optLong("targetId"), user = group.optLong("userId");
+        if (Confirmation.CLOSE_POLL.name().equals(pending.optString("action"))) {
+            JSONObject poll = find(group.optJSONArray("polls"), target);
+            return poll != null && poll.optBoolean("canClose") && "OPEN".equals(poll.optString("status"));
+        }
+        if (!group.optBoolean("legacyManagement", true)) return false;
+        if (Confirmation.LEAVE_GROUP.name().equals(pending.optString("action")))
+            return target == user && user > 0 && user != group.optLong("ownerId");
+        if (Confirmation.REMOVE_MEMBER.name().equals(pending.optString("action"))) {
+            JSONObject member = find(group.optJSONArray("members"), target);
+            String role = group.optString("role");
+            return member != null && target != user && !"OWNER".equals(member.optString("role"))
+                    && ("OWNER".equals(role) || ("ADMIN".equals(role) && "MEMBER".equals(member.optString("role"))));
+        }
+        return false;
+    }
+    private static JSONObject find(JSONArray rows, long id) {
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row != null && row.optLong("id") == id) return row;
+        }
+        return null;
+    }
+    void cancelConfirmation() { saved.remove("collab.confirmation"); }
+    void acceptConfirmation() {
+        if (isBusy()) return;
+        JSONObject pending = confirmation();
+        cancelConfirmation(); // Consume before scheduling work, including synchronous test executors.
+        if (!canConfirm(pending)) { redraw(); return; }
+        long target = pending.optLong("targetId");
+        boolean close = Confirmation.CLOSE_POLL.name().equals(pending.optString("action"));
+        mutateGroup(close ? "POST" : "DELETE", close ? "/polls/" + target + "/close" : "/members/" + target,
+                null, Confirmation.LEAVE_GROUP.name().equals(pending.optString("action")));
+    }
     void openAuxiliary(CollaborationUiEvent event) {
         try {
             JSONObject descriptor = new JSONObject().put("type", event.type).put("spaceId", group == null ? number("collab.selected") : group.optLong("id"));
