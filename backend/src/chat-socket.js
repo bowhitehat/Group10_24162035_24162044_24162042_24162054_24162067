@@ -140,6 +140,19 @@ export function setupChatSocket(io, container) {
           target.emit('new_message', { message });
         }
       }));
+      // Conversation lists aren't subscribed to every chat room. Notify active
+      // member sessions with only the conversation ID so clients can refresh the
+      // server-sorted inbox without exposing message content in the user room.
+      try {
+        const members = await chatService._getAllMembers(message.conversationId, message.senderId);
+        for (const member of members) {
+          io.to(`user:${member.id}`).emit('conversation_activity', {
+            conversationId: Number(message.conversationId),
+          });
+        }
+      } catch (error) {
+        console.warn('Could not notify conversation list activity', error.code ?? error.message);
+      }
     };
     chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {
       for (const id of io.sockets.adapter.rooms.get('user:' + userId) ?? []) {

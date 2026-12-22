@@ -3,6 +3,8 @@ package vn.edu.course.helloworld;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
@@ -50,7 +52,11 @@ public class ConversationListActivity extends AppCompatActivity {
     private ChatApi chatApi;
     private ZoloApi zoloApi;
     private ChatCacheRepository chatCache;
+    private SharedSocketManager socketManager;
     private long chatSessionGeneration;
+    private volatile long conversationLoadVersion;
+    private final Handler conversationRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable conversationRefresh = this::loadConversations;
 
     private List<ChatApi.ConversationDto> allConversations = new ArrayList<>();
     private List<ZoloApi.UserDto> friendList = new ArrayList<>();
@@ -162,6 +168,23 @@ public class ConversationListActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         loadConversations();
+        socketManager = SharedSocketManager.get(this);
+        socketManager.claimChat(this);
+        socketManager.setConversationActivityListener(conversationId -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !isCurrentSession()
+                    || !getLifecycle().getCurrentState().isAtLeast(
+                    androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+            conversationRefreshHandler.removeCallbacks(conversationRefresh);
+            conversationRefreshHandler.postDelayed(conversationRefresh, 250);
+        }));
+        socketManager.connect();
+    }
+
+    @Override
+    protected void onDestroy() {
+        conversationRefreshHandler.removeCallbacks(conversationRefresh);
+        if (socketManager != null) socketManager.clearChatListeners(this);
+        super.onDestroy();
     }
 
     // ─── Conversations ────────────────────────────────────────────────────────
@@ -173,16 +196,17 @@ public class ConversationListActivity extends AppCompatActivity {
 
     private void loadConversations() {
         if (!isCurrentSession()) { finish(); return; }
+        long requestVersion = ++conversationLoadVersion;
         long accessChangeGeneration = ChatCacheRepository.accessChangeGeneration();
         swipeRefresh.setRefreshing(true);
         ZoloApi.IO.execute(() -> {
             try {
-                if (!isCurrentSession()) return;
+                if (!isCurrentSession() || requestVersion != conversationLoadVersion) return;
                 List<ChatApi.ConversationDto> convs = chatApi.listConversations();
-                if (!isCurrentSession()) return;
+                if (!isCurrentSession() || requestVersion != conversationLoadVersion) return;
                 chatCache.replaceConversations(convs, accessChangeGeneration);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || requestVersion != conversationLoadVersion) return;
                     if (!chatCache.isAvailable()) {
                         allConversations = convs;
                         filterConversations(searchInput.getText().toString().trim());
@@ -192,7 +216,7 @@ public class ConversationListActivity extends AppCompatActivity {
                 });
             } catch (IOException | JSONException e) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || requestVersion != conversationLoadVersion) return;
                     swipeRefresh.setRefreshing(false);
                     if (e instanceof CollaborationApi.ApiException || e instanceof ZoloApi.ApiException) {
                         InAppNotice.makeText(this, e.getMessage(), InAppNotice.LENGTH_LONG).show();

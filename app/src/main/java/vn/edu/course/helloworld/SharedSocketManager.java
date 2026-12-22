@@ -36,6 +36,7 @@ final class SharedSocketManager {
     private ReadListener readListener;
     private volatile CallListener callListener;
     private volatile AccessListener accessListener;
+    private volatile ConversationActivityListener conversationActivityListener;
     private Object callOwner;
     private Long currentConversationId;
     private Object chatOwner;
@@ -49,6 +50,7 @@ final class SharedSocketManager {
         void onRead(long conversationId, long userId, long lastReadMessageId);
     }
     interface AccessListener { void onChanged(long conversationId, boolean revoked, boolean canSend); }
+    interface ConversationActivityListener { void onActivity(long conversationId); }
     interface CallListener { void onIncomingCall(JSONObject call, JSONObject caller); }
 
     static SharedSocketManager get(Context context) {
@@ -147,6 +149,11 @@ final class SharedSocketManager {
                 Log.e(TAG, "new_message parse error", error);
             }
         });
+        target.on("conversation_activity", args -> {
+            ConversationActivityListener listener = conversationActivityListener;
+            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            listener.onActivity(((JSONObject) args[0]).optLong("conversationId"));
+        });
         target.on("typing_indicator", args -> {
             TypingListener listener = typingListener;
             if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
@@ -219,6 +226,9 @@ final class SharedSocketManager {
     }
 
     void setAccessListener(AccessListener listener) { accessListener = listener; }
+    void setConversationActivityListener(ConversationActivityListener listener) {
+        conversationActivityListener = listener;
+    }
     void claimChat(Object owner) { chatOwner = owner; }
     void setMessageListener(MessageListener listener) { messageListener = listener; }
     void setTypingListener(TypingListener listener) { typingListener = listener; }
@@ -243,6 +253,7 @@ final class SharedSocketManager {
         deliveryListener = null;
         readListener = null;
         accessListener = null;
+        conversationActivityListener = null;
     }
 
     void joinConversation(Object owner, long conversationId) {

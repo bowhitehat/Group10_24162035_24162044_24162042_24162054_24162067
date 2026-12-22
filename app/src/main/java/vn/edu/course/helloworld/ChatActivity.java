@@ -123,6 +123,9 @@ public class ChatActivity extends AppCompatActivity {
     private long[] restoredCreateGroupMemberIds = new long[0];
     private EditText activeCreateGroupNameInput;
     private java.util.Set<Long> activeCreateGroupMemberIds;
+    private boolean restoreNicknameDialog;
+    private String restoredNicknameDraft;
+    private EditText activeNicknameInput;
 
     private View chatRoot;
     private RecyclerView recyclerView;
@@ -266,6 +269,8 @@ public class ChatActivity extends AppCompatActivity {
             isStickerPanelOpen = savedInstanceState.getBoolean("chat.stickerPanelOpen", false);
             restoreCreateGroupDialog = savedInstanceState.getBoolean("chat.createGroupDialogOpen", false);
             restoringCreateGroupSelection = restoreCreateGroupDialog;
+            restoreNicknameDialog = savedInstanceState.getBoolean("chat.nicknameDialogOpen", false);
+            restoredNicknameDraft = savedInstanceState.getString("chat.nicknameDraft");
             restoredCreateGroupName = savedInstanceState.getString("chat.createGroupName", "");
             long[] restoredIds = savedInstanceState.getLongArray("chat.createGroupMemberIds");
             if (restoredIds != null) restoredCreateGroupMemberIds = restoredIds;
@@ -534,6 +539,10 @@ public class ChatActivity extends AppCompatActivity {
             restoreCreateGroupDialog = false;
             createGroupDialogRequested = true;
             showCreateGroupWithPersonDialog();
+        }
+        if (restoreNicknameDialog) {
+            restoreNicknameDialog = false;
+            showChangeNicknameDialog(restoredNicknameDraft);
         }
     }
 
@@ -831,12 +840,17 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void showChangeNicknameDialog() {
+        showChangeNicknameDialog(null);
+    }
+
+    private void showChangeNicknameDialog(String restoredDraft) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint(R.string.chat_nickname_hint);
         String current = convName != null ? convName : "";
-        input.setText(current);
+        input.setText(restoredDraft == null ? current : restoredDraft);
         input.setSelection(input.getText().length());
+        activeNicknameInput = input;
 
         FrameLayout container = new FrameLayout(this);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
@@ -849,7 +863,7 @@ public class ChatActivity extends AppCompatActivity {
         input.setLayoutParams(params);
         container.addView(input);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.chat_nickname_title)
                 .setMessage(R.string.chat_nickname_message)
                 .setView(container)
@@ -879,7 +893,12 @@ public class ChatActivity extends AppCompatActivity {
                 })
                 .setNeutralButton(R.string.chat_nickname_clear, (d, which) -> resetNickname())
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        dialog.setOnDismissListener(ignored -> {
+            activeNicknameInput = null;
+            restoredNicknameDraft = null;
+        });
+        dialog.show();
     }
 
     private void resetNickname() {
@@ -961,7 +980,12 @@ public class ChatActivity extends AppCompatActivity {
 
         java.util.Set<Long> selectedIds = new java.util.HashSet<>();
         if (restoringCreateGroupSelection) {
-            for (long memberId : restoredCreateGroupMemberIds) selectedIds.add(memberId);
+            java.util.Set<Long> restoredIds = new java.util.HashSet<>();
+            for (long memberId : restoredCreateGroupMemberIds) restoredIds.add(memberId);
+            if (restoredIds.contains(targetUserId)) selectedIds.add(targetUserId);
+            for (ZoloApi.UserDto user : friends) {
+                if (restoredIds.contains(user.id)) selectedIds.add(user.id);
+            }
         } else {
             selectedIds.add(targetUserId);
         }
@@ -2201,6 +2225,12 @@ public class ChatActivity extends AppCompatActivity {
             int index = 0;
             for (long memberId : selected) memberIds[index++] = memberId;
             outState.putLongArray("chat.createGroupMemberIds", memberIds);
+        }
+        boolean nicknameDialogOpen = activeNicknameInput != null;
+        outState.putBoolean("chat.nicknameDialogOpen", nicknameDialogOpen);
+        if (nicknameDialogOpen) {
+            outState.putString("chat.nicknameDraft", activeNicknameInput.getText() == null
+                    ? "" : activeNicknameInput.getText().toString());
         }
         if (inputField != null) {
             outState.putString(STATE_DRAFT, inputField.getText().toString());
