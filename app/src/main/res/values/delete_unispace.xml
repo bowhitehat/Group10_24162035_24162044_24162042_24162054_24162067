@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delete_unispace">Xóa UniSpace</string>
+    <string name="delete_this_unispace">Xóa UniSpace này?</string>
+    <string name="delete_unispace_description">UniSpace và các kênh sẽ biến mất khỏi danh sách. Thành viên sẽ mất quyền truy cập.</string>
+</resources>

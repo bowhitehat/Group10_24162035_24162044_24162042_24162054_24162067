@@ -643,6 +643,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                         () -> createChannelDialog(base, refresh, categories, 0, null));
                 MaterialButton category = views.secondaryAction(actions, getString(R.string.us_ui_create_category),
                         () -> categoryNameDialog(null, base, refresh, null));
+                views.secondaryAction(binding.spaceContent, getString(R.string.call_create_room),
+                        () -> createChannelDialog(base, refresh, categories, 0, null));
                 for (MaterialButton action : new MaterialButton[]{create, category}) {
                     LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) action.getLayoutParams();
                     params.width = 0;
@@ -751,8 +753,8 @@ public class UniSpaceActivity extends AppCompatActivity {
                         120, 500, "PATCH", base, refresh));
                 button(binding.spaceContent, getString(R.string.us_ui_transfer_ownership), () -> transferOwner(members, base, refresh));
                 label(getString(R.string.us_ui_actions_requiring_confirmation), true);
-                button(binding.spaceContent, getString(R.string.us_ui_archive_unispace), () -> confirm(
-                        getString(R.string.us_ui_archive_this_unispace), getString(R.string.us_ui_members_will_lose_access_to_this_unispace_and_its_channels),
+                button(binding.spaceContent, getString(R.string.delete_unispace), () -> confirm(
+                        getString(R.string.delete_this_unispace), getString(R.string.delete_unispace_description),
                         () -> mutate("DELETE", base, null, this::loadList)));
             } else {
                 label(getString(R.string.us_ui_membership), true);
@@ -1967,6 +1969,12 @@ public class UniSpaceActivity extends AppCompatActivity {
         }
     }
 
+    private void openCallRoom(long conversationId,String name) {
+        new SpaceDialogBuilder().setTitle(getString(R.string.call_room)+" · "+name)
+            .setItems(new String[]{getString(R.string.call_room_audio),getString(R.string.call_room_video)},(dialog,choice)->
+                startActivity(CallActivity.roomIntent(this,conversationId,"# "+name,choice==0?"AUDIO":"VIDEO"))).show();
+    }
+
     private void openChannel(JSONObject channel, String base, boolean manage, Runnable refresh, JSONArray categories) {
         String name = channel.optString("name");
         long conversationId = channel.optLong("conversationId");
@@ -1982,16 +1990,25 @@ public class UniSpaceActivity extends AppCompatActivity {
                             this, conversationId, "# " + name, state.spaceId)));
         }
         if (!manage && conversationId > 0 && channel.optBoolean("canSend", true)) {
-            dialog.setNeutralButton(R.string.unispace_video_call, (view, which) ->
-                    startActivity(CallActivity.newIntent(this, conversationId, 0, "# " + name, "VIDEO", false, 0)));
+            dialog.setNeutralButton(R.string.call_room, (view, which) -> openCallRoom(conversationId,name));
         }
         if (manage) {
             dialog.setNeutralButton(getString(R.string.us_ui_manage), (view, which) -> {
                 String path = base + "/channels/" + channel.optLong("id");
                 String[] actions = conversationId > 0
-                        ? new String[]{getString(R.string.us_ui_edit_channel), getString(R.string.us_ui_channel_permissions), getString(R.string.us_ui_move_to_category), getString(R.string.us_ui_archive_channel)} : new String[]{getString(R.string.us_ui_edit_channel)};
+                        ? new String[]{getString(R.string.us_ui_edit_channel), getString(R.string.us_ui_channel_permissions), getString(R.string.us_ui_move_to_category), getString(R.string.us_ui_archive_channel), getString(R.string.call_room), getString(R.string.delete_unispace)}
+                        : new String[]{getString(R.string.us_ui_edit_channel), getString(R.string.delete_unispace)};
                 new SpaceDialogBuilder().setTitle("# " + name)
                         .setItems(actions, (options, index) -> {
+                            if (conversationId > 0 && index == 4) {
+                                openCallRoom(conversationId, name);
+                                return;
+                            }
+                            if ((conversationId > 0 && index == 5) || (conversationId <= 0 && index == 1)) {
+                                confirm(getString(R.string.delete_this_unispace), getString(R.string.delete_unispace_description),
+                                        () -> mutate("DELETE", base, null, this::loadList));
+                                return;
+                            }
                             if (index == 0) {
                                 nameDialog(getString(R.string.us_ui_edit_channel), name, channel.optString("description", ""),
                                         100, 300, "PATCH", path, refresh);

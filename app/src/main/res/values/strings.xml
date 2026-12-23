@@ -128,8 +128,12 @@
     <string name="chat_invalid_session">Phiên đăng nhập không hợp lệ</string>
     <string name="chat_outbox_directory_failed">Không thể tạo thư mục tin chờ</string>
     <string name="chat_microphone_permission">Cần cấp quyền Micro để ghi âm thoại</string>
-    <string name="chat_recording_hint">Đang ghi âm... (Bấm đỏ để hủy, Mic để gửi)</string>
-    <string name="chat_recording_toast">Đang ghi âm... Bấm nút đỏ để hủy, Mic để gửi</string>
+    <string name="chat_recording_hint">Đang ghi âm... Nhấn tạm dừng hoặc Gửi</string>
+    <string name="chat_recording_paused_hint">Đã tạm dừng. Nhấn mic để ghi tiếp hoặc Gửi</string>
+    <string name="chat_voice_recording_failed">Không thể hoàn tất bản ghi âm. Vui lòng ghi lại.</string>
+    <string name="chat_recording_toast">Đang ghi âm. Nhấn tạm dừng hoặc Gửi.</string>
+    <string name="voice_pause_recording">Tạm dừng ghi âm</string>
+    <string name="voice_resume_recording">Ghi âm tiếp</string>
     <string name="chat_microphone_failed">Không thể mở micro: %1$s</string>
     <string name="chat_recording_cancelled">Đã hủy ghi âm</string>
     <string name="chat_voice_sending">Đang gửi tin nhắn thoại...</string>
@@ -175,4 +179,10 @@
     <string name="chat_offline_no_cache">Không kết nối được máy chủ và chưa có tin nhắn lưu trên máy cho cuộc trò chuyện này.</string>
     <string name="chat_offline_pin_locked">Lịch sử đang khóa bằng PIN. Kết nối máy chủ và nhập PIN để đồng bộ tin nhắn cũ.</string>
     <string name="conversations_offline_empty">Không kết nối được máy chủ. Tài khoản này chưa có hội thoại lưu trên máy.</string>
+    <string name="call_background_setup_title">Nhận cuộc gọi khi ở ngoài ứng dụng</string>
+    <string name="call_background_setup_message">Cho phép thông báo để nhận cuộc gọi. Trong cài đặt ứng dụng, bạn có thể kiểm tra quyền hiển thị toàn màn hình và chế độ pin chạy nền.</string>
+    <string name="call_background_enable">Cho phép thông báo</string>
+    <string name="call_background_settings">Mở cài đặt</string>
+    <string name="call_fullscreen_title">Hiển thị cuộc gọi toàn màn hình</string>
+    <string name="call_fullscreen_message">Bạn có thể cho phép Zolo hiển thị cuộc gọi đến toàn màn hình trong cài đặt Android.</string>
 </resources>

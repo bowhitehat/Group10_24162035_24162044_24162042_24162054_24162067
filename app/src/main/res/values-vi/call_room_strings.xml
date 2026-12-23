@@ -1,0 +1,14 @@
+<resources>
+    <string name="call_create_room">Tạo phòng gọi</string>
+    <string name="call_room_description">Phòng thoại và video cho thành viên UniSpace</string>
+    <string name="call_room">Phòng gọi</string>
+    <string name="call_room_audio">Vào phòng thoại</string>
+    <string name="call_room_video">Vào phòng video</string>
+    <string name="call_service_title">Cuộc gọi Zolo đang diễn ra</string>
+    <string name="call_sharing_notification">Đang chia sẻ màn hình với người trong cuộc gọi</string>
+    <string name="call_audio_notification">Nhấn để trở lại cuộc gọi</string>
+    <string name="call_end_action">Kết thúc</string>
+    <string name="call_share_cancelled">Bạn chưa cho phép chia sẻ màn hình</string>
+    <string name="call_share_failed">Không thể chia sẻ màn hình trên thiết bị này</string>
+    <string name="call_pip_unavailable">Thiết bị chưa cho phép cửa sổ nổi PiP</string>
+</resources>

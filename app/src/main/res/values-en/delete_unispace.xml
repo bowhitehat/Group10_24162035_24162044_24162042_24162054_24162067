@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delete_unispace">Delete UniSpace</string>
+    <string name="delete_this_unispace">Delete this UniSpace?</string>
+    <string name="delete_unispace_description">The UniSpace and its channels will disappear from the list. Members will lose access.</string>
+</resources>

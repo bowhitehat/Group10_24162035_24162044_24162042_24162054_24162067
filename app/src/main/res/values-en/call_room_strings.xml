@@ -1,0 +1,14 @@
+<resources>
+    <string name="call_create_room">Create call room</string>
+    <string name="call_room_description">Voice and video room for UniSpace members</string>
+    <string name="call_room">Call room</string>
+    <string name="call_room_audio">Join voice room</string>
+    <string name="call_room_video">Join video room</string>
+    <string name="call_service_title">Zolo call in progress</string>
+    <string name="call_sharing_notification">Sharing your screen with call participants</string>
+    <string name="call_audio_notification">Tap to return to the call</string>
+    <string name="call_end_action">End call</string>
+    <string name="call_share_cancelled">Screen sharing permission was not granted</string>
+    <string name="call_share_failed">Screen sharing is unavailable on this device</string>
+    <string name="call_pip_unavailable">Picture-in-picture is unavailable on this device</string>
+</resources>

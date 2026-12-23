@@ -128,8 +128,12 @@
     <string name="chat_invalid_session">Invalid sign-in session</string>
     <string name="chat_outbox_directory_failed">Could not create pending-message folder</string>
     <string name="chat_microphone_permission">Microphone permission is required to record voice messages</string>
-    <string name="chat_recording_hint">Recording… Tap red to cancel, microphone to send</string>
-    <string name="chat_recording_toast">Recording… Tap red to cancel, microphone to send</string>
+    <string name="chat_recording_hint">Recording… Tap pause or Send</string>
+    <string name="chat_recording_paused_hint">Paused. Tap the microphone to resume or Send</string>
+    <string name="chat_voice_recording_failed">Could not finish the recording. Please record again.</string>
+    <string name="chat_recording_toast">Recording… Tap pause or Send.</string>
+    <string name="voice_pause_recording">Pause recording</string>
+    <string name="voice_resume_recording">Resume recording</string>
     <string name="chat_microphone_failed">Could not open microphone: %1$s</string>
     <string name="chat_recording_cancelled">Recording cancelled</string>
     <string name="chat_voice_sending">Sending voice message…</string>
@@ -175,4 +179,10 @@
     <string name="chat_offline_no_cache">Cannot reach the server. No messages are saved on this device for this conversation yet.</string>
     <string name="chat_offline_pin_locked">History is locked with a PIN. Connect to the server and enter your PIN to sync older messages.</string>
     <string name="conversations_offline_empty">Cannot reach the server. No conversations are saved on this device for this account yet.</string>
+    <string name="call_background_setup_title">Receive calls outside the app</string>
+    <string name="call_background_setup_message">Allow notifications to receive calls. In app settings, check full-screen access and background battery settings.</string>
+    <string name="call_background_enable">Allow notifications</string>
+    <string name="call_background_settings">Open settings</string>
+    <string name="call_fullscreen_title">Full-screen incoming calls</string>
+    <string name="call_fullscreen_message">You can allow Zolo to display incoming calls full screen in Android settings.</string>
 </resources>

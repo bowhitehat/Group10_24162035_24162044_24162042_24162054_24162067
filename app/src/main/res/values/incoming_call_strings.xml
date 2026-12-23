@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="incoming_call_channel">Cuộc gọi đến</string>
+    <string name="incoming_audio_call">Cuộc gọi thoại đến</string>
+    <string name="incoming_video_call">Cuộc gọi video đến</string>
+</resources>
