@@ -683,14 +683,13 @@
                     android:orientation="vertical"
                     android:background="@drawable/bg_card"
                     android:clipToOutline="true">
-                    <LinearLayout
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/customStatusRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="78dp"
                         android:paddingHorizontal="16dp"
                         android:paddingVertical="14dp"
-                        android:gravity="center_vertical"
                         android:background="?attr/selectableItemBackground"
                         android:clickable="true"
                         android:focusable="true">
@@ -701,50 +700,67 @@
                             android:background="@drawable/bg_circle_soft"
                             android:src="@drawable/ic_chat_outline"
                             app:tint="@color/zolo_primary"
-                            android:importantForAccessibility="no" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="14dp"
-                            android:layout_marginEnd="8dp"
-                            android:orientation="vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:id="@+id/customStatusRowIcon"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/home_personal_status"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
-                                android:fontFamily="sans-serif-medium" />
-                            <TextView
-                                android:layout_width="match_parent"
+                                android:fontFamily="sans-serif-medium"
+                            android:id="@+id/customStatusRowTitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/customStatusRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/customStatusRowArrow"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toTopOf="@id/customStatusRowSubtitle"
+                            app:layout_constraintVertical_chainStyle="packed" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/home_share_activity"
                                 android:textColor="@color/zolo_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
+                                android:textSize="12sp"
+                            android:id="@+id/customStatusRowSubtitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/customStatusRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/customStatusRowArrow"
+                            app:layout_constraintTop_toBottomOf="@id/customStatusRowTitle"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:src="@drawable/ic_chevron_right"
                             app:tint="@color/zolo_text_secondary"
-                            android:importantForAccessibility="no" />
-                    </LinearLayout>
+                            android:importantForAccessibility="no"
+                            android:id="@+id/customStatusRowArrow"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginStart="72dp"
                         android:layout_marginEnd="16dp"
                         android:background="@color/zolo_outline" />
-                    <LinearLayout
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/securityRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="78dp"
                         android:paddingHorizontal="16dp"
                         android:paddingVertical="14dp"
-                        android:gravity="center_vertical"
                         android:background="?attr/selectableItemBackground"
                         android:clickable="true"
                         android:focusable="true">
@@ -755,50 +771,67 @@
                             android:background="@drawable/bg_circle_soft"
                             android:src="@drawable/ic_lock_outline"
                             app:tint="@color/zolo_primary"
-                            android:importantForAccessibility="no" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="14dp"
-                            android:layout_marginEnd="8dp"
-                            android:orientation="vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:id="@+id/securityRowIcon"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/home_account_security"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
-                                android:fontFamily="sans-serif-medium" />
-                            <TextView
-                                android:layout_width="match_parent"
+                                android:fontFamily="sans-serif-medium"
+                            android:id="@+id/securityRowTitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/securityRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/securityRowArrow"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toTopOf="@id/securityRowSubtitle"
+                            app:layout_constraintVertical_chainStyle="packed" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/home_password_devices"
                                 android:textColor="@color/zolo_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
+                                android:textSize="12sp"
+                            android:id="@+id/securityRowSubtitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/securityRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/securityRowArrow"
+                            app:layout_constraintTop_toBottomOf="@id/securityRowTitle"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:src="@drawable/ic_chevron_right"
                             app:tint="@color/zolo_text_secondary"
-                            android:importantForAccessibility="no" />
-                    </LinearLayout>
+                            android:importantForAccessibility="no"
+                            android:id="@+id/securityRowArrow"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginStart="72dp"
                         android:layout_marginEnd="16dp"
                         android:background="@color/zolo_outline" />
-                    <LinearLayout
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/privacyRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="78dp"
                         android:paddingHorizontal="16dp"
                         android:paddingVertical="14dp"
-                        android:gravity="center_vertical"
                         android:background="?attr/selectableItemBackground"
                         android:clickable="true"
                         android:focusable="true">
@@ -809,50 +842,67 @@
                             android:background="@drawable/bg_circle_soft"
                             android:src="@drawable/ic_shield_outline"
                             app:tint="@color/zolo_primary"
-                            android:importantForAccessibility="no" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="14dp"
-                            android:layout_marginEnd="8dp"
-                            android:orientation="vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:id="@+id/privacyRowIcon"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/home_privacy"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
-                                android:fontFamily="sans-serif-medium" />
-                            <TextView
-                                android:layout_width="match_parent"
+                                android:fontFamily="sans-serif-medium"
+                            android:id="@+id/privacyRowTitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/privacyRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/privacyRowArrow"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toTopOf="@id/privacyRowSubtitle"
+                            app:layout_constraintVertical_chainStyle="packed" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/home_privacy_desc"
                                 android:textColor="@color/zolo_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
+                                android:textSize="12sp"
+                            android:id="@+id/privacyRowSubtitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/privacyRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/privacyRowArrow"
+                            app:layout_constraintTop_toBottomOf="@id/privacyRowTitle"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:src="@drawable/ic_chevron_right"
                             app:tint="@color/zolo_text_secondary"
-                            android:importantForAccessibility="no" />
-                    </LinearLayout>
+                            android:importantForAccessibility="no"
+                            android:id="@+id/privacyRowArrow"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginStart="72dp"
                         android:layout_marginEnd="16dp"
                         android:background="@color/zolo_outline" />
-                    <LinearLayout
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/profileQrRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="78dp"
                         android:paddingHorizontal="16dp"
                         android:paddingVertical="14dp"
-                        android:gravity="center_vertical"
                         android:background="?attr/selectableItemBackground"
                         android:clickable="true"
                         android:focusable="true">
@@ -863,36 +913,54 @@
                             android:background="@drawable/bg_circle_soft"
                             android:src="@drawable/ic_qr"
                             app:tint="@color/zolo_primary"
-                            android:importantForAccessibility="no" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="14dp"
-                            android:layout_marginEnd="8dp"
-                            android:orientation="vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:id="@+id/profileQrRowIcon"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:text="@string/home_my_qr"
                                 android:textColor="@color/zolo_text"
                                 android:textSize="15sp"
-                                android:fontFamily="sans-serif-medium" />
-                            <TextView
-                                android:layout_width="match_parent"
+                                android:fontFamily="sans-serif-medium"
+                            android:id="@+id/profileQrRowTitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/profileQrRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/profileQrRowArrow"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toTopOf="@id/profileQrRowSubtitle"
+                            app:layout_constraintVertical_chainStyle="packed" />
+
+                        <TextView
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/home_share_profile"
                                 android:textColor="@color/zolo_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
+                                android:textSize="12sp"
+                            android:id="@+id/profileQrRowSubtitle"
+                            android:layout_marginStart="14dp"
+                            android:layout_marginEnd="8dp"
+                            app:layout_constraintStart_toEndOf="@id/profileQrRowIcon"
+                            app:layout_constraintEnd_toStartOf="@id/profileQrRowArrow"
+                            app:layout_constraintTop_toBottomOf="@id/profileQrRowTitle"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:src="@drawable/ic_chevron_right"
                             app:tint="@color/zolo_text_secondary"
-                            android:importantForAccessibility="no" />
-                    </LinearLayout>
+                            android:importantForAccessibility="no"
+                            android:id="@+id/profileQrRowArrow"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintBottom_toBottomOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
                 </LinearLayout>
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/logoutButton"
