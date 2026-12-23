@@ -274,6 +274,7 @@ export class ChatService {
     const access = await this._assertMember(convId, userId);
     const [rows] = await this.pool.query(
       `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+              c.theme_bg_color, c.theme_bubble_color, c.wallpaper_url,
               c.last_message_at, c.created_at,
               ch.space_id, ch.id AS channel_id
        FROM conversations c
@@ -303,6 +304,9 @@ export class ChatService {
       name: conv.title,
       avatarUrl: conv.avatar_url,
       directKey: conv.direct_key,
+      themeBgColor: conv.theme_bg_color ?? null,
+      themeBubbleColor: conv.theme_bubble_color ?? null,
+      wallpaperUrl: conv.wallpaper_url ?? null,
       lastMessageAt: conv.last_message_at,
       createdAt: conv.created_at,
       spaceId: conv.space_id || 0,
@@ -311,6 +315,28 @@ export class ChatService {
       members,
       ...blockStatus,
     };
+  }
+
+  async updateTheme(convId, userId, { bgColor = null, bubbleColor = null, wallpaperUrl = null }) {
+    await this._assertMember(convId, userId, true);
+    const cleanWallpaper = wallpaperUrl && String(wallpaperUrl).trim() ? String(wallpaperUrl).trim() : null;
+    await this.pool.query(
+      `UPDATE conversations
+       SET theme_bg_color = ?, theme_bubble_color = ?, wallpaper_url = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+      [bgColor, bubbleColor, cleanWallpaper, convId],
+    );
+    const payload = {
+      conversationId: Number(convId),
+      themeBgColor: bgColor,
+      themeBubbleColor: bubbleColor,
+      wallpaperUrl: cleanWallpaper,
+      updatedBy: Number(userId),
+    };
+    if (this.publishThemeUpdate) {
+      await this.publishThemeUpdate(payload);
+    }
+    return payload;
   }
 
   async _getGroupContext(convId, userId, { requireManager = false, ownerOnly = false, allowUniSpaceChannel = false } = {}) {

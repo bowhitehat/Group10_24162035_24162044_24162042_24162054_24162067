@@ -1,5 +1,35 @@
 # Zolo API v1
 
+## Phòng gọi UniSpace và công cụ cuộc gọi
+
+Mỗi kênh UniSpace là một phòng gọi có thể vào bằng thoại hoặc video. Socket
+`call:room-join {conversationId, type}` yêu cầu quyền gửi trong kênh, tạo hoặc
+tham gia cuộc gọi đang diễn ra dưới khóa giao dịch. Khi người cuối cùng rời đi,
+cuộc gọi kết thúc. Lần vào tiếp theo tạo phiên gọi mới trong cùng kênh.
+Tối đa 8 người, thành viên không bị gọi đổ chuông khi người khác vào phòng.
+
+Thanh chính gồm micro, camera và kết thúc. Nút ba chấm mở mời người, đổi camera,
+bộ lọc và chia sẻ màn hình. Ghim người chỉ thay đổi bố cục trên thiết bị đang xem.
+Cảnh báo kết nối dùng RTT, jitter, mất gói và trạng thái ICE, với hai mẫu liên tiếp
+để hiện hoặc bỏ cảnh báo. Đây là chỉ báo chất lượng cuộc gọi, không phải đo tốc độ Internet.
+
+Android dùng MediaProjection với sự đồng ý mới cho mỗi lần chia sẻ và foreground
+service có thông báo. Khung hình được giới hạn cạnh dài 1280 px và khoảng 8 fps,
+đưa vào canvas/WebRTC thay thế video gửi đi. Micro vẫn hoạt động; không thu âm thanh
+hệ thống. Chia sẻ dừng khi khóa màn hình, kết thúc cuộc gọi hoặc hệ thống thu hồi quyền.
+Khóa màn hình vô hiệu video camera gửi đi và báo ô đen cho các bên còn lại.
+Nút quay lại thu nhỏ bằng PiP nếu thiết bị cho phép. Nút kết thúc hoặc thông báo
+foreground kết thúc cuộc gọi và giải phóng tài nguyên.
+
+## Mời người vào cuộc gọi đang diễn ra
+
+- Socket `call:candidates {callId}` trả sự kiện cùng tên với `{callId, users}`. Chỉ người đang JOINED và có quyền gửi trong hội thoại mới xem danh sách.
+- Socket `call:invite {callId, targetUserId}` trả ACK và gửi `call:incoming` cho người được mời. Các đầu đang tham gia nhận `call:updated {call}`.
+- Khi mời bạn bè từ cuộc gọi riêng, server tạo hội thoại GROUP riêng và chuyển cuộc gọi sang đó. Lịch sử chat DIRECT không được chia sẻ. Hội thoại nhóm mới được giữ lại sau cuộc gọi.
+- Trong nhóm thường, OWNER/ADMIN có thể thêm bạn bè vào nhóm và mời gọi. Thành viên còn lại chỉ mời thành viên có quyền hiện tại. UniSpace chỉ mời người đã có quyền truy cập kênh.
+- Giới hạn 8 người tính cả lời mời đang chờ. Giao dịch khóa bản ghi cuộc gọi để chống mời trùng và vượt giới hạn.
+- Camera nhóm chia ô theo số người và hướng màn hình. Người tắt camera vẫn có ô tên riêng.
+
 ## TV2 và TV5 — Tệp chat và cuộc gọi
 
 1. Dùng Bearer token cho mọi bước. Gửi multipart `POST /media/upload` với một trường `file`,

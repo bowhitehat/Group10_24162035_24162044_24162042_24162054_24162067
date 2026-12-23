@@ -236,10 +236,29 @@ export function createChatRouter({ chatService, requireAuth, chatSendRateLimiter
     }
   );
 
+  router.patch(
+    '/conversations/:id/theme',
+    validateBody(z.object({
+      bgColor: z.number().int().nullable().optional(),
+      bubbleColor: z.number().int().nullable().optional(),
+      wallpaperUrl: z.string().max(500).nullable().optional(),
+    })),
+    async (req, res, next) => {
+      try {
+        const convId = pathId.parse(req.params.id);
+        const data = await chatService.updateTheme(convId, req.auth.userId, req.body);
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   router.post('/message-blocks/:targetUserId', async (req, res, next) => {
     try {
       const targetUserId = pathId.parse(req.params.targetUserId);
       const data = await chatService.blockMessages(req.auth.userId, targetUserId);
+      chatService.publishBlockChange?.(req.auth.userId, targetUserId, true);
       res.status(201).json({ success: true, data });
     } catch (err) {
       next(err);
@@ -250,6 +269,7 @@ export function createChatRouter({ chatService, requireAuth, chatSendRateLimiter
     try {
       const targetUserId = pathId.parse(req.params.targetUserId);
       const data = await chatService.unblockMessages(req.auth.userId, targetUserId);
+      chatService.publishBlockChange?.(req.auth.userId, targetUserId, false);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

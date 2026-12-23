@@ -1,3 +1,4 @@
+import { ApiError } from '../utils/api-error.js';
 import { otpState } from '../utils/otp-state.js';
 
 function mapUser(row) {
@@ -724,7 +725,24 @@ export class MySqlRepository {
   }
 
   async acceptFriendRequest(requestId, currentUserId) {
-    await this.pool.query('CALL sp_accept_friend_request(?, ?)', [requestId, currentUserId]);
+    try {
+      await this.pool.query('CALL sp_accept_friend_request(?, ?)', [requestId, currentUserId]);
+    } catch (error) {
+      if (error?.code === 'ER_SP_DOES_NOT_EXIST') {
+        return this._acceptFriendRequestInTransaction(requestId, currentUserId);
+      }
+      if (error?.sqlState === '45000' || error?.errno === 1644) {
+        const message = String(error.sqlMessage || error.message || '');
+        if (message.includes('blocked')) {
+          throw new ApiError(409, 'RELATIONSHIP_BLOCKED', 'Không thể kết bạn do có tài khoản đã chặn');
+        }
+        if (message.includes('addressee')) {
+          throw new ApiError(403, 'NOT_REQUEST_ADDRESSEE', 'Chỉ người nhận mới có thể chấp nhận');
+        }
+        throw new ApiError(404, 'REQUEST_NOT_FOUND', 'Lời mời không tồn tại hoặc đã được xử lý');
+      }
+      throw error;
+    }
     const [rows] = await this.pool.execute(
       `SELECT f.* FROM friendships f
        INNER JOIN friend_requests fr ON fr.id = f.created_by_request_id
@@ -739,6 +757,80 @@ export class MySqlRepository {
       createdByRequestId: Number(row.created_by_request_id),
       createdAt: row.created_at,
     } : null;
+  }
+
+  async _acceptFriendRequestInTransaction(requestId, currentUserId) {
+    const connection = await this.pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [requests] = await connection.execute(
+        `SELECT requester_id, addressee_id
+         FROM friend_requests
+         WHERE id = ? AND status = 'PENDING'
+         FOR UPDATE`,
+        [requestId],
+      );
+      const req = requests[0];
+      if (!req) {
+        throw new ApiError(404, 'REQUEST_NOT_FOUND', 'Lời mời không tồn tại hoặc đã được xử lý');
+      }
+      if (Number(req.addressee_id) !== Number(currentUserId)) {
+        throw new ApiError(403, 'NOT_REQUEST_ADDRESSEE', 'Chỉ người nhận mới có thể chấp nhận');
+      }
+      const requesterId = Number(req.requester_id);
+      const addresseeId = Number(req.addressee_id);
+      const [blocks] = await connection.execute(
+        `SELECT 1 FROM blocked_users
+         WHERE (blocker_id = ? AND blocked_id = ?)
+            OR (blocker_id = ? AND blocked_id = ?)
+         LIMIT 1`,
+        [requesterId, addresseeId, addresseeId, requesterId],
+      );
+      if (blocks.length > 0) {
+        throw new ApiError(409, 'RELATIONSHIP_BLOCKED', 'Không thể kết bạn do có tài khoản đã chặn');
+      }
+      const low = Math.min(requesterId, addresseeId);
+      const high = Math.max(requesterId, addresseeId);
+      await connection.execute(
+        `INSERT INTO friendships (user_low_id, user_high_id, created_by_request_id)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           created_by_request_id = COALESCE(created_by_request_id, VALUES(created_by_request_id))`,
+        [low, high, requestId],
+      );
+      await connection.execute(
+        `UPDATE friend_requests
+         SET status = 'ACCEPTED', acted_at = CURRENT_TIMESTAMP(3)
+         WHERE id = ?`,
+        [requestId],
+      );
+      await connection.execute(
+        `UPDATE friend_requests
+         SET status = 'CANCELED', acted_at = CURRENT_TIMESTAMP(3)
+         WHERE status = 'PENDING'
+           AND ((requester_id = ? AND addressee_id = ?)
+             OR (requester_id = ? AND addressee_id = ?))`,
+        [requesterId, addresseeId, addresseeId, requesterId],
+      );
+      await connection.commit();
+      const [rows] = await this.pool.execute(
+        `SELECT * FROM friendships WHERE user_low_id = ? AND user_high_id = ? LIMIT 1`,
+        [low, high],
+      );
+      const row = rows[0];
+      return row ? {
+        id: Number(row.id),
+        userLowId: Number(row.user_low_id),
+        userHighId: Number(row.user_high_id),
+        createdByRequestId: Number(row.created_by_request_id),
+        createdAt: row.created_at,
+      } : null;
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
   async respondFriendRequest(requestId, currentUserId, status) {

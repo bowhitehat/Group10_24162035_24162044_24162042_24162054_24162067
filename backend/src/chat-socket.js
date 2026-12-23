@@ -9,6 +9,31 @@ import { ApiError } from './utils/api-error.js';
 export function setupChatSocket(io, container) {
   const { config, repository, chatService, callService } = container;
   const pendingCallLeaves = new Map();
+  const ringingTimers = new Map();
+  function clearRingingTimer(callId) {
+    clearTimeout(ringingTimers.get(Number(callId)));
+    ringingTimers.delete(Number(callId));
+  }
+  function scheduleRingingTimeout(call, starterId) {
+    clearRingingTimer(call.id);
+    const timer = setTimeout(async () => {
+      ringingTimers.delete(Number(call.id));
+      try {
+        const expired = await callService.expireRingingCall(call.id, starterId);
+        if (!expired) return;
+        for (const p of expired.participants) {
+          void container.notificationService?.cancelIncomingCall(p.userId, call.id);
+          io.to('user:' + p.userId).emit('call:ended', { call: expired, callId: call.id });
+        }
+        for (const id of [...(io.sockets.adapter.rooms.get('call:' + call.signalingRoomId) ?? [])]) {
+          const peer = io.sockets.sockets.get(id);
+          if (peer) evict(peer, call);
+        }
+      } catch (error) { console.error('Call timeout failed', error); }
+    }, 30_000);
+    timer.unref?.();
+    ringingTimers.set(Number(call.id), timer);
+  }
 
   async function authenticate(socket) {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
@@ -153,6 +178,13 @@ export function setupChatSocket(io, container) {
       } catch (error) {
         console.warn('Could not notify conversation list activity', error.code ?? error.message);
       }
+    };
+    chatService.publishThemeUpdate = async (payload) => {
+      io.to(`conv:${payload.conversationId}`).emit('conversation_theme_updated', payload);
+    };
+    chatService.publishBlockChange = (blockerId, targetUserId, blocked) => {
+      io.to(`user:${targetUserId}`).emit('message_block_changed', { blockerId, targetUserId, blocked });
+      io.to(`user:${blockerId}`).emit('message_block_changed', { blockerId, targetUserId, blocked });
     };
     chatService.publishConversationAccessRevoked = async ({ conversationId, userId }) => {
       for (const id of io.sockets.adapter.rooms.get('user:' + userId) ?? []) {
@@ -327,6 +359,7 @@ export function setupChatSocket(io, container) {
         type,
       });
       joinCall(call);
+      if (call.status === 'RINGING') scheduleRingingTimeout(call, userId);
       socket.emit('call:initiated', { call });
       const caller = {
         id: userId,
@@ -336,6 +369,7 @@ export function setupChatSocket(io, container) {
       };
       for (const entry of call.participants) {
         if (entry.status !== 'RINGING') continue;
+        void container.notificationService?.sendIncomingCall(entry.userId, call, caller);
         for (const id of io.sockets.adapter.rooms.get('user:' + entry.userId) ?? []) {
           const peer = io.sockets.sockets.get(id);
           if (!peer) continue;
@@ -348,6 +382,33 @@ export function setupChatSocket(io, container) {
             }
           } catch (error) { if (![401,403,404].includes(error.status)) throw error; }
         }
+      }
+    });
+
+    onCall('call:room-join', async ({conversationId,type='AUDIO'}) => {
+      if(socket.data.joinedCall && Number(socket.data.joinedCall.conversationId)!==Number(conversationId)) throw new ApiError(409,'CALL_BUSY','Bạn đang ở cuộc gọi khác');
+      const call=await callService.joinRoom(Number(conversationId),userId,type);
+      joinCall(call);
+      await notifyJoined(call,'call:peer-joined',{call,userId});
+    });
+
+    onCall('call:candidates', async ({callId}) => {
+      await participant(callId);
+      socket.emit('call:candidates',{callId:Number(callId),users:await callService.inviteCandidates(Number(callId),userId)});
+    });
+    onCall('call:invite', async ({callId,targetUserId}) => {
+      await participant(callId);
+      const call=await callService.inviteParticipant(Number(callId),userId,Number(targetUserId));
+      await notifyJoined(call,'call:updated',{call});
+      void container.notificationService?.sendIncomingCall(Number(targetUserId),call,{id:userId,displayName:socket.user.displayName});
+      for(const id of io.sockets.adapter.rooms.get('user:'+Number(targetUserId)) ?? []) {
+        const peer=io.sockets.sockets.get(id);
+        if(!peer) continue;
+        try {
+          await authenticate(peer);
+          const current=await callService.getCallById(call.id,peer.userId);
+          if(current && !current.endedAt) peer.emit('call:incoming',{call:current,caller:{id:userId,displayName:socket.user.displayName}});
+        } catch(e) {if(![401,403,404].includes(e.status)) throw e;}
       }
     });
 
@@ -372,6 +433,8 @@ export function setupChatSocket(io, container) {
       }
       await participant(callId);
       const call = await callService.acceptCall(Number(callId), userId);
+      clearRingingTimer(callId);
+      void container.notificationService?.cancelIncomingCall(userId, call.id);
       joinCall(call);
       await notifyJoined(call, 'call:peer-joined', { call, userId });
       if (!call.isGroup) {
@@ -402,6 +465,10 @@ export function setupChatSocket(io, container) {
       const call = await (declined ? callService.declineCall(Number(callId), userId)
         : callService.endCall(Number(callId), userId));
       if (call.endedAt) {
+        clearRingingTimer(callId);
+        for (const entry of call.participants) {
+          void container.notificationService?.cancelIncomingCall(entry.userId, call.id);
+        }
         for (const id of io.sockets.adapter.rooms.get(room(call)) ?? []) {
           const peer = io.sockets.sockets.get(id);
           if (peer) {

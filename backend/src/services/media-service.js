@@ -23,8 +23,22 @@ export class MediaService {
   }
 
   async authorizeAttachment(attachment, userId) {
-    if (attachment.messageId) await this.authorizeMessage(attachment.messageId, userId);
-    else if (String(attachment.uploaderId) !== String(userId)) throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Không có quyền xem tệp này');
+    if (attachment.messageId) {
+      await this.authorizeMessage(attachment.messageId, userId);
+      return;
+    }
+    if (String(attachment.uploaderId) === String(userId)) return;
+    if (this.pool && attachment.publicUrl) {
+      const [[conv]] = await this.pool.query(
+        'SELECT id FROM conversations WHERE wallpaper_url = ? AND deleted_at IS NULL LIMIT 1',
+        [attachment.publicUrl],
+      );
+      if (conv) {
+        await conversationAccess(this.pool, conv.id, userId);
+        return;
+      }
+    }
+    throw new ApiError(403, 'ATTACHMENT_FORBIDDEN', 'Không có quyền xem tệp này');
   }
 
   inferType(mimeType) {
@@ -195,7 +209,14 @@ export class MediaService {
 
   async sweep() {
     if (this.pool) {
-      await this.pool.query("UPDATE attachments SET status='FAILED', deleted_at=NOW(3) WHERE message_id IS NULL AND status='READY' AND created_at < NOW(3) - INTERVAL 24 HOUR LIMIT 200");
+      await this.pool.query(
+        `UPDATE attachments a
+         LEFT JOIN conversations c ON c.wallpaper_url = a.public_url AND c.deleted_at IS NULL
+         SET a.status='FAILED', a.deleted_at=NOW(3)
+         WHERE a.message_id IS NULL AND a.status='READY' AND c.id IS NULL
+           AND a.created_at < NOW(3) - INTERVAL 24 HOUR
+         LIMIT 200`,
+      );
       const [rows] = await this.pool.query("SELECT id, storage_key AS storageKey FROM attachments WHERE message_id IS NULL AND status='FAILED' AND deleted_at IS NOT NULL LIMIT 200");
       for (const row of rows) {
         try { await this.removeFile(row); }

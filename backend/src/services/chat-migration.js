@@ -12,7 +12,7 @@ export async function migrateChatSchema(db) {
   const [convCols] = await db.query(
     `SELECT COLUMN_NAME AS name FROM information_schema.columns
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'conversations'
-       AND COLUMN_NAME IN ('is_locked', 'archived_at')`,
+       AND COLUMN_NAME IN ('is_locked', 'archived_at', 'theme_bg_color', 'theme_bubble_color', 'wallpaper_url')`,
   );
   const existing = new Set((convCols || []).map((c) => c.name));
   if (!existing.has('is_locked')) {
@@ -20,5 +20,14 @@ export async function migrateChatSchema(db) {
   }
   if (!existing.has('archived_at')) {
     await db.query('ALTER TABLE conversations ADD COLUMN `archived_at` DATETIME(3) NULL AFTER `is_locked`');
+  }
+  if (!existing.has('theme_bg_color')) {
+    await db.query('ALTER TABLE conversations ADD COLUMN `theme_bg_color` INT NULL AFTER `archived_at`');
+  }
+  if (!existing.has('theme_bubble_color')) {
+    await db.query('ALTER TABLE conversations ADD COLUMN `theme_bubble_color` INT NULL AFTER `theme_bg_color`');
+  }
+  if (!existing.has('wallpaper_url')) {
+    await db.query('ALTER TABLE conversations ADD COLUMN `wallpaper_url` VARCHAR(500) NULL AFTER `theme_bubble_color`');
   }
 }

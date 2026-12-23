@@ -93,6 +93,58 @@ describe.skipIf(!testUrl)('Chat integration on disposable MySQL', () => {
     }
   });
 
+  it('lets UniSpace members enter the same room, rejoin and leave without ending other calls', async () => {
+    const {conversationId}=await group();
+    const s=container.callService,a=owner.user.id,b=member.user.id;
+    const [one,two]=await Promise.all([s.joinRoom(conversationId,a,'AUDIO'),s.joinRoom(conversationId,b,'VIDEO')]);
+    expect(one.id).toBe(two.id);
+    expect(one.isGroup).toBe(true);
+    await expect(s.joinRoom(conversationId,outsider.user.id,'VIDEO')).rejects.toBeTruthy();
+    expect((await s.endCall(one.id,b)).endedAt).toBeNull();
+    expect((await s.joinRoom(conversationId,b,'VIDEO')).id).toBe(one.id);
+    await s.endCall(one.id,a);
+    expect((await s.endCall(one.id,b)).endedAt).toBeTruthy();
+    const next=await s.joinRoom(conversationId,a,'AUDIO');
+    expect(next.id).not.toBe(one.id);
+    await s.endCall(next.id,a);
+  });
+
+  it('invites a friend into a separate call group without exposing direct history', async () => {
+    const service=container.callService;
+    const a=owner.user.id,b=member.user.id,c=outsider.user.id;
+    await pool.query('INSERT IGNORE INTO friendships(user_low_id,user_high_id) VALUES (?,?)',[Math.min(a,c),Math.max(a,c)]);
+    const direct=await container.chatService.getOrCreateDirect(a,b);
+    const call=await service.initiateCall({startedBy:a,conversationId:direct.id,targetUserId:b,type:'VIDEO'});
+    await service.acceptCall(call.id,b);
+    await expect(service.inviteCandidates(call.id,c)).rejects.toBeTruthy();
+    expect((await service.inviteCandidates(call.id,a)).some(u=>Number(u.id)===c)).toBe(true);
+    const aSocket=await socketFor(owner), bSocket=await socketFor(member), cSocket=await socketFor(outsider);
+    await successfulAck(aSocket,'call:accept',{callId:call.id});
+    await successfulAck(bSocket,'call:accept',{callId:call.id});
+    const incoming=[],updates=[];
+    cSocket.on('call:incoming',data=>incoming.push(data));
+    bSocket.on('call:updated',data=>updates.push(data));
+    await successfulAck(aSocket,'call:invite',{callId:call.id,targetUserId:c});
+    await vi.waitFor(()=>expect(incoming).toHaveLength(1));
+    await vi.waitFor(()=>expect(updates).toHaveLength(1));
+    const expanded=await service.getCallById(call.id,a);
+    expect(expanded.isGroup).toBe(true);
+    expect(expanded.conversationId).not.toBe(direct.id);
+    expect((await pool.query('SELECT * FROM conversation_members WHERE conversation_id=? AND user_id=?',[direct.id,c]))[0]).toHaveLength(0);
+    await expect(service.inviteParticipant(call.id,a,c)).rejects.toBeTruthy();
+    await successfulAck(cSocket,'call:accept',{callId:call.id});
+    const signals=[];
+    cSocket.on('call:signal',data=>signals.push(data));
+    await successfulAck(aSocket,'call:signal',{callId:call.id,signalingRoomId:expanded.signalingRoomId,targetUserId:c,signal:{type:'camera-state',enabled:false}});
+    await vi.waitFor(()=>expect(signals).toHaveLength(1));
+    const after=await service.endCall(call.id,b);
+    expect(after.endedAt).toBeNull();
+    expect(after.participants.filter(p=>p.status==='JOINED')).toHaveLength(2);
+    await service.endCall(call.id,a);
+    expect((await service.endCall(call.id,c)).endedAt).toBeTruthy();
+    aSocket.disconnect();bSocket.disconnect();cSocket.disconnect();
+  });
+
   it('migrates the old enum repeatedly while preserving messages and blocks and reports DDL errors', async () => {
     const {conversationId} = await group();
     const message = await container.chatService.sendMessage(conversationId, owner.user.id, {content:'Dữ liệu cũ'});
