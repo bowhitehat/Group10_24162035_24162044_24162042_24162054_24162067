@@ -3190,7 +3190,7 @@ public class ChatActivity extends AppCompatActivity {
             TextView content, time, deliveryStatus;
             TextView callTitle, callDetails;
             ImageView image, callIcon;
-            LinearLayout audioContainer;
+            View audioContainer;
             View callContainer;
             ImageButton playBtn;
             View bubbleContainer;
@@ -3214,7 +3214,7 @@ public class ChatActivity extends AppCompatActivity {
             TextView senderName, content, time, avatar;
             TextView callTitle, callDetails;
             ImageView image, callIcon;
-            LinearLayout audioContainer;
+            View audioContainer;
             View callContainer;
             ImageButton playBtn;
             View bubbleContainer;

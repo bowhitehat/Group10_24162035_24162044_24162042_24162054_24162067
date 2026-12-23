@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -7,79 +7,90 @@
     android:layout_marginBottom="8dp"
     android:background="@drawable/preview_list_card"
     android:foreground="?attr/selectableItemBackground"
-    android:paddingVertical="12dp"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp">
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp">
 
-    <FrameLayout android:layout_width="50dp" android:layout_height="50dp" android:background="@drawable/preview_avatar_tile">
-        <TextView
+    <TextView
         android:id="@+id/convAvatarText"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@android:color/transparent"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:background="@drawable/preview_avatar_tile"
         android:gravity="center"
         android:textColor="@color/zolo_primary"
         android:textSize="18sp"
-        android:textStyle="bold" />
-        <ImageView android:id="@+id/previewConversationGroupIcon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="13dp" android:src="@drawable/ic_contacts" android:importantForAccessibility="no" android:visibility="gone" app:tint="@color/zolo_primary" />
-    </FrameLayout>
+        android:textStyle="bold"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
 
-    <LinearLayout
+    <ImageView
+        android:id="@+id/previewConversationGroupIcon"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:padding="13dp"
+        android:src="@drawable/ic_contacts"
+        android:importantForAccessibility="no"
+        android:visibility="gone"
+        app:tint="@color/zolo_primary"
+        app:layout_constraintStart_toStartOf="@id/convAvatarText"
+        app:layout_constraintTop_toTopOf="@id/convAvatarText" />
+
+    <TextView
+        android:id="@+id/convName"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="14dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_marginEnd="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/zolo_text"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        app:layout_constraintStart_toEndOf="@id/convAvatarText"
+        app:layout_constraintEnd_toStartOf="@id/convTime"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/convPreview"
+        app:layout_constraintVertical_chainStyle="packed" />
 
-        <TextView
-            android:id="@+id/convName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/zolo_text"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+    <TextView
+        android:id="@+id/convPreview"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/zolo_text_secondary"
+        android:textSize="13sp"
+        app:layout_constraintStart_toStartOf="@id/convName"
+        app:layout_constraintEnd_toEndOf="@id/convName"
+        app:layout_constraintTop_toBottomOf="@id/convName"
+        app:layout_constraintBottom_toBottomOf="parent" />
 
-        <TextView
-            android:id="@+id/convPreview"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/zolo_text_secondary"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <LinearLayout
+    <TextView
+        android:id="@+id/convTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="end"
-        android:orientation="vertical">
+        android:textColor="@color/preview_text_muted"
+        android:textSize="11sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/convBadge"
+        app:layout_constraintVertical_chainStyle="packed" />
 
-        <TextView
-            android:id="@+id/convTime"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/preview_text_muted"
-            android:textSize="11sp"
-            android:layout_marginStart="8dp" />
-
-        <TextView
-            android:id="@+id/convBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="20dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_circle_primary"
-            android:gravity="center"
-            android:textColor="@color/zolo_on_primary"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:visibility="gone"
-            android:minWidth="20dp"
-            android:paddingHorizontal="6dp" />
-    </LinearLayout>
-</LinearLayout>
+    <TextView
+        android:id="@+id/convBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="20dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_circle_primary"
+        android:gravity="center"
+        android:minWidth="20dp"
+        android:paddingHorizontal="6dp"
+        android:textColor="@color/zolo_on_primary"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/convTime"
+        app:layout_constraintBottom_toBottomOf="parent" />
+</androidx.constraintlayout.widget.ConstraintLayout>
