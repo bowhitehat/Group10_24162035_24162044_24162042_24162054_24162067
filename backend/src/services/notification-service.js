@@ -4,6 +4,36 @@ export class NotificationService {
     this.fcmProvider = fcmProvider;
   }
 
+  async sendIncomingCall(userId, call, caller) {
+    try {
+      const tokens = await this.repository.listDevicePushTokens(userId);
+      await this.fcmProvider.send(tokens, {
+        title: caller.displayName || 'Zolo',
+        body: 'Cuộc gọi đến',
+        data: {
+          type: 'INCOMING_CALL', recipientId: String(userId), callId: String(call.id),
+          conversationId: String(call.conversationId), callType: call.type,
+          signalingRoomId: String(call.signalingRoomId || ''), callerId: String(caller.id),
+          callerName: caller.displayName || 'Zolo', sentAt: String(Date.now()),
+        },
+      });
+    } catch (error) {
+      console.warn(`Incoming call push failed for call ${call.id}: ${error.message}`);
+    }
+  }
+
+  async cancelIncomingCall(userId, callId) {
+    try {
+      const tokens = await this.repository.listDevicePushTokens(userId);
+      await this.fcmProvider.send(tokens, {
+        title: 'Zolo', body: 'Cuộc gọi đã kết thúc',
+        data: { type: 'CALL_CANCELLED', recipientId: String(userId), callId: String(callId) },
+      });
+    } catch (error) {
+      console.warn(`Call cancellation push failed for call ${callId}: ${error.message}`);
+    }
+  }
+
   async notify(userId, payload) {
     const stored = await this.repository.createNotification({ userId, ...payload });
     if (!stored) return null;

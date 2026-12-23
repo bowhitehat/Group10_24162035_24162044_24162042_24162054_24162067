@@ -1,5 +1,6 @@
 import { conversationAccess } from './channel-access.js';
 import { randomUUID } from 'node:crypto';
+import { candidates, invite } from './call-invites.js';
 import { ApiError } from '../utils/api-error.js';
 
 function assertTransition(participant, status) {
@@ -12,6 +13,31 @@ function assertTransition(participant, status) {
 }
 
 export class CallService {
+  async joinRoom(conversationId, userId, type) {
+    if(!this.pool || !Number.isSafeInteger(conversationId) || !['AUDIO','VIDEO'].includes(type)) throw new ApiError(400,'INVALID_ROOM','Phòng gọi không hợp lệ');
+    const db=await this.pool.getConnection();
+    let id;
+    try {
+      await db.beginTransaction();
+      const [[channel]]=await db.query('SELECT id FROM channels WHERE conversation_id=? FOR UPDATE',[conversationId]);
+      if(!channel) throw new ApiError(404,'ROOM_NOT_FOUND','Không tìm thấy phòng UniSpace');
+      await conversationAccess(db,conversationId,userId,true);
+      const [[active]]=await db.query("SELECT id FROM calls WHERE conversation_id=? AND ended_at IS NULL AND status IN ('RINGING','ACTIVE') ORDER BY id DESC LIMIT 1 FOR UPDATE",[conversationId]);
+      if(active) id=active.id;
+      else {
+        const [created]=await db.query("INSERT INTO calls(conversation_id,started_by,type,status,signaling_room_id,started_at) VALUES (?,?,?,'ACTIVE',?,NOW(3))",[conversationId,userId,type,'call_'+randomUUID().replaceAll('-','')]);
+        id=created.insertId;
+      }
+      const [joined]=await db.query("SELECT user_id FROM call_participants WHERE call_id=? AND status='JOINED'",[id]);
+      if(joined.length>=8 && !joined.some(p=>Number(p.user_id)===userId)) throw new ApiError(409,'CALL_FULL','Phòng đã đủ 8 người');
+      await db.query("INSERT INTO call_participants(call_id,user_id,status,joined_at) VALUES (?,?,'JOINED',NOW(3)) ON DUPLICATE KEY UPDATE status='JOINED',left_at=NULL,joined_at=COALESCE(joined_at,NOW(3))",[id,userId]);
+      if(joined.some(p=>Number(p.user_id)!==userId)) await db.query('UPDATE calls SET answered_at=COALESCE(answered_at,NOW(3)) WHERE id=?',[id]);
+      await db.commit();
+    } catch(e) {await db.rollback();throw e;} finally {db.release();}
+    return this.getCallById(id,userId);
+  }
+  inviteCandidates(id, actor) { return candidates(this,id,actor); }
+  inviteParticipant(id, actor, target) { return invite(this,id,actor,target); }
   constructor(pool, repository = null, chatService = null) {
     this.pool = pool;
     this.repository = repository;
@@ -73,7 +99,8 @@ export class CallService {
       const [[channel]] = await this.pool.query(
         'SELECT id FROM channels WHERE conversation_id = ?', [resolvedConvId],
       );
-      const group = Boolean(channel) && callType === 'VIDEO';
+      const [[conversation]] = await this.pool.query('SELECT type FROM conversations WHERE id=?', [resolvedConvId]);
+      const group = conversation?.type === 'GROUP';
       const [members] = await this.pool.query(
         `SELECT user_id FROM conversation_members JOIN users u ON u.id = user_id AND u.account_status = 'ACTIVE'
          WHERE conversation_id = ? AND user_id != ? AND left_at IS NULL ORDER BY user_id`,
@@ -91,6 +118,18 @@ export class CallService {
         if (!group && invitees.length) break;
       }
       if (!invitees.length) throw new ApiError(422, 'NO_CALL_PARTICIPANTS', 'Không có thành viên có thể nhận cuộc gọi');
+      if (!group) {
+        const peerId = invitees[0];
+        const [[msgBlock]] = await this.pool.query(
+          `SELECT blocker_id FROM message_blocks
+           WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
+           LIMIT 1`,
+          [startedBy, peerId, peerId, startedBy],
+        );
+        if (msgBlock) {
+          throw new ApiError(403, 'CALL_BLOCKED', 'Không thể gọi điện do tin nhắn đang bị chặn');
+        }
+      }
 
       const db = await this.pool.getConnection();
       let callId;
@@ -147,10 +186,13 @@ export class CallService {
   async getCallById(callId, userId = null) {
     if (this.pool) {
       const [[call]] = await this.pool.query(
-        `SELECT c.*, (ch.id IS NOT NULL AND c.type = 'VIDEO') AS is_group,
+        `SELECT c.*, (cv.type = 'GROUP') AS is_group,
+                cv.title AS conversation_title, s.name AS space_name, ch.name AS channel_name,
                 u.display_name AS starter_name, u.avatar_url AS starter_avatar, u.username AS starter_username
          FROM calls c
+         JOIN conversations cv ON cv.id=c.conversation_id
          LEFT JOIN channels ch ON ch.conversation_id = c.conversation_id
+         LEFT JOIN spaces s ON s.id = ch.space_id
          LEFT JOIN users u ON u.id = c.started_by
          WHERE c.id = ?`,
         [callId]
@@ -235,21 +277,66 @@ export class CallService {
     return call;
   }
 
+  // Only unanswered calls expire. A concurrent answer wins if it has
+  // already changed the call to ACTIVE.
+  async expireRingingCall(callId, starterId) {
+    if (this.pool) {
+      const db = await this.pool.getConnection();
+      try {
+        await db.beginTransaction();
+        const [result] = await db.query(
+          "UPDATE calls SET status = 'MISSED', ended_at = NOW(3) WHERE id = ? AND started_by = ? AND status = 'RINGING' AND ended_at IS NULL",
+          [callId, starterId]);
+        if (!result.affectedRows) { await db.rollback(); return null; }
+        await db.query(
+          "UPDATE call_participants SET status = CASE WHEN user_id = ? THEN 'LEFT' ELSE 'MISSED' END, left_at = NOW(3) WHERE call_id = ? AND status IN ('JOINED', 'RINGING', 'INVITED')",
+          [starterId, callId]);
+        await db.commit();
+      } catch (error) {
+        await db.rollback();
+        throw error;
+      } finally { db.release(); }
+      return this.getCallById(callId, starterId);
+    }
+    const call = await this.getCallById(callId, starterId);
+    if (!call || call.status !== 'RINGING' || call.endedAt) return null;
+    call.status = 'MISSED';
+    call.endedAt = new Date();
+    for (const p of call.participants) {
+      if (['JOINED', 'RINGING', 'INVITED'].includes(p.status)) {
+        p.status = p.userId === starterId ? 'LEFT' : 'MISSED';
+        p.leftAt = call.endedAt;
+      }
+    }
+    return call;
+  }
+
   async updateParticipant(callId, userId, status) {
     const db = await this.pool.getConnection();
     try {
       await db.beginTransaction();
       const [[call]] = await db.query(
         `SELECT c.conversation_id, c.started_by, c.status, c.ended_at,
-                (c.type = 'VIDEO' AND EXISTS (
-                  SELECT 1 FROM channels ch WHERE ch.conversation_id = c.conversation_id
+                (EXISTS (
+                  SELECT 1 FROM conversations cv WHERE cv.id = c.conversation_id AND cv.type='GROUP'
                 )) AS is_group
          FROM calls c
          WHERE c.id = ? FOR UPDATE`, [callId],
       );
       if (!call) throw new ApiError(404, 'CALL_NOT_FOUND', 'Không tìm thấy cuộc gọi');
       await conversationAccess(db, call.conversation_id, userId);
-      if (status === 'JOINED' && !call.is_group) await conversationAccess(db, call.conversation_id, call.started_by, true);
+      if (status === 'JOINED' && !call.is_group) {
+        await conversationAccess(db, call.conversation_id, call.started_by, true);
+        const [[msgBlock]] = await db.query(
+          `SELECT blocker_id FROM message_blocks
+           WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
+           LIMIT 1`,
+          [userId, call.started_by, call.started_by, userId],
+        );
+        if (msgBlock) {
+          throw new ApiError(403, 'CALL_BLOCKED', 'Không thể gọi điện do tin nhắn đang bị chặn');
+        }
+      }
       const [[participant]] = await db.query(
         'SELECT status FROM call_participants WHERE call_id = ? AND user_id = ?', [callId, userId],
       );
@@ -377,6 +464,11 @@ export class CallService {
       status: call.status,
       signalingRoomId: call.signaling_room_id,
       isGroup: Boolean(call.is_group),
+      groupName: call.is_group
+        ? (call.space_name && call.channel_name
+            ? `${call.space_name} · #${call.channel_name}`
+            : (call.conversation_title || null))
+        : null,
       startedAt: call.started_at,
       answeredAt: call.answered_at,
       endedAt: call.ended_at,
