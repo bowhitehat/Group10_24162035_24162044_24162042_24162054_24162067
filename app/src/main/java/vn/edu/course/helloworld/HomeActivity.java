@@ -160,13 +160,54 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void setupPushNotifications() {
-        if (!PushNotificationRegistrar.isConfigured(this)) return;
-        if (android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7401);
-        }
-        PushNotificationRegistrar.register(this);
+        if (PushNotificationRegistrar.isConfigured(this)) PushNotificationRegistrar.register(this);
+        SharedPreferences prefs = getSharedPreferences("incoming_call_setup", MODE_PRIVATE);
+        if (prefs.getBoolean("offered", false)) return;
+        prefs.edit().putBoolean("offered", true).apply();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.call_background_setup_title)
+                .setMessage(R.string.call_background_setup_message)
+                .setPositiveButton(R.string.call_background_enable, (dialog, which) -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33
+                            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7401);
+                    } else offerFullScreenAccess();
+                })
+                .setNeutralButton(R.string.call_background_settings, (dialog, which) -> openAppSettings())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @androidx.annotation.NonNull String[] permissions,
+                                           @androidx.annotation.NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 7401 && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) offerFullScreenAccess();
+    }
+
+    private void openAppSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (android.content.ActivityNotFoundException ignored) { }
+    }
+
+    private void offerFullScreenAccess() {
+        if (android.os.Build.VERSION.SDK_INT < 34) return;
+        android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
+        if (manager == null || manager.canUseFullScreenIntent()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.call_fullscreen_title)
+                .setMessage(R.string.call_fullscreen_message)
+                .setPositiveButton(R.string.call_background_settings, (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (android.content.ActivityNotFoundException ignored) { openAppSettings(); }
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void setupNavigation(@Nullable Bundle savedInstanceState) {

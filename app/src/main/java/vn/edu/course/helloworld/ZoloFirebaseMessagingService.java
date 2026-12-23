@@ -55,6 +55,29 @@ public class ZoloFirebaseMessagingService extends FirebaseMessagingService {
         String recipient = message.getData().get("recipientId");
         if (!acceptsRecipient(api.getAccessToken(), recipient)) return;
         String type = message.getData().get("type");
+        if ("CALL_CANCELLED".equals(type)) {
+            try {
+                IncomingCallAlerts.cancel(this, Long.parseLong(message.getData().getOrDefault("callId", "0")));
+            } catch (NumberFormatException ignored) { }
+            return;
+        }
+        if ("INCOMING_CALL".equals(type)) {
+            if (SharedSocketManager.hasActiveCallScreen()) return;
+            try {
+                long sentAt = Long.parseLong(message.getData().getOrDefault("sentAt", "0"));
+                if (sentAt <= 0 || Math.abs(System.currentTimeMillis() - sentAt) > 30_000) return;
+                org.json.JSONObject call = new org.json.JSONObject()
+                        .put("id", Long.parseLong(message.getData().getOrDefault("callId", "0")))
+                        .put("conversationId", Long.parseLong(message.getData().getOrDefault("conversationId", "0")))
+                        .put("type", message.getData().getOrDefault("callType", "AUDIO"))
+                        .put("signalingRoomId", message.getData().getOrDefault("signalingRoomId", ""));
+                org.json.JSONObject caller = new org.json.JSONObject()
+                        .put("id", Long.parseLong(message.getData().getOrDefault("callerId", "0")))
+                        .put("displayName", message.getData().getOrDefault("callerName", getString(R.string.app_name)));
+                if (generation == api.sessionGeneration()) IncomingCallAlerts.show(this, call, caller);
+            } catch (NumberFormatException | org.json.JSONException ignored) { }
+            return;
+        }
         if ("FRIEND_REQUEST".equals(type)
                 && !SettingsPreferences.get(this, SettingsPreferences.FRIEND_REQUESTS, true)) return;
         if ("FRIEND_ACCEPTED".equals(type)
