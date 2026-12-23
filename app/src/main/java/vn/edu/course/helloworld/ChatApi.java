@@ -180,7 +180,10 @@ final class ChatApi {
 
     private JSONObject uploadMedia(java.io.File file, String type, String accessToken)
             throws IOException, JSONException {
-        String mime = file.getName().endsWith(".png") ? "image/png"
+          String name = file.getName().toLowerCase(java.util.Locale.ROOT);
+          String mime = name.endsWith(".wav") ? "audio/wav"
+                  : name.endsWith(".m4a") ? "audio/mp4"
+                  : file.getName().endsWith(".png") ? "image/png"
                 : file.getName().endsWith(".webp") ? "image/webp" : "application/octet-stream";
         okhttp3.RequestBody fileBody = okhttp3.RequestBody.create(file, okhttp3.MediaType.parse(mime));
         okhttp3.MultipartBody requestBody = new okhttp3.MultipartBody.Builder()
@@ -204,6 +207,15 @@ final class ChatApi {
     void markRead(long convId, long lastReadMessageId) throws IOException, JSONException {
         JSONObject body = new JSONObject().put("lastReadMessageId", lastReadMessageId);
         patch("/conversations/" + convId + "/read", body);
+    }
+
+    void updateConversationTheme(long convId, Integer bgColor, Integer bubbleColor, String wallpaperUrl)
+            throws IOException, JSONException {
+        JSONObject body = new JSONObject()
+                .put("bgColor", bgColor == null ? JSONObject.NULL : bgColor)
+                .put("bubbleColor", bubbleColor == null ? JSONObject.NULL : bubbleColor)
+                .put("wallpaperUrl", wallpaperUrl == null ? JSONObject.NULL : wallpaperUrl);
+        patch("/conversations/" + convId + "/theme", body);
     }
 
     private JSONObject get(String path) throws IOException, JSONException {
@@ -255,6 +267,9 @@ final class ChatApi {
         boolean isMessageBlocked;
         boolean isBlockedByMe;
         boolean isBlockedByOther;
+        Integer themeBgColor;
+        Integer themeBubbleColor;
+        String wallpaperUrl;
         MessageDto lastMessage;
         List<MemberDto> otherMembers = new ArrayList<>();
         List<MemberDto> members = new ArrayList<>();
@@ -280,6 +295,11 @@ final class ChatApi {
             d.isMessageBlocked = j.optBoolean("isBlocked", false);
             d.isBlockedByMe = j.optBoolean("isBlockedByMe", false);
             d.isBlockedByOther = j.optBoolean("isBlockedByOther", false);
+            d.themeBgColor = j.has("themeBgColor") && !j.isNull("themeBgColor") ? j.optInt("themeBgColor") : null;
+            d.themeBubbleColor = j.has("themeBubbleColor") && !j.isNull("themeBubbleColor") ? j.optInt("themeBubbleColor") : null;
+            String rawWallpaper = j.has("wallpaperUrl") && !j.isNull("wallpaperUrl") ? j.optString("wallpaperUrl", null) : null;
+            d.wallpaperUrl = (rawWallpaper != null && !rawWallpaper.trim().isEmpty() && !"null".equalsIgnoreCase(rawWallpaper.trim()))
+                    ? rawWallpaper.trim() : null;
             if (!j.isNull("lastMessage")) d.lastMessage = MessageDto.from(j.getJSONObject("lastMessage"));
             JSONArray otherArr = j.optJSONArray("otherMembers");
             if (otherArr != null) {

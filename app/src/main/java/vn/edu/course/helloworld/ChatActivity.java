@@ -14,7 +14,6 @@ import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
-import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -151,6 +150,7 @@ public class ChatActivity extends AppCompatActivity {
     private boolean isStickerPanelOpen = false;
     private boolean uploadingCustomSticker;
     private boolean isRecordingVoice;
+    private boolean voicePaused;
     private final ActivityResultLauncher<String> voicePermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 if (granted && !isRecordingVoice) startVoiceRecording();
@@ -201,7 +201,7 @@ public class ChatActivity extends AppCompatActivity {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
-    private MediaRecorder mediaRecorder = null;
+    private VoiceNoteRecorder mediaRecorder = null;
     private File voiceFile = null;
 
     private final Runnable typingStopRunnable = () -> {
@@ -521,6 +521,10 @@ public class ChatActivity extends AppCompatActivity {
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
                 if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+                if (isBlockedByMe || isBlockedByOther) {
+                    Toast.makeText(this, R.string.chat_messages_blocked, Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "AUDIO", false, 0));
             });
         }
@@ -528,6 +532,10 @@ public class ChatActivity extends AppCompatActivity {
         if (videoCallButton != null) {
             videoCallButton.setOnClickListener(v -> {
                 if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+                if (isBlockedByMe || isBlockedByOther) {
+                    Toast.makeText(this, R.string.chat_messages_blocked, Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 startActivity(CallActivity.newIntent(this, conversationId, 0, convName, "VIDEO", false, 0));
             });
         }
@@ -874,6 +882,9 @@ public class ChatActivity extends AppCompatActivity {
                     } else {
                         convName = newNick;
                         updateChatTitleAndAvatar(convName);
+                        if (adapter != null && isDirectConversation) {
+                            adapter.setDirectNickname(targetUserId, newNick);
+                        }
 
                         android.content.SharedPreferences.Editor editor = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE).edit();
                         editor.putString("nick_" + conversationId, newNick);
@@ -888,6 +899,9 @@ public class ChatActivity extends AppCompatActivity {
                                 } catch (Exception ignored) {}
                             });
                         }
+                        String targetLabel = (defaultConvName != null && !defaultConvName.trim().isEmpty())
+                                ? defaultConvName.trim() : getString(R.string.chat_member);
+                        sendNicknameNotice("Đã đặt biệt danh cho " + targetLabel + " thành \"" + newNick + "\"");
                         Toast.makeText(this, R.string.chat_nickname_saved, Toast.LENGTH_SHORT).show();
                     }
                 })
@@ -913,6 +927,9 @@ public class ChatActivity extends AppCompatActivity {
             convName = getString(R.string.chat_default_title);
         }
         updateChatTitleAndAvatar(convName);
+        if (adapter != null && isDirectConversation) {
+            adapter.setDirectNickname(targetUserId, null);
+        }
 
         if (targetUserId > 0) {
             ZoloApi.IO.execute(() -> {
@@ -932,7 +949,41 @@ public class ChatActivity extends AppCompatActivity {
                 } catch (Exception ignored) {}
             });
         }
+        String targetLabel = (defaultConvName != null && !defaultConvName.trim().isEmpty())
+                ? defaultConvName.trim() : getString(R.string.chat_member);
+        sendNicknameNotice("Đã xóa biệt danh của " + targetLabel);
         Toast.makeText(this, R.string.chat_nickname_reset, Toast.LENGTH_SHORT).show();
+    }
+
+    private void sendNicknameNotice(String text) {
+        if (!channelCanSend || isBlockedByMe || isBlockedByOther || conversationId <= 0) return;
+        String clientId = UUID.randomUUID().toString();
+        ChatApi.MessageDto opt = new ChatApi.MessageDto();
+        opt.id = -System.currentTimeMillis();
+        opt.conversationId = conversationId;
+        opt.senderId = myUserId;
+        opt.senderName = getSharedPreferences("zolo_profile", MODE_PRIVATE).getString("name", getString(R.string.chat_user));
+        opt.content = text;
+        opt.type = "TEXT";
+        opt.clientMessageId = clientId;
+        opt.createdAt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(new Date());
+        opt.deliveryState = "pending";
+        if (adapter != null) {
+            adapter.addMessage(opt);
+            recyclerView.smoothScrollToPosition(adapter.getItemCount() - 1);
+        }
+        if (socketManager != null && socketManager.isConnected()) {
+            socketManager.sendMessage(conversationId, text, clientId, null, "TEXT", null);
+        } else {
+            MEDIA_EXECUTOR.execute(() -> {
+                try {
+                    ChatApi.MessageDto msg = chatApi.sendMessage(conversationId, text, clientId, null, "TEXT", null);
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed() && adapter != null) adapter.addMessage(msg);
+                    });
+                } catch (Exception ignored) {}
+            });
+        }
     }
 
     private void updateChatTitleAndAvatar(String name) {
@@ -1162,6 +1213,7 @@ public class ChatActivity extends AppCompatActivity {
                             .remove("chat_wallpaper_" + conversationId)
                             .apply();
                     applyTheme(selected.bgColor, selected.bubbleColor);
+                    syncThemeToServer(selected.bgColor, selected.bubbleColor, null);
                     Toast.makeText(this, R.string.chat_theme_changed, Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton(R.string.action_close, null)
@@ -1174,7 +1226,23 @@ public class ChatActivity extends AppCompatActivity {
         int bubbleColor = sp.getInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"));
         applyTheme(bgColor, bubbleColor);
         String wallpaper = sp.getString("chat_wallpaper_" + conversationId, null);
-        if (wallpaper != null && !wallpaper.isEmpty()) loadConversationWallpaper(Uri.parse(wallpaper));
+        if (wallpaper != null && !wallpaper.isEmpty()) {
+            if (wallpaper.startsWith("/api/v1/") || wallpaper.startsWith("/uploads/")
+                    || wallpaper.startsWith("http://") || wallpaper.startsWith("https://")) {
+                loadRemoteConversationWallpaper(wallpaper);
+            } else {
+                loadConversationWallpaper(Uri.parse(wallpaper));
+            }
+        }
+    }
+
+    private void syncThemeToServer(Integer bgColor, Integer bubbleColor, String wallpaperUrl) {
+        if (chatApi == null || conversationId <= 0) return;
+        ZoloApi.IO.execute(() -> {
+            try {
+                chatApi.updateConversationTheme(conversationId, bgColor, bubbleColor, wallpaperUrl);
+            } catch (Exception ignored) {}
+        });
     }
 
     private void applyTheme(int bgColor, int bubbleColor) {
@@ -1231,6 +1299,32 @@ public class ChatActivity extends AppCompatActivity {
                 .apply();
         loadConversationWallpaper(uri);
         Toast.makeText(this, R.string.chat_wallpaper_set, Toast.LENGTH_SHORT).show();
+        MEDIA_EXECUTOR.execute(() -> {
+            File tempFile = null;
+            try {
+                String fileName = getFileName(uri);
+                if (fileName == null || fileName.trim().isEmpty()) fileName = "wallpaper.jpg";
+                tempFile = new File(getCacheDir(), "wallpaper_" + System.currentTimeMillis() + "_" + fileName);
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(tempFile)) {
+                    if (in == null) return;
+                    byte[] buf = new byte[8192];
+                    int len;
+                    while ((len = in.read(buf)) > 0) out.write(buf, 0, len);
+                }
+                JSONObject res = chatApi.uploadMedia(tempFile, "IMAGE");
+                String publicUrl = res.optString("publicUrl", null);
+                if (publicUrl != null && !publicUrl.trim().isEmpty()) {
+                    getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit()
+                            .putString("chat_wallpaper_" + conversationId, publicUrl)
+                            .apply();
+                    chatApi.updateConversationTheme(conversationId, null, null, publicUrl);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (tempFile != null && tempFile.exists()) tempFile.delete();
+            }
+        });
     }
 
     private void clearConversationWallpaper() {
@@ -1240,7 +1334,59 @@ public class ChatActivity extends AppCompatActivity {
                 .putInt("chat_bubble_" + conversationId, Color.parseColor("#4F46E5"))
                 .apply();
         applyTheme(0, Color.parseColor("#4F46E5"));
+        syncThemeToServer(0, Color.parseColor("#4F46E5"), null);
         Toast.makeText(this, R.string.chat_wallpaper_reset, Toast.LENGTH_SHORT).show();
+    }
+
+    private void applyRemoteThemeUpdate(Integer bgColor, Integer bubbleColor, String wallpaperUrl) {
+        android.content.SharedPreferences.Editor editor =
+                getSharedPreferences("zolo_chat_theme", MODE_PRIVATE).edit();
+        if (wallpaperUrl != null && !wallpaperUrl.trim().isEmpty()) {
+            editor.putString("chat_wallpaper_" + conversationId, wallpaperUrl.trim()).apply();
+            loadRemoteConversationWallpaper(wallpaperUrl.trim());
+        } else if (bgColor != null || bubbleColor != null) {
+            int bg = bgColor != null ? bgColor : 0;
+            int bubble = bubbleColor != null ? bubbleColor : Color.parseColor("#4F46E5");
+            editor.putInt("chat_bg_" + conversationId, bg)
+                    .putInt("chat_bubble_" + conversationId, bubble)
+                    .remove("chat_wallpaper_" + conversationId)
+                    .apply();
+            applyTheme(bg, bubble);
+        }
+    }
+
+    private void loadRemoteConversationWallpaper(String path) {
+        if (wallpaperView == null || path == null || path.trim().isEmpty()) return;
+        String base = UiUtils.apiUrl(this).replaceAll("/api/v1.*$", "");
+        String fullUrl = (path.startsWith("http://") || path.startsWith("https://"))
+                ? path : base + (path.startsWith("/") ? path : "/" + path);
+        MEDIA_EXECUTOR.execute(() -> {
+            try {
+                URL url = new URL(fullUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(10000);
+                String token = zoloApi != null ? zoloApi.getAccessToken() : null;
+                if (token != null && !token.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                }
+                conn.setDoInput(true);
+                conn.connect();
+                try (InputStream input = conn.getInputStream()) {
+                    Bitmap bitmap = BitmapFactory.decodeStream(input);
+                    if (bitmap != null) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || wallpaperView == null) return;
+                            wallpaperView.setImageBitmap(bitmap);
+                            wallpaperView.setVisibility(View.VISIBLE);
+                            if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.VISIBLE);
+                        });
+                    }
+                } finally {
+                    conn.disconnect();
+                }
+            } catch (Exception ignored) {}
+        });
     }
 
     private void loadConversationWallpaper(Uri uri) {
@@ -1310,7 +1456,11 @@ public class ChatActivity extends AppCompatActivity {
                 if (conv != null) {
                     if (!chatCache.confirmConversationAccess(conversationId, requestedCacheAccessRevision)) return;
                     chatCache.saveConversation(conv);
-                    isDirectConversation = "DIRECT".equals(conv.type);
+                    isDirectConversation = "DIRECT".equals(conv.type) && conv.spaceId == 0;
+                    runOnUiThread(() -> {
+                        if (audioCallButton != null) audioCallButton.setVisibility(View.VISIBLE);
+                        if (videoCallButton != null) videoCallButton.setVisibility(View.VISIBLE);
+                    });
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
                         memberReadCursors.clear();
@@ -1349,7 +1499,25 @@ public class ChatActivity extends AppCompatActivity {
                     } else if (convName == null || convName.trim().isEmpty() || "null".equalsIgnoreCase(convName.trim())) {
                         convName = getString(R.string.chat_default_title);
                     }
-                    runOnUiThread(() -> updateChatTitleAndAvatar(convName));
+                    runOnUiThread(() -> {
+                        updateChatTitleAndAvatar(convName);
+                        if (adapter != null && isDirectConversation) {
+                            String activeNick = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE)
+                                    .getString("nick_" + conversationId, null);
+                            if ((activeNick == null || activeNick.trim().isEmpty()) && targetUserId > 0) {
+                                activeNick = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE)
+                                        .getString("nick_user_" + targetUserId, null);
+                            }
+                            if (activeNick != null && !activeNick.trim().isEmpty() && !"null".equalsIgnoreCase(activeNick.trim())) {
+                                adapter.setDirectNickname(targetUserId, activeNick.trim());
+                            } else {
+                                adapter.setDirectNickname(targetUserId, null);
+                            }
+                        }
+                        if (conv.wallpaperUrl != null || conv.themeBgColor != null || conv.themeBubbleColor != null) {
+                            applyRemoteThemeUpdate(conv.themeBgColor, conv.themeBubbleColor, conv.wallpaperUrl);
+                        }
+                    });
                     isBlockedByMe = isDirectConversation && conv.isBlockedByMe;
                     isBlockedByOther = isDirectConversation && conv.isBlockedByOther;
                     boolean showAddFriend = false;
@@ -1454,8 +1622,16 @@ public class ChatActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (blockedBanner == null) return;
-            if (audioCallButton != null) audioCallButton.setEnabled(channelCanSend);
-            if (videoCallButton != null) videoCallButton.setEnabled(channelCanSend);
+            if (audioCallButton != null) {
+                boolean canCall = channelCanSend && !isBlockedByMe && !isBlockedByOther;
+                audioCallButton.setEnabled(canCall);
+                audioCallButton.setAlpha(canCall ? 1.0f : 0.4f);
+            }
+            if (videoCallButton != null) {
+                boolean canCall = channelCanSend && !isBlockedByMe && !isBlockedByOther;
+                videoCallButton.setEnabled(canCall);
+                videoCallButton.setAlpha(canCall ? 1.0f : 0.4f);
+            }
             if (!channelCanSend) {
                 blockedBanner.setVisibility(View.VISIBLE);
                 blockedBannerText.setText(R.string.chat_read_only_banner);
@@ -1656,6 +1832,22 @@ public class ChatActivity extends AppCompatActivity {
             }
         }));
 
+        socketManager.setThemeListener((changedConvId, bgColor, bubbleColor, wallpaperUrl) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || changedConvId != conversationId) return;
+            applyRemoteThemeUpdate(bgColor, bubbleColor, wallpaperUrl);
+        }));
+
+        socketManager.setBlockListener((blockerId, blockedUserId, blocked) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !isDirectConversation || targetUserId <= 0) return;
+            if (blockerId == myUserId && blockedUserId == targetUserId) {
+                isBlockedByMe = blocked;
+                updateBlockUi();
+            } else if (blockerId == targetUserId && blockedUserId == myUserId) {
+                isBlockedByOther = blocked;
+                updateBlockUi();
+            }
+        }));
+
         socketManager.connect();
         socketManager.joinConversation(this, conversationId);
     }
@@ -1823,7 +2015,20 @@ public class ChatActivity extends AppCompatActivity {
 
     private void toggleVoiceRecording() {
         if (isRecordingVoice) {
-            stopAndSendVoice();
+            try {
+                if (voicePaused) mediaRecorder.resume();
+                else mediaRecorder.pause();
+                voicePaused = !voicePaused;
+                if (voiceButton != null) voiceButton.setImageResource(
+                        voicePaused ? R.drawable.ic_mic : R.drawable.ic_pause);
+                if (voiceButton != null) voiceButton.setContentDescription(getString(
+                        voicePaused ? R.string.voice_resume_recording : R.string.voice_pause_recording));
+                if (inputField != null) inputField.setHint(voicePaused
+                        ? R.string.chat_recording_paused_hint : R.string.chat_recording_hint);
+            } catch (IOException | RuntimeException e) {
+                cancelVoiceRecording();
+                Toast.makeText(this, R.string.chat_voice_recording_failed, Toast.LENGTH_SHORT).show();
+            }
         } else {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)) {
@@ -1844,63 +2049,73 @@ public class ChatActivity extends AppCompatActivity {
 
     private void startVoiceRecording() {
         try {
-            voiceFile = newOutboxFile("voice_" + System.currentTimeMillis() + ".m4a");
-            mediaRecorder = new MediaRecorder();
-            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
-            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
-            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-            mediaRecorder.setAudioEncodingBitRate(96000);
-            mediaRecorder.setAudioSamplingRate(44100);
-            mediaRecorder.setOutputFile(voiceFile.getAbsolutePath());
-            mediaRecorder.prepare();
+            voiceFile = newOutboxFile("voice_" + System.currentTimeMillis() + ".wav");
+            mediaRecorder = new VoiceNoteRecorder(voiceFile);
             mediaRecorder.start();
             isRecordingVoice = true;
+            voicePaused = false;
             if (voiceButton != null) voiceButton.setImageResource(R.drawable.ic_pause);
+            if (voiceButton != null) voiceButton.setContentDescription(getString(R.string.voice_pause_recording));
             if (voiceCancelButton != null) voiceCancelButton.setVisibility(View.VISIBLE);
             if (inputField != null) inputField.setHint(R.string.chat_recording_hint);
             Toast.makeText(this, R.string.chat_recording_toast, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
+            if (mediaRecorder != null) {
+                try { mediaRecorder.pause(); } catch (IOException | RuntimeException ignored) { }
+            }
+            mediaRecorder = null;
+            if (voiceFile != null) voiceFile.delete();
+            voiceFile = null;
             Toast.makeText(this, getString(R.string.chat_microphone_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void cancelVoiceRecording() {
         try {
-            if (mediaRecorder != null) {
-                mediaRecorder.stop();
-                mediaRecorder.release();
-                mediaRecorder = null;
-            }
-        } catch (Exception ignored) {}
+            if (mediaRecorder != null) mediaRecorder.pause();
+        } catch (IOException | RuntimeException ignored) { }
+        mediaRecorder = null;
         if (voiceFile != null && voiceFile.exists()) {
             voiceFile.delete();
             voiceFile = null;
         }
         isRecordingVoice = false;
+        voicePaused = false;
         if (voiceButton != null) voiceButton.setImageResource(R.drawable.ic_mic);
+        if (voiceButton != null) voiceButton.setContentDescription(getString(R.string.chat_record));
         if (voiceCancelButton != null) voiceCancelButton.setVisibility(View.GONE);
         if (inputField != null) inputField.setHint(R.string.chat_input_hint);
         Toast.makeText(this, R.string.chat_recording_cancelled, Toast.LENGTH_SHORT).show();
     }
 
     private void stopAndSendVoice() {
+        boolean finalized = false;
         try {
             if (mediaRecorder != null) {
-                mediaRecorder.stop();
-                mediaRecorder.release();
-                mediaRecorder = null;
+                mediaRecorder.finish();
+                finalized = true;
             }
-        } catch (Exception ignored) {}
+        } catch (IOException | RuntimeException ignored) {
+        } finally {
+            mediaRecorder = null;
+        }
         isRecordingVoice = false;
+        voicePaused = false;
         if (voiceButton != null) voiceButton.setImageResource(R.drawable.ic_mic);
+        if (voiceButton != null) voiceButton.setContentDescription(getString(R.string.chat_record));
         if (voiceCancelButton != null) voiceCancelButton.setVisibility(View.GONE);
         if (inputField != null) inputField.setHint(R.string.chat_input_hint);
 
-        if (voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
+        if (finalized && voiceFile != null && voiceFile.exists() && voiceFile.length() > 0) {
             File toUpload = voiceFile;
+            voiceFile = null;
             Toast.makeText(this, R.string.chat_voice_sending, Toast.LENGTH_SHORT).show();
             // The recording is already a durable app-private file; queue it before any upload.
             queueMessage(UUID.randomUUID().toString(), "AUDIO", null, toUpload.getAbsolutePath());
+        } else {
+            if (voiceFile != null) voiceFile.delete();
+            voiceFile = null;
+            Toast.makeText(this, R.string.chat_voice_recording_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2107,6 +2322,10 @@ public class ChatActivity extends AppCompatActivity {
 
     private void sendMessage() {
         if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+        if (isRecordingVoice) {
+            stopAndSendVoice();
+            return;
+        }
         String text = inputField.getText().toString().trim();
         if (text.isEmpty()) return;
         inputField.setText("");
@@ -2305,6 +2524,7 @@ public class ChatActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (isRecordingVoice) cancelVoiceRecording();
         super.onDestroy();
         if (adapter != null) adapter.voicePlayer.release();
         if (socketManager != null) {
@@ -2330,6 +2550,14 @@ public class ChatActivity extends AppCompatActivity {
         private final Consumer<ChatApi.MessageDto> retryOutbox;
         private int themeColor = 0;
         private long highlightedMessageId;
+        private long directTargetId;
+        private String directNickname;
+
+        void setDirectNickname(long targetId, @Nullable String nickname) {
+            this.directTargetId = targetId;
+            this.directNickname = (nickname != null && !nickname.trim().isEmpty()) ? nickname.trim() : null;
+            notifyDataSetChanged();
+        }
 
         int highlightMessage(long id) {
             highlightedMessageId = id;
@@ -2529,6 +2757,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.VISIBLE);
+                    h.image.setOnClickListener(null);
                     bindSticker(h.image, msg.content);
                 } else if (isImage) {
                     if (h.bubbleContainer != null) {
@@ -2543,6 +2772,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.VISIBLE);
                     bindImage(h.image, msg.content);
+                    h.image.setOnClickListener(v -> showFullScreenImage(msg.content));
                 } else if (isAudio) {
                     if (h.bubbleContainer != null) {
                         applySentBubbleBackground(h.bubbleContainer);
@@ -2575,6 +2805,9 @@ public class ChatActivity extends AppCompatActivity {
             } else if (holder instanceof ReceivedVH) {
                 ReceivedVH h = (ReceivedVH) holder;
                 String sName = msg.senderName != null && !msg.senderName.isEmpty() ? msg.senderName : h.itemView.getContext().getString(R.string.chat_user);
+                if (directNickname != null && directTargetId > 0 && msg.senderId == directTargetId) {
+                    sName = directNickname;
+                }
                 h.senderName.setText(sName);
                 h.time.setText(timeStr);
                 if (h.avatar != null) {
@@ -2595,6 +2828,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.audioContainer.setVisibility(View.GONE);
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.GONE);
+                    h.image.setOnClickListener(null);
                     bindSticker(h.image, msg.content);
                 } else if (isImage) {
                     if (h.bubbleContainer != null) {
@@ -2610,6 +2844,7 @@ public class ChatActivity extends AppCompatActivity {
                     h.content.setVisibility(View.GONE);
                     h.time.setVisibility(View.VISIBLE);
                     bindImage(h.image, msg.content);
+                    h.image.setOnClickListener(v -> showFullScreenImage(msg.content));
                 } else if (isAudio) {
                     if (h.bubbleContainer != null) {
                         h.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_bubble_received);
@@ -2770,6 +3005,70 @@ public class ChatActivity extends AppCompatActivity {
             }
             String token = ZoloApi.get(context).getAccessToken();
             return java.util.Collections.singletonMap("Authorization", "Bearer " + (token == null ? "" : token));
+        }
+
+        private void showFullScreenImage(String path) {
+            if (path == null || path.trim().isEmpty()) return;
+            String fullUrl = resolveUrl(path);
+            android.app.Dialog dialog = new android.app.Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            FrameLayout root = new FrameLayout(context);
+            root.setBackgroundColor(Color.BLACK);
+
+            ImageView fullImage = new ImageView(context);
+            fullImage.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            fullImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            fullImage.setOnClickListener(v -> dialog.dismiss());
+            root.addView(fullImage);
+
+            TextView closeBtn = new TextView(context);
+            closeBtn.setText("✕");
+            closeBtn.setTextColor(Color.WHITE);
+            closeBtn.setTextSize(22f);
+            int pad = (int) (16 * context.getResources().getDisplayMetrics().density);
+            closeBtn.setPadding(pad, pad, pad, pad);
+            FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            closeParams.gravity = android.view.Gravity.TOP | android.view.Gravity.END;
+            closeBtn.setLayoutParams(closeParams);
+            closeBtn.setOnClickListener(v -> dialog.dismiss());
+            root.addView(closeBtn);
+
+            dialog.setContentView(root);
+            dialog.show();
+
+            java.util.Map<String, String> headers = attachmentHeaders(fullUrl);
+            Bitmap cached = headers.isEmpty() ? BITMAP_CACHE.get(fullUrl) : null;
+            if (cached != null) {
+                fullImage.setImageBitmap(cached);
+                return;
+            }
+            MEDIA_EXECUTOR.execute(() -> {
+                try {
+                    if (new File(fullUrl).isFile()) {
+                        Bitmap bitmap = BitmapFactory.decodeFile(fullUrl);
+                        if (bitmap != null) fullImage.post(() -> fullImage.setImageBitmap(bitmap));
+                        return;
+                    }
+                    URL url = new URL(fullUrl);
+                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(10000);
+                    if (!headers.isEmpty()) {
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setUseCaches(false);
+                        conn.setRequestProperty("Authorization", headers.get("Authorization"));
+                    }
+                    conn.setDoInput(true);
+                    conn.connect();
+                    try (InputStream input = conn.getInputStream()) {
+                        Bitmap bitmap = BitmapFactory.decodeStream(input);
+                        if (bitmap != null) fullImage.post(() -> fullImage.setImageBitmap(bitmap));
+                    } finally {
+                        conn.disconnect();
+                    }
+                } catch (Exception ignored) {}
+            });
         }
 
         private void bindImage(ImageView imageView, String path) {

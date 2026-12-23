@@ -42,7 +42,42 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-public class CallActivity extends AppCompatActivity {
+public class CallActivity extends AppCompatActivity implements CallScreenService.Listener {
+    private final android.os.Handler incomingRingHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable stopIncomingRing = IncomingCallAlerts::stop;
+    private boolean ongoingCall, serviceStarted, screenReceiverRegistered;
+    private boolean explicitCameraPermission;
+    private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            boolean locked = !((android.os.PowerManager)getSystemService(POWER_SERVICE)).isInteractive()
+                || getSystemService(android.app.KeyguardManager.class).isDeviceLocked();
+            callJs("window.setPhoneLocked?.(" + locked + ")");
+        }
+    };
+    private void callJs(String script) {
+        runOnUiThread(()->{if(webView!=null && callPage!=null && isCallPage(webView.getUrl()))webView.evaluateJavascript(script,null);});
+    }
+    private void minimize() {
+        if(!ongoingCall)return;
+        try {
+            if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) ||
+                !enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(9,16)).build())) {
+                android.widget.Toast.makeText(this,R.string.call_pip_unavailable,android.widget.Toast.LENGTH_SHORT).show();
+            }
+        } catch(RuntimeException e){android.widget.Toast.makeText(this,R.string.call_pip_unavailable,android.widget.Toast.LENGTH_SHORT).show();}
+    }
+    @Override public void hangup(){callJs("window.endAndroidCall?.()");}
+    @Override public void onPictureInPictureModeChanged(boolean pip,android.content.res.Configuration config){
+        super.onPictureInPictureModeChanged(pip,config);
+        if (webView != null) {
+            webView.requestLayout();
+            webView.post(() -> {
+                callJs("window.setCallPip?.("+pip+")");
+                webView.invalidate();
+            });
+        }
+    }
+    @Override protected void onUserLeaveHint(){super.onUserLeaveHint();if(pendingCameraRequest==null)minimize();}
     private static final String EXTRA_CONV_ID = "call.conv_id";
     private static final String EXTRA_TARGET_USER_ID = "call.target_user_id";
     private static final String EXTRA_PEER_NAME = "call.peer_name";
@@ -72,6 +107,11 @@ public class CallActivity extends AppCompatActivity {
     private PermissionRequest pendingCameraRequest;
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
+                if (explicitCameraPermission) {
+                    explicitCameraPermission = false;
+                    callJs("window.onCallCameraPermission?.(" + granted + ")");
+                    return;
+                }
                 PermissionRequest request = pendingCameraRequest;
                 pendingCameraRequest = null;
                 if (request != null) replyToCaptureRequest(request);
@@ -92,6 +132,10 @@ public class CallActivity extends AppCompatActivity {
                 .putExtra(EXTRA_SIGNALING_ROOM_ID, signalingRoomId);
     }
 
+    public static Intent roomIntent(Context context,long conv,String name,String type) {
+        return newIntent(context,conv,0,name,type,false,0).putExtra("call.room",true);
+    }
+
     static void listenForIncoming(AppCompatActivity activity) {
         activity.getLifecycle().addObserver(new DefaultLifecycleObserver() {
             private SharedSocketManager manager;
@@ -101,8 +145,11 @@ public class CallActivity extends AppCompatActivity {
                 if (!ZoloApi.get(activity).hasSession()) return;
                 manager = SharedSocketManager.get(activity);
                 manager.setCallListener(activity, (call, caller) -> activity.runOnUiThread(() -> {
-                    if (call == null || activity.isFinishing()
-                            || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
+                    if (call == null) return;
+                    if (activity.isFinishing() || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                        IncomingCallAlerts.show(activity.getApplicationContext(), call, caller);
+                        return;
+                    }
                     openIncoming(activity, call, caller, activity.getString(R.string.app_name));
                 }));
                 manager.connect();
@@ -117,11 +164,43 @@ public class CallActivity extends AppCompatActivity {
         });
     }
 
+    static String resolveIncomingPeerName(Context context, JSONObject call, @Nullable JSONObject caller, String fallbackName) {
+        if (call.optBoolean("isGroup", false)) {
+            String groupName = call.optString("groupName", "").trim();
+            if (!groupName.isEmpty() && !"null".equalsIgnoreCase(groupName)) {
+                return groupName;
+            }
+        }
+        long conversationId = call.optLong("conversationId", 0);
+        long callerId = caller == null ? 0 : caller.optLong("id", 0);
+        android.content.SharedPreferences prefs = context.getSharedPreferences("zolo_chat_nicknames", Context.MODE_PRIVATE);
+        if (conversationId > 0) {
+            String nick = prefs.getString("nick_" + conversationId, null);
+            if (nick != null && !nick.trim().isEmpty() && !"null".equalsIgnoreCase(nick.trim())) {
+                return nick.trim();
+            }
+        }
+        if (callerId > 0) {
+            String nick = prefs.getString("nick_user_" + callerId, null);
+            if (nick != null && !nick.trim().isEmpty() && !"null".equalsIgnoreCase(nick.trim())) {
+                return nick.trim();
+            }
+        }
+        if (caller != null) {
+            String displayName = caller.optString("displayName", "").trim();
+            if (!displayName.isEmpty() && !"null".equalsIgnoreCase(displayName)) {
+                return displayName;
+            }
+        }
+        return fallbackName;
+    }
+
     private static void openIncoming(Context context, JSONObject call, @Nullable JSONObject caller, String fallbackName) {
         long callId = call.optLong("id", 0);
         long conversationId = call.optLong("conversationId", 0);
         if (callId <= 0 || conversationId <= 0) return;
-        String name = caller == null ? fallbackName : caller.optString("displayName", fallbackName);
+        IncomingCallAlerts.cancel(context, callId);
+        String name = resolveIncomingPeerName(context, call, caller, fallbackName);
         long callerId = caller == null ? 0 : caller.optLong("id", 0);
         context.startActivity(newIntent(context, conversationId, callerId, name,
                 call.optString("type", "AUDIO"), true, callId, call.optString("signalingRoomId")));
@@ -130,6 +209,15 @@ public class CallActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (getIntent().getBooleanExtra(EXTRA_IS_INCOMING, false)) {
+            IncomingCallAlerts.cancel(this, getIntent().getLongExtra(EXTRA_CALL_ID, 0));
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+            }
+            IncomingCallAlerts.ring(this);
+            incomingRingHandler.postDelayed(stopIncomingRing, 30_000);
+        }
         setContentView(R.layout.activity_call);
         AdaptiveInsets.observe(this, findViewById(R.id.callRoot));
 
@@ -140,10 +228,17 @@ public class CallActivity extends AppCompatActivity {
         });
 
         webView = findViewById(R.id.callWebView);
+        CallScreenService.listener = new java.lang.ref.WeakReference<>(this);
+        android.content.IntentFilter screenEvents=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenEvents.addAction(Intent.ACTION_SCREEN_ON);
+        screenEvents.addAction(Intent.ACTION_USER_PRESENT);
+        ContextCompat.registerReceiver(this,screenReceiver,screenEvents,ContextCompat.RECEIVER_NOT_EXPORTED);
+        screenReceiverRegistered=true;
         loadingBar = findViewById(R.id.callLoading);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if(ongoingCall){minimize();return;}
                 if (callPage == null || !isCallPage(webView.getUrl())) {
                     finish();
                     return;
@@ -258,12 +353,18 @@ public class CallActivity extends AppCompatActivity {
                 .appendQueryParameter("targetUserId", Long.toString(getIntent().getLongExtra(EXTRA_TARGET_USER_ID, 0)))
                 .appendQueryParameter("peerName", peerName == null ? "" : peerName)
                 .appendQueryParameter("type", video ? "VIDEO" : "AUDIO")
+                .appendQueryParameter("room", Boolean.toString(getIntent().getBooleanExtra("call.room", false)))
                 .appendQueryParameter("isIncoming", Boolean.toString(getIntent().getBooleanExtra(EXTRA_IS_INCOMING, false)))
                 .appendQueryParameter("callId", callId > 0 ? Long.toString(callId) : "")
                 .appendQueryParameter("signalingRoomId", room == null ? "" : room)
                 .build();
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setSupportZoom(false);
+        settings.setLayoutAlgorithm(WebSettings.LayoutAlgorithm.NORMAL);
+        webView.setInitialScale(0);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
@@ -341,6 +442,31 @@ public class CallActivity extends AppCompatActivity {
         });
 
         webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void callStarted() {
+                runOnUiThread(()->{
+                    IncomingCallAlerts.stop();
+                    if(isFinishing() || serviceStarted)return;
+                    ongoingCall=true;
+                    try {
+                        ContextCompat.startForegroundService(CallActivity.this,new Intent(CallActivity.this,CallScreenService.class).putExtra("launch",getIntent()));
+                        serviceStarted=true;
+                    } catch(RuntimeException e){
+                        android.util.Log.w("CallActivity", "Could not start call audio service", e);
+                    }
+                });
+            }
+            @JavascriptInterface public void minimizeCall(){runOnUiThread(()->minimize());}
+            @JavascriptInterface public void requestCallCamera(){
+                runOnUiThread(()->{
+                    if(isFinishing() || explicitCameraPermission)return;
+                    if(granted(Manifest.permission.CAMERA)) {
+                        callJs("window.onCallCameraPermission?.(true)");
+                        return;
+                    }
+                    explicitCameraPermission=true;
+                    cameraPermission.launch(Manifest.permission.CAMERA);
+                });
+            }
             @JavascriptInterface
             public void finishCall() {
                 runOnUiThread(() -> finish());
@@ -375,6 +501,13 @@ public class CallActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        incomingRingHandler.removeCallbacks(stopIncomingRing);
+        if (getIntent().getBooleanExtra(EXTRA_IS_INCOMING, false)) IncomingCallAlerts.stop();
+        ongoingCall=false;
+        if(screenReceiverRegistered)unregisterReceiver(screenReceiver);
+        if(CallScreenService.listener.get()==this)CallScreenService.listener.clear();
+        if(serviceStarted)stopService(new Intent(this,CallScreenService.class));
+        serviceStarted=false;
         if (pendingCameraRequest != null) {
             pendingCameraRequest.deny();
             pendingCameraRequest = null;

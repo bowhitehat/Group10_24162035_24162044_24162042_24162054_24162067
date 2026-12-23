@@ -37,6 +37,8 @@ final class SharedSocketManager {
     private volatile CallListener callListener;
     private volatile AccessListener accessListener;
     private volatile ConversationActivityListener conversationActivityListener;
+    private volatile ThemeListener themeListener;
+    private volatile BlockListener blockListener;
     private Object callOwner;
     private Long currentConversationId;
     private Object chatOwner;
@@ -51,6 +53,12 @@ final class SharedSocketManager {
     }
     interface AccessListener { void onChanged(long conversationId, boolean revoked, boolean canSend); }
     interface ConversationActivityListener { void onActivity(long conversationId); }
+    interface ThemeListener {
+        void onThemeUpdated(long conversationId, Integer bgColor, Integer bubbleColor, String wallpaperUrl);
+    }
+    interface BlockListener {
+        void onBlockChanged(long blockerId, long targetUserId, boolean blocked);
+    }
     interface CallListener { void onIncomingCall(JSONObject call, JSONObject caller); }
 
     static SharedSocketManager get(Context context) {
@@ -68,6 +76,11 @@ final class SharedSocketManager {
             if (instance != null) instance.disconnectAll();
             instance = null;
         }
+    }
+
+    static boolean hasActiveCallScreen() {
+        SharedSocketManager current = instance;
+        return current != null && current.callListener != null && current.isConnected();
     }
 
     static void sessionRefreshed(String token) {
@@ -176,15 +189,40 @@ final class SharedSocketManager {
         });
         target.on("conversation_access_revoked", args -> notifyAccess(target, true, args));
         target.on("conversation_access_changed", args -> notifyAccess(target, false, args));
+        target.on("conversation_theme_updated", args -> {
+            ThemeListener listener = themeListener;
+            if (listener == null || socket != target || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            long convId = data.optLong("conversationId");
+            Integer bg = data.has("themeBgColor") && !data.isNull("themeBgColor") ? data.optInt("themeBgColor") : null;
+            Integer bubble = data.has("themeBubbleColor") && !data.isNull("themeBubbleColor") ? data.optInt("themeBubbleColor") : null;
+            String wp = data.has("wallpaperUrl") && !data.isNull("wallpaperUrl") ? data.optString("wallpaperUrl", null) : null;
+            listener.onThemeUpdated(convId, bg, bubble, wp);
+        });
+        target.on("message_block_changed", args -> {
+            BlockListener listener = blockListener;
+            if (listener == null || socket != target || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            JSONObject data = (JSONObject) args[0];
+            listener.onBlockChanged(data.optLong("blockerId"), data.optLong("targetUserId"), data.optBoolean("blocked"));
+        });
         target.on("chat_access_cache_invalidate", args -> {
             if (socket == target) refreshConversationCache(target,
                     ChatCacheRepository.noteAccessChange());
         });
         target.on("call:incoming", args -> {
-            CallListener listener = callListener;
-            if (listener == null || args.length == 0 || !(args[0] instanceof JSONObject)) return;
+            if (socket != target || args.length == 0 || !(args[0] instanceof JSONObject)) return;
             JSONObject data = (JSONObject) args[0];
-            listener.onIncomingCall(data.optJSONObject("call"), data.optJSONObject("caller"));
+            JSONObject call = data.optJSONObject("call");
+            JSONObject caller = data.optJSONObject("caller");
+            CallListener listener = callListener;
+            if (listener != null) listener.onIncomingCall(call, caller);
+            else IncomingCallAlerts.show(context, call, caller);
+        });
+        target.on("call:ended", args -> {
+            if (args.length > 0 && args[0] instanceof JSONObject) {
+                JSONObject call = ((JSONObject) args[0]).optJSONObject("call");
+                if (call != null) IncomingCallAlerts.cancel(context, call.optLong("id"));
+            }
         });
     }
 
@@ -229,6 +267,8 @@ final class SharedSocketManager {
     void setConversationActivityListener(ConversationActivityListener listener) {
         conversationActivityListener = listener;
     }
+    void setThemeListener(ThemeListener listener) { themeListener = listener; }
+    void setBlockListener(BlockListener listener) { blockListener = listener; }
     void claimChat(Object owner) { chatOwner = owner; }
     void setMessageListener(MessageListener listener) { messageListener = listener; }
     void setTypingListener(TypingListener listener) { typingListener = listener; }
@@ -254,6 +294,8 @@ final class SharedSocketManager {
         readListener = null;
         accessListener = null;
         conversationActivityListener = null;
+        themeListener = null;
+        blockListener = null;
     }
 
     void joinConversation(Object owner, long conversationId) {

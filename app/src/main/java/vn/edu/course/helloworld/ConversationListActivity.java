@@ -230,14 +230,18 @@ public class ConversationListActivity extends AppCompatActivity {
     }
 
     private void filterConversations(String query) {
+        List<ChatApi.ConversationDto> visible = new ArrayList<>();
+        for (ChatApi.ConversationDto conversation : allConversations) {
+            visible.add(conversation);
+        }
         if (query.isEmpty()) {
-            adapter.setData(allConversations);
-            emptyText.setVisibility(allConversations.isEmpty() ? View.VISIBLE : View.GONE);
+            adapter.setData(visible);
+            emptyText.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
             return;
         }
         String lower = query.toLowerCase();
         List<ChatApi.ConversationDto> filtered = new ArrayList<>();
-        for (ChatApi.ConversationDto c : allConversations) {
+        for (ChatApi.ConversationDto c : visible) {
             if (c.displayName().toLowerCase().contains(lower)) filtered.add(c);
         }
         adapter.setData(filtered);
@@ -561,17 +565,30 @@ public class ConversationListActivity extends AppCompatActivity {
             String preview = "";
             if (conv.lastMessage != null && conv.lastMessage.content != null) {
                 String sender = conv.lastMessage.senderName != null ? conv.lastMessage.senderName : "";
-                if ("STICKER".equals(conv.lastMessage.type)) {
+                if (!"GROUP".equals(conv.type) && targetId > 0 && conv.lastMessage.senderId == targetId
+                        && savedNick != null && !savedNick.trim().isEmpty() && !"null".equalsIgnoreCase(savedNick.trim())) {
+                    sender = savedNick.trim();
+                }
+                String msgType = conv.lastMessage.type != null ? conv.lastMessage.type : "";
+                String content = conv.lastMessage.content;
+                boolean isMediaPath = content.startsWith("/api/v1/media/files/") || content.startsWith("/uploads/");
+                if ("STICKER".equals(msgType)) {
                     preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_sticker)
                             : h.itemView.getContext().getString(R.string.message_preview_from_sticker, sender);
-                } else if ("IMAGE".equals(conv.lastMessage.type)) {
+                } else if ("IMAGE".equals(msgType) || (isMediaPath && content.matches("(?i).*\\.(png|jpe?g|webp|gif|avif)$"))) {
                     preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_image)
                             : h.itemView.getContext().getString(R.string.message_preview_from_image, sender);
-                } else if ("AUDIO".equals(conv.lastMessage.type)) {
+                } else if ("AUDIO".equals(msgType) || (isMediaPath && content.matches("(?i).*\\.(m4a|mp3|wav|ogg|aac|webm)$"))) {
                     preview = sender.isEmpty() ? h.itemView.getContext().getString(R.string.message_preview_audio)
                             : h.itemView.getContext().getString(R.string.message_preview_from_audio, sender);
+                } else if ("VIDEO".equals(msgType)) {
+                    preview = sender.isEmpty() ? "[Video]" : sender + ": [Video]";
+                } else if ("FILE".equals(msgType) || isMediaPath) {
+                    preview = sender.isEmpty() ? "[Tệp đính kèm]" : sender + ": [Tệp đính kèm]";
+                } else if ("CALL".equals(msgType)) {
+                    preview = sender.isEmpty() ? "[Cuộc gọi]" : sender + ": [Cuộc gọi]";
                 } else {
-                    preview = sender.isEmpty() ? conv.lastMessage.content : sender + ": " + conv.lastMessage.content;
+                    preview = sender.isEmpty() ? content : sender + ": " + content;
                 }
             } else if (conv.lastMessage != null && conv.lastMessage.deleted) {
                 preview = h.itemView.getContext().getString(R.string.message_deleted);
