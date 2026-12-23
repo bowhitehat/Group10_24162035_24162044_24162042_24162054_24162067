@@ -1,26 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/statusRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/zolo_background"
-    android:orientation="vertical">
+    android:background="@color/zolo_background">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
-        <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:text="@string/tv1_status_title" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold" />
-    </LinearLayout>
+    <ImageButton android:id="@+id/backButton" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/content_back" android:padding="12dp" android:src="@drawable/ic_arrow_back"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView android:id="@+id/statusTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/tv1_status_title" android:textColor="@color/zolo_text" android:textSize="22sp" android:textStyle="bold"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="12dp"
+        app:layout_constraintStart_toEndOf="@id/backButton"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/backButton"
+        app:layout_constraintBottom_toBottomOf="@id/backButton" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        app:layout_constraintTop_toBottomOf="@id/backButton"
+        android:layout_marginTop="8dp"
+        app:layout_constraintBottom_toBottomOf="parent"
         android:fillViewport="true">
 
         <vn.edu.course.helloworld.AdaptiveColumn
@@ -37,13 +42,53 @@
                 android:layout_marginTop="10dp"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_brand_gradient" android:gravity="center_vertical" android:orientation="horizontal" android:padding="20dp">
-                    <TextView android:id="@+id/statusPreviewEmoji" android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_circle_soft" android:gravity="center" android:text="@string/tv1_status_emoji_default" android:textSize="24sp" />
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
-                        <TextView android:id="@+id/statusPreviewText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tv1_status_prompt" android:textColor="@color/white" android:textSize="17sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/statusPreviewPresence" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/tv1_status_active" android:textColor="#E9E8FF" android:textSize="12sp" />
-                    </LinearLayout>
-                </LinearLayout>
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_brand_gradient"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:id="@+id/statusPreviewEmoji"
+                        android:layout_width="54dp"
+                        android:layout_height="54dp"
+                        android:background="@drawable/bg_circle_soft"
+                        android:gravity="center"
+                        android:text="@string/tv1_status_emoji_default"
+                        android:textSize="24sp"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent" />
+
+                    <TextView
+                        android:id="@+id/statusPreviewText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:text="@string/tv1_status_prompt"
+                        android:textColor="@color/white"
+                        android:textSize="17sp"
+                        android:textStyle="bold"
+                        app:layout_constraintStart_toEndOf="@id/statusPreviewEmoji"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toTopOf="@id/statusPreviewPresence"
+                        app:layout_constraintVertical_chainStyle="packed" />
+
+                    <TextView
+                        android:id="@+id/statusPreviewPresence"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/tv1_status_active"
+                        android:textColor="#E9E8FF"
+                        android:textSize="12sp"
+                        app:layout_constraintStart_toEndOf="@id/statusPreviewEmoji"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toBottomOf="@id/statusPreviewText"
+                        app:layout_constraintBottom_toBottomOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:baselineAligned="false" android:orientation="horizontal">
@@ -75,4 +120,4 @@
             <com.google.android.material.button.MaterialButton android:id="@+id/clearStatusButton" style="@style/Widget.Zolo.Button.Tonal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="@string/tv1_status_clear" android:textColor="@color/zolo_coral" />
         </vn.edu.course.helloworld.AdaptiveColumn>
     </ScrollView>
-</LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
