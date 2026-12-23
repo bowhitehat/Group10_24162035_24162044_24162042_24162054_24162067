@@ -27,9 +27,25 @@ let announcedName = peerName;
 
 find('peerName').textContent = peerName;
 const filterPicker = find('videoFilter');
+const allowedFilters = new Set([...filterPicker.options].map(option => option.value));
+const sanitizeFilter = value => (allowedFilters.has(value) ? value : 'none');
+
+function syncLocalFilter() {
+  find('localVideo').style.filter = videoFilter;
+}
+
+function sendFilterToPeer(id) {
+  if (peers.has(Number(id))) {
+    send(id, { type: 'video-filter', filter: videoFilter });
+  }
+}
+
 filterPicker.onchange = () => {
-  videoFilter = filterPicker.value;
-  document.querySelectorAll('video').forEach(video => { video.style.filter = videoFilter; });
+  videoFilter = sanitizeFilter(filterPicker.value);
+  syncLocalFilter();
+  for (const id of peers.keys()) {
+    sendFilterToPeer(id);
+  }
 };
 find('peerAvatar').textContent = initials(peerName);
 find('incomingControls').hidden = !incoming;
@@ -70,7 +86,7 @@ socket.on('connect', async () => {
     try {
       if (!await openMedia()) return;
       if (!socket.connected) throw new Error('Mất kết nối với máy chủ');
-      socket.emit('call:initiate', {
+    socket.emit(params.get('room')==='true' ? 'call:room-join' : 'call:initiate', {
         conversationId: Number(params.get('convId')) || null,
         targetUserId: Number(params.get('targetUserId')) || null,
         type: videoCall ? 'VIDEO' : 'AUDIO',
@@ -100,12 +116,16 @@ socket.on('call:ready', ({ call: active, iceServers = [], iceTransportPolicy }) 
   transportPolicy = turnServers.length && iceTransportPolicy === 'relay' ? 'relay' : 'all';
   call = active;
   accepted = true;
+  window.AndroidBridge?.callStarted?.();
+  find("inviteBtn").disabled = !call.isGroup;
   if (call.status === 'ACTIVE' && !timer) showConnectingMedia();
   if (call.isGroup) {
-    announcedName = incoming ? 'Video nhóm UniSpace' : peerName;
+    announcedName = call.groupName || (params.get('room') === 'true' ? peerName : 'Cuộc gọi nhóm') || 'Cuộc gọi nhóm';
     find('peerName').textContent = announcedName;
+    find('peerAvatar').textContent = initials(announcedName);
     find('waitingText').textContent = 'Đang chờ thành viên tham gia';
   }
+  updateParticipants();
 });
 socket.on('call:peer-joined', async ({ call: active, userId }) => {
   if (call?.id !== active.id || !stream || closed) return;
@@ -121,9 +141,10 @@ async function sendOffer(userId, peer, restart = false) {
   if (connection.signalingState !== 'stable' || peer.makingOffer) return false;
   peer.makingOffer = true;
   try {
-    peer.video ??= connection.addTransceiver(stream.getVideoTracks()[0] ?? 'video', { direction: 'sendrecv' });
+    peer.video ??= connection.addTransceiver(window.currentOutgoingVideo?.() ?? stream.getVideoTracks()[0] ?? 'video', { direction: 'sendrecv' });
     await connection.setLocalDescription(await connection.createOffer({ iceRestart: restart }));
     send(userId, connection.localDescription);
+    sendFilterToPeer(userId);
     return true;
   } catch (error) {
     showPeerError(error);
@@ -133,9 +154,13 @@ async function sendOffer(userId, peer, restart = false) {
   }
 }
 
+let wasDeclined = false;
 socket.on('call:peer-left', ({ userId }) => dropPeer(userId));
 socket.on('call:declined', ({ callId }) => {
-  if (call?.id === Number(callId)) finish('Cuộc gọi đã bị từ chối');
+  if (call?.id === Number(callId)) {
+    wasDeclined = true;
+    finish('Cuộc gọi đã bị từ chối');
+  }
 });
 socket.on('call:ended', ({ call: ended }) => {
   if (call?.id === ended?.id) finish('Cuộc gọi đã kết thúc');
@@ -151,9 +176,16 @@ socket.on('call:signal', ({ callId, senderId, signal }) => {
       peer.cameraEnabled = signal.enabled;
       if (peer.tile) {
         const video = peer.remoteVideo;
-        peer.tile.hidden = !signal.enabled || video.srcObject.getVideoTracks()[0].muted
-          || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
+        peer.tile.hidden = !signal.enabled || !video || video.srcObject.getVideoTracks()[0]?.muted
+          || video?.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
         updateParticipants();
+      }
+      return;
+    }
+    if (signal.type === 'video-filter') {
+      peer.videoFilter = sanitizeFilter(signal.filter);
+      if (peer.remoteVideo) {
+        peer.remoteVideo.style.filter = peer.videoFilter;
       }
       return;
     }
@@ -176,10 +208,11 @@ socket.on('call:signal', ({ callId, senderId, signal }) => {
       peer.video = connection.getTransceivers().find(item => item.mid !== null && item.receiver.track.kind === 'video');
       if (peer.video) {
         peer.video.direction = 'sendrecv';
-        await peer.video.sender.replaceTrack(stream.getVideoTracks()[0] ?? null);
+        await peer.video.sender.replaceTrack(window.currentOutgoingVideo?.() ?? stream.getVideoTracks()[0] ?? null);
       }
       await connection.setLocalDescription(await connection.createAnswer());
       send(senderId, connection.localDescription);
+      sendFilterToPeer(senderId);
     }
   }).catch(showPeerError);
 });
@@ -263,6 +296,7 @@ function getPeer(id) {
     if (connection.connectionState === 'connected') {
       clearTimeout(peer.retryWatchdog);
       peer.retryWatchdog = null;
+      sendFilterToPeer(id);
       updateParticipants();
       if (peer.audio && !peer.audio.paused) startTimer();
     }
@@ -279,7 +313,9 @@ function getPeer(id) {
     const media = document.createElement(track.kind === 'video' ? 'video' : 'audio');
     media.autoplay = true;
     media.playsInline = true;
-    media.style.filter = videoFilter;
+    if (track.kind === 'video') {
+      media.style.filter = peer.videoFilter || 'none';
+    }
     media.srcObject = new MediaStream([track]);
     if (track.kind === 'audio') {
       media.muted = false;
@@ -297,6 +333,7 @@ function getPeer(id) {
 
     peer.remoteVideo = media;
     media.muted = true;
+    peer.tile?.remove();
     const tile = document.createElement('figure');
     tile.className = 'tile';
     tile.hidden = true;
@@ -349,7 +386,8 @@ function removePeerAudio(peer) {
 }
 
 function updateParticipants() {
-  const visible = tiles.querySelectorAll(".tile:not([hidden])").length;
+  if(typeof arrangeCallTiles === 'function') arrangeCallTiles();
+  const visible = tiles.querySelectorAll(".tile:not([hidden]), .self-preview:not([hidden])").length;
   tiles.hidden = !visible;
   find('waiting').hidden = Boolean(visible);
   const connected = [...peers.values()].filter(peer => peer.connection.connectionState === 'connected').length;
@@ -385,6 +423,7 @@ function showPeerError(error) { console.warn('WebRTC:', error); }
 
 async function leave(decline) {
   if (closed) return;
+  if (decline) wasDeclined = true;
   if (call && socket.connected) {
     await new Promise(resolve => socket.timeout(1500).emit(decline ? 'call:decline' : 'call:end', { callId: call.id }, resolve));
   }
@@ -399,17 +438,20 @@ function formatCallDuration(milliseconds) {
 function sendCallSummary() {
   // The initiator writes one summary message; it is then delivered to both
   // participants through the normal chat stream, avoiding duplicate entries.
-  if (callSummarySent || incoming || !callStartedAt || !authToken) return Promise.resolve();
+  if (callSummarySent || incoming || !authToken) return Promise.resolve();
   const conversationId = Number(params.get('convId'));
   if (!conversationId) return Promise.resolve();
   callSummarySent = true;
-  const started = new Date(callStartedAt);
+  const started = new Date(callStartedAt || Date.now());
   const type = videoCall ? 'video' : 'thoại';
   const startedText = started.toLocaleString('vi-VN', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   });
-  const content = `Cuộc gọi ${type} · Bắt đầu ${startedText} · Thời lượng ${formatCallDuration(Date.now() - callStartedAt)}`;
+  const outcome = callStartedAt
+    ? `Thời lượng ${formatCallDuration(Date.now() - callStartedAt)}`
+    : (wasDeclined ? 'Đã bị từ chối' : 'Không có phản hồi');
+  const content = `Cuộc gọi ${type} · Bắt đầu ${startedText} · ${outcome}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2500);
   return fetch(`/api/v1/conversations/${conversationId}/messages`, {
@@ -429,6 +471,7 @@ function sendCallSummary() {
 function finish(message) {
   if (closed) return;
   closed = true;
+  window.cleanupCallTools?.();
   const summary = sendCallSummary();
   clearInterval(timer);
   stream?.getTracks().forEach(track => track.stop());
@@ -463,11 +506,82 @@ find('endCallBtn').onclick = () => leave(incoming && !accepted);
 find('toggleMicBtn').onclick = event => toggle(stream?.getAudioTracks()[0], event.currentTarget);
 function updateCameraButton() {
   const enabled = Boolean(stream?.getVideoTracks()[0]);
+  const localVideo = find('localVideo');
   find('toggleCamBtn').setAttribute('aria-pressed', String(enabled));
   find('cameraLabel').textContent = enabled ? 'Tắt camera' : 'Bật video';
-  find('localVideo').srcObject = enabled ? stream : null;
+  localVideo.srcObject = enabled ? stream : null;
+  localVideo.classList.toggle('back-camera', enabled && cameraFacingMode === 'environment');
+  syncLocalFilter();
   find('selfPreview').hidden = !enabled;
   find('flipCameraBtn').disabled = !enabled;
+  if(call && !closed) updateParticipants();
+}
+
+const waitMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function pickTargetVideoDevice(devices, targetFacing, excludeDeviceId) {
+  const cameras = devices.filter(device => device.kind === 'videoinput');
+  const others = cameras.filter(device => !excludeDeviceId || device.deviceId !== excludeDeviceId);
+  if (!others.length) return null;
+
+  const isBackLabel = label => /\b(back|rear|environment|camera\s*0|camera2\s*0)\b/i.test(label);
+  const isFrontLabel = label => /\b(front|user|selfie|camera\s*1|camera2\s*1)\b/i.test(label);
+  const isSecondaryLens = label => /\b(wide|ultra|macro|tele|depth|ir|bokeh)\b/i.test(label);
+
+  if (targetFacing === 'environment') {
+    return others.find(d => isBackLabel(d.label) && !isSecondaryLens(d.label))
+      || others.find(d => isBackLabel(d.label))
+      || others.find(d => !isFrontLabel(d.label) && !isSecondaryLens(d.label))
+      || others[0];
+  }
+  return others.find(d => isFrontLabel(d.label) && !isSecondaryLens(d.label))
+    || others.find(d => isFrontLabel(d.label))
+    || others.find(d => !isBackLabel(d.label))
+    || others[0];
+}
+
+let cameraPermissionResolve;
+window.onCallCameraPermission = granted => {
+  if (cameraPermissionResolve) {
+    cameraPermissionResolve(granted);
+    cameraPermissionResolve = null;
+  }
+};
+async function ensureCallCameraPermission() {
+  if (!window.AndroidBridge?.requestCallCamera) return;
+  const granted = await new Promise(resolve => {
+    const timeout = setTimeout(()=>{cameraPermissionResolve=null;resolve(false);}, 90000);
+    cameraPermissionResolve = value => {clearTimeout(timeout);resolve(value);};
+    window.AndroidBridge.requestCallCamera();
+  });
+  if (!granted) throw new DOMException('Chưa cấp quyền camera trên thiết bị','NotAllowedError');
+}
+
+async function acquireVideoTrack(facingMode, targetDeviceId = null) {
+  const attempts = [];
+  if (targetDeviceId) {
+    attempts.push({ deviceId: { exact: targetDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } });
+    attempts.push({ deviceId: { exact: targetDeviceId } });
+  }
+  attempts.push({ facingMode: { exact: facingMode }, width: { ideal: 640 }, height: { ideal: 480 } });
+  attempts.push({ facingMode: { ideal: facingMode }, width: { ideal: 640 }, height: { ideal: 480 } });
+  attempts.push({ facingMode: { ideal: facingMode } });
+
+  let lastError;
+  for (const video of attempts) {
+    try {
+      const capture = await navigator.mediaDevices.getUserMedia({ video });
+      const track = capture.getVideoTracks()[0];
+      if (track) return track;
+    } catch (error) {
+      lastError = error;
+      if (error.name === 'NotAllowedError') throw error;
+      if (error.name === 'NotReadableError' || error.name === 'AbortError') {
+        await waitMs(220);
+      }
+    }
+  }
+  throw lastError || new Error('Không tìm thấy camera');
 }
 
 function updateSoundButton() {
@@ -501,15 +615,13 @@ find('toggleCamBtn').onclick = async () => {
   const enabling = !track;
   try {
     if (enabling) {
-      const capture = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      });
-      track = capture.getVideoTracks()[0];
+      await ensureCallCameraPermission();
+      if (closed) return;
+      track = await acquireVideoTrack(cameraFacingMode);
       if (closed) {
         track?.stop();
         return;
       }
-      if (!track) throw new Error('Không tìm thấy camera');
       stream.addTrack(track);
     } else {
       stream.removeTrack(track);
@@ -518,13 +630,21 @@ find('toggleCamBtn').onclick = async () => {
     await Promise.all([...peers].map(async ([id, peer]) => {
       // A peer can leave while a camera permission dialog is open.
       try {
-        if (!peer.video) return;
-        await peer.video.sender.replaceTrack(enabling ? track : null);
+        peer.video ??= peer.connection.getTransceivers().find(item =>
+          item.receiver.track.kind === 'video' && item.direction !== 'stopped');
+        if (!peer.video && enabling) {
+          peer.video = peer.connection.addTransceiver(track, {direction:'sendrecv'});
+          if (peer.offerer) await sendOffer(id, peer);
+          else send(id, {type:'ice-restart-request'});
+        } else if (peer.video) {
+          await peer.video.sender.replaceTrack(enabling ? track : null);
+        }
         send(id, { type: 'camera-state', enabled: enabling });
       } catch (error) {
         if (peers.has(id)) showPeerError(error);
       }
     }));
+    if (enabling) updateParticipants();
   } catch (error) {
     const cameraProblem = {
       NotAllowedError: 'Chưa cấp quyền camera trên thiết bị',
@@ -544,17 +664,34 @@ find('flipCameraBtn').onclick = async () => {
   const button = find('flipCameraBtn');
   button.disabled = true;
   const previous = stream.getVideoTracks()[0];
+  const previousDeviceId = previous.getSettings?.().deviceId || null;
   const nextFacingMode = cameraFacingMode === 'environment' ? 'user' : 'environment';
+  let stoppedPrevious = false;
   try {
-    const capture = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: nextFacingMode }, width: { ideal: 640 }, height: { ideal: 480 } },
-    });
-    const next = capture.getVideoTracks()[0];
-    if (!next) throw new Error('Không tìm thấy camera');
+    const devices = navigator.mediaDevices.enumerateDevices
+      ? await navigator.mediaDevices.enumerateDevices() : [];
+    const videoInputs = devices.filter(device => device.kind === 'videoinput');
+    if (videoInputs.length === 1) {
+      status.textContent = 'Thiết bị chỉ có 1 camera';
+      return;
+    }
+    const targetDevice = pickTargetVideoDevice(devices, nextFacingMode, previousDeviceId);
+    // Stop the active camera track first so Android Camera2 HAL devices that
+    // cannot hold two open camera streams simultaneously allow switching.
     stream.removeTrack(previous);
     previous.stop();
+    stoppedPrevious = true;
+    await waitMs(120);
+
+    const next = await acquireVideoTrack(nextFacingMode, targetDevice?.deviceId);
+    if (closed) {
+      next.stop();
+      return;
+    }
     stream.addTrack(next);
-    cameraFacingMode = nextFacingMode;
+    const reportedFacing = next.getSettings?.().facingMode;
+    cameraFacingMode = (reportedFacing === 'user' || reportedFacing === 'environment')
+      ? reportedFacing : nextFacingMode;
     await Promise.all([...peers].map(async ([id, peer]) => {
       try {
         if (peer.video) await peer.video.sender.replaceTrack(next);
@@ -562,8 +699,22 @@ find('flipCameraBtn').onclick = async () => {
         if (peers.has(id)) showPeerError(error);
       }
     }));
-    updateCameraButton();
+    updateParticipants();
   } catch (error) {
+    if (stoppedPrevious && !closed) {
+      try {
+        const restored = await acquireVideoTrack(cameraFacingMode, previousDeviceId);
+        if (!closed) {
+          stream.addTrack(restored);
+          await Promise.all([...peers].map(async ([id, peer]) => {
+            try { if (peer.video) await peer.video.sender.replaceTrack(restored); }
+            catch (e) { if (peers.has(id)) showPeerError(e); }
+          }));
+        } else {
+          restored.stop();
+        }
+      } catch (_) {}
+    }
     status.textContent = error.name === 'NotAllowedError'
       ? 'Chưa cấp quyền camera trên thiết bị' : (error.message || 'Không thể đổi camera');
   } finally {

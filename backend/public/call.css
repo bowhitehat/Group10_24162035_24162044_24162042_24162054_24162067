@@ -1,4 +1,6 @@
 :root {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   color-scheme: dark;
   font-family: system-ui, sans-serif;
   color: #f5f2ff;
@@ -77,6 +79,37 @@ time {
   font-weight: 750;
 }
 .tiles { display: grid; height: 100%; gap: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.header-action { border: 0; background: #332747; color: white; border-radius: 50%; width: 44px; height: 44px; font-size: 30px; flex-shrink: 0; }
+.pin-peer { position: absolute; bottom: 8px; right: 8px; border: 1px solid #b9a4dc; background: #20182dcc; color: white; border-radius: 12px; padding: 8px 12px; min-height: 40px; }
+.tiles.has-pin { grid-template-columns: repeat(2,minmax(0,1fr)) !important; grid-template-rows: minmax(0,2fr) !important; grid-auto-rows: minmax(70px,1fr); overflow-y: auto; }
+.tiles.has-pin .pinned { grid-column: 1 / -1; grid-row: 1; min-height: 140px; }
+.tile.screen-locked { background: black !important; }
+.tile.screen-locked video { visibility: hidden; }
+.tile.screen-locked::before { content: 'Màn hình đang khóa' !important; background: black !important; position: absolute; inset: 0; display: grid; place-items: center; color: #ccc; }
+#moreDialog { width: min(400px,94vw); max-height: 80dvh; overflow: auto; border-radius: 20px; border: 1px solid #736087; background: #251b35; color: white; padding: 20px; }
+#moreDialog::backdrop { background: #080312aa; }
+#moreActions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+#moreDialog button { min-height: 44px; border-radius: 12px; border: 0; padding: 10px; background: #45345f; color: white; }
+#networkWarning { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); background: #7d3c0c; color: #fff2cc; border-radius: 14px; padding: 8px 14px; z-index: 20; }
+body.call-pip .call-header, body.call-pip .dock, body.call-pip .pin-peer, body.call-pip #networkWarning { display: none; }
+body.call-pip .call-shell { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; display: block; padding: 0; gap: 0; }
+body.call-pip .stage { width: 100%; height: 100%; border: 0; border-radius: 0; }
+body.call-pip .tiles { width: 100%; height: 100%; padding: 0; }
+body.call-pip .tile { min-width: 0; min-height: 0; }
+.group-call .tiles { gap: 8px; padding: 6px; box-sizing: border-box; }
+.group-call .tile, .group-call .self-preview { min-height: 0; min-width: 0; border-radius: 14px; }
+.group-call .self-preview { position: relative; inset: auto; width: 100%; height: 100%; aspect-ratio: auto; box-shadow: none; border: 0; }
+.group-call .camera-off video { visibility: hidden; }
+.group-call .camera-off::before { content: 'Camera đang tắt'; position: absolute; inset: 0; display: grid; place-items: center; color: #d9d0ef; font-size: 13px; background: radial-gradient(circle at 50% 40%, #554078, #21182f); }
+#inviteDialog { box-sizing: border-box; width: min(420px, 94vw); max-height: 80dvh; overflow: auto; color: #f7f3ff; background: #241b35; border: 1px solid #695585; border-radius: 22px; padding: 20px; }
+#inviteDialog::backdrop { background: #080312aa; }
+.invite-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.invite-heading h2 { font-size: 20px; }
+#inviteHint, #inviteStatus { font-size: 14px; line-height: 1.5; }
+#inviteSearch { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #79678e; background: #171020; color: white; }
+.invite-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #59456d; }
+#inviteDialog button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 12px; color: #211333; background: #d9c3ff; }
+#inviteDialog button:disabled { opacity: .55; }
 .tiles:not(:has(> .tile:not([hidden]) ~ .tile:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
 .tile, .self-preview { margin: 0; position: relative; background: #241935; overflow: hidden; }
 video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -91,6 +124,7 @@ video { display: block; width: 100%; height: 100%; object-fit: cover; }
   box-shadow: 0 6px 20px #0008;
 }
 .self-preview video { transform: scaleX(-1); }
+.self-preview video.back-camera { transform: none; }
 .self-preview.camera-off video { visibility: hidden; }
 figcaption {
   position: absolute;

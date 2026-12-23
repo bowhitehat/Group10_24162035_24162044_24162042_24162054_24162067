@@ -2,21 +2,25 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Zolo Call</title>
   <link rel="stylesheet" href="/web/call.css">
   <script src="/socket.io/socket.io.js" defer></script>
   <script src="/web/call.js" defer></script>
+  <script src="/web/call-invites.js" defer></script>
+  <script src="/web/call-tools.js" defer></script>
 </head>
 <body>
   <main class="call-shell">
     <header class="call-header">
+      <button id="minimizeCall" class="header-action" type="button" aria-label="Thu nhỏ cuộc gọi">‹</button>
       <span class="brand" aria-hidden="true">Z</span>
       <div class="call-heading">
         <h1 id="peerName">Zolo</h1>
         <p id="callStatusText" role="status">Đang kết nối…</p>
       </div>
       <time id="timer" hidden>00:00</time>
+      <button id="moreCall" class="header-action" type="button" aria-label="Thêm lựa chọn" aria-expanded="false">⋮</button>
     </header>
 
     <section class="stage" id="stage" aria-label="Người tham gia">
@@ -38,6 +42,7 @@
         <button class="control accept" id="acceptCallBtn" type="button"><span aria-hidden="true">☎</span>Tham gia</button>
       </div>
       <div class="controls" id="activeControls">
+        <button class="control" id="inviteBtn" type="button" disabled><span aria-hidden="true">＋</span>Thêm người</button>
         <button class="control" id="toggleMicBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">🎙</span>Micro</button>
         <button class="control" id="toggleCamBtn" type="button" aria-pressed="false" disabled><span aria-hidden="true">▣</span><span class="control-label" id="cameraLabel">Bật video</span></button>
         <button class="control" id="flipCameraBtn" type="button" disabled><span aria-hidden="true">↻</span>Đổi camera</button>
@@ -58,5 +63,16 @@
       </div>
     </footer>
   </main>
+  <div id="networkWarning" role="status" hidden>Kết nối yếu</div>
+  <dialog id="moreDialog" aria-label="Lựa chọn cuộc gọi">
+    <div class="invite-heading"><h2>Thêm</h2><button id="closeMore" type="button" aria-label="Đóng">×</button></div>
+    <div id="moreActions"></div>
+    <p id="moreStatus" role="status"></p>
+  </dialog>
+  <dialog id="inviteDialog" aria-labelledby="inviteTitle">
+    <div class="invite-heading"><h2 id="inviteTitle">Thêm vào cuộc gọi</h2><button id="closeInvite" type="button" aria-label="Đóng">×</button></div>
+    <p id="inviteHint"></p><input id="inviteSearch" type="search" placeholder="Tìm theo tên" aria-label="Tìm thành viên">
+    <p id="inviteStatus" role="status"></p><div id="inviteList"></div>
+  </dialog>
 </body>
 </html>
