@@ -272,7 +272,7 @@ public class ConversationListActivity extends AppCompatActivity {
         selectedConversationId = conv.id;
         adapter.selectedId = conv.id;
         adapter.notifyDataSetChanged();
-        long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
+        long targetId = "DIRECT".equals(conv.type) && !conv.otherMembers.isEmpty() ? conv.otherMembers.get(0).id : 0;
         android.content.SharedPreferences sp = getSharedPreferences("zolo_chat_nicknames", MODE_PRIVATE);
         String savedNick = sp.getString("nick_" + conv.id, null);
         if ((savedNick == null || savedNick.trim().isEmpty() || "null".equalsIgnoreCase(savedNick.trim())) && targetId > 0) {
@@ -536,7 +536,7 @@ public class ConversationListActivity extends AppCompatActivity {
             ChatApi.ConversationDto conv = items.get(pos);
             h.itemView.setActivated(conv.id == selectedId);
             h.itemView.setBackgroundResource(R.drawable.adaptive_conversation_background);
-            long targetId = conv.otherMembers.isEmpty() ? 0 : conv.otherMembers.get(0).id;
+            long targetId = "DIRECT".equals(conv.type) && !conv.otherMembers.isEmpty() ? conv.otherMembers.get(0).id : 0;
             android.content.SharedPreferences sp = h.itemView.getContext()
                     .getSharedPreferences("zolo_chat_nicknames", Context.MODE_PRIVATE);
             String savedNick = sp.getString("nick_" + conv.id, null);

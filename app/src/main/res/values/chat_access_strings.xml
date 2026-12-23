@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_access_checking">Đang kiểm tra quyền gửi tin…</string>
+    <string name="chat_access_retry">Chưa tải được quyền gửi tin. Chạm để thử lại.</string>
+</resources>

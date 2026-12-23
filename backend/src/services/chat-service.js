@@ -105,7 +105,8 @@ export class ChatService {
   async listConversations(userId, { archived = false } = {}) {
     const [rows] = await this.pool.query(`
       SELECT
-        c.id, c.type, c.title, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+        c.id, c.type, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+        CASE WHEN ch.id IS NOT NULL THEN CONCAT(s.name, ' · #', ch.name) ELSE c.title END AS title,
         c.last_message_at, c.created_at,
         ch.space_id, ch.id AS channel_id,
         m.role AS member_role, m.last_read_at,
@@ -121,10 +122,14 @@ export class ChatService {
       JOIN conversation_members m
         ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
       LEFT JOIN channels ch ON ch.conversation_id = c.id
+      LEFT JOIN spaces s ON s.id = ch.space_id
       WHERE c.deleted_at IS NULL
-        -- Group conversations are the backing timeline of a UniSpace channel,
-        -- never a second standalone entry in the ordinary chat inbox.
-        AND (c.type <> 'GROUP' OR ch.id IS NULL)
+        -- Surface the existing channel timeline once it has visible messages.
+        -- Keep empty/PIN-locked channels out of the inbox; never create a second group.
+        AND (ch.id IS NULL OR EXISTS (
+          SELECT 1 FROM messages inbox_msg WHERE inbox_msg.conversation_id = c.id
+            AND inbox_msg.deleted_at IS NULL AND ${historySql('inbox_msg.id')}
+        ))
         AND ${archived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'}
       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC
       LIMIT 100
@@ -273,12 +278,14 @@ export class ChatService {
   async getConversation(convId, userId) {
     const access = await this._assertMember(convId, userId);
     const [rows] = await this.pool.query(
-      `SELECT c.id, c.type, c.title, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+      `SELECT c.id, c.type, c.avatar_url, c.direct_key, c.is_locked, c.archived_at,
+              CASE WHEN ch.id IS NOT NULL THEN CONCAT(s.name, ' · #', ch.name) ELSE c.title END AS title,
               c.theme_bg_color, c.theme_bubble_color, c.wallpaper_url,
               c.last_message_at, c.created_at,
               ch.space_id, ch.id AS channel_id
        FROM conversations c
        LEFT JOIN channels ch ON ch.conversation_id = c.id
+       LEFT JOIN spaces s ON s.id = ch.space_id
        WHERE c.id = ? AND c.deleted_at IS NULL`,
       [convId]
     );

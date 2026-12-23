@@ -134,6 +134,8 @@ public class ChatActivity extends AppCompatActivity {
     private EditText inputField;
     private ImageButton sendButton;
     private volatile boolean channelCanSend = true;
+    private volatile boolean channelAccessKnown = true;
+    private volatile boolean channelAccessLoadFailed;
     private long channelAccessRevision;
     private ImageButton attachButton;
     private ImageButton voiceButton;
@@ -258,6 +260,7 @@ public class ChatActivity extends AppCompatActivity {
                 ? convName.trim() : getString(R.string.chat_default_title);
         spaceId = getIntent().getLongExtra(EXTRA_SPACE_ID, 0);
         channelCanSend = spaceId <= 0;
+        channelAccessKnown = spaceId <= 0;
         sourceMessageId = getIntent().getLongExtra(EXTRA_SOURCE_MESSAGE_ID, 0);
         sourceNavigationActive = sourceMessageId > 0;
         followingLatest = !sourceNavigationActive;
@@ -520,7 +523,7 @@ public class ChatActivity extends AppCompatActivity {
 
         if (audioCallButton != null) {
             audioCallButton.setOnClickListener(v -> {
-                if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+                if (!channelCanSend) { Toast.makeText(this, channelBlockedRes(), Toast.LENGTH_SHORT).show(); return; }
                 if (isBlockedByMe || isBlockedByOther) {
                     Toast.makeText(this, R.string.chat_messages_blocked, Toast.LENGTH_SHORT).show();
                     return;
@@ -531,7 +534,7 @@ public class ChatActivity extends AppCompatActivity {
 
         if (videoCallButton != null) {
             videoCallButton.setOnClickListener(v -> {
-                if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+                if (!channelCanSend) { Toast.makeText(this, channelBlockedRes(), Toast.LENGTH_SHORT).show(); return; }
                 if (isBlockedByMe || isBlockedByOther) {
                     Toast.makeText(this, R.string.chat_messages_blocked, Toast.LENGTH_SHORT).show();
                     return;
@@ -643,7 +646,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void uploadAndSendCustomSticker(String id) {
-        if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+        if (!channelCanSend) { Toast.makeText(this, channelBlockedRes(), Toast.LENGTH_SHORT).show(); return; }
         if (uploadingCustomSticker) { Toast.makeText(this, R.string.sticker_send_wait, Toast.LENGTH_SHORT).show(); return; }
         if (myUserId != LocalStickerStore.currentOwner(this)) return;
         uploadingCustomSticker = true;
@@ -1448,14 +1451,21 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void fetchConversationDetails() {
+        if (!channelAccessKnown) {
+            channelAccessLoadFailed = false;
+            updateBlockUi();
+        }
         long requestedAccessRevision = channelAccessRevision;
         long requestedCacheAccessRevision = chatCache.conversationAccessRevision(conversationId);
         ZoloApi.IO.execute(() -> {
             try {
                 ChatApi.ConversationDto conv = chatApi.getConversation(conversationId);
                 if (conv != null) {
-                    if (!chatCache.confirmConversationAccess(conversationId, requestedCacheAccessRevision)) return;
-                    chatCache.saveConversation(conv);
+                    if (chatCache.isAvailable()) {
+                        if (!chatCache.confirmConversationAccess(conversationId, requestedCacheAccessRevision)) return;
+                        chatCache.saveConversation(conv);
+                    }
+                    if (spaceId <= 0 && conv.spaceId > 0) spaceId = conv.spaceId;
                     isDirectConversation = "DIRECT".equals(conv.type) && conv.spaceId == 0;
                     runOnUiThread(() -> {
                         if (audioCallButton != null) audioCallButton.setVisibility(View.VISIBLE);
@@ -1549,15 +1559,22 @@ public class ChatActivity extends AppCompatActivity {
                     final boolean shouldShowAddFriend = showAddFriend;
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed() || !isCurrentChatSession()) return;
-                        if (channelAccessRevision == requestedAccessRevision) channelCanSend = conv.canSend;
+                        if (channelAccessRevision == requestedAccessRevision) {
+                            channelCanSend = conv.canSend;
+                            channelAccessKnown = true;
+                            channelAccessLoadFailed = false;
+                        }
                         updateAddFriendSubtitle(shouldShowAddFriend);
                         updateBlockUi();
                     });
                 }
             } catch (Exception error) {
-                if (error instanceof CollaborationApi.ApiException
+                if ((error instanceof ZoloApi.ApiException
+                        && (((ZoloApi.ApiException) error).status == 403
+                        || ((ZoloApi.ApiException) error).status == 404))
+                        || (error instanceof CollaborationApi.ApiException
                         && (((CollaborationApi.ApiException) error).status == 403
-                        || ((CollaborationApi.ApiException) error).status == 404)) {
+                        || ((CollaborationApi.ApiException) error).status == 404))) {
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed() || !isCurrentChatSession()
                                 || channelAccessRevision != requestedAccessRevision) return;
@@ -1567,6 +1584,13 @@ public class ChatActivity extends AppCompatActivity {
                                 conversationId, revision));
                         Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
                         finish();
+                    });
+                } else {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || !isCurrentChatSession()
+                                || channelAccessRevision != requestedAccessRevision) return;
+                        channelAccessLoadFailed = true;
+                        updateBlockUi();
                     });
                 }
             }
@@ -1634,10 +1658,13 @@ public class ChatActivity extends AppCompatActivity {
             }
             if (!channelCanSend) {
                 blockedBanner.setVisibility(View.VISIBLE);
-                blockedBannerText.setText(R.string.chat_read_only_banner);
+                blockedBannerText.setText(channelAccessKnown ? R.string.chat_read_only_banner
+                        : channelAccessLoadFailed ? R.string.chat_access_retry : R.string.chat_access_checking);
+                blockedBanner.setOnClickListener(!channelAccessKnown && channelAccessLoadFailed
+                        ? view -> fetchConversationDetails() : null);
                 unblockBannerBtn.setVisibility(View.GONE);
                 inputField.setEnabled(false);
-                inputField.setHint(R.string.chat_read_only);
+                inputField.setHint(channelBlockedRes());
                 sendButton.setEnabled(false);
                 if (attachButton != null) attachButton.setEnabled(false);
                 if (stickerButton != null) stickerButton.setEnabled(false);
@@ -1779,6 +1806,8 @@ public class ChatActivity extends AppCompatActivity {
             if (changedId != conversationId || isFinishing() || isDestroyed() || !isCurrentChatSession()) return;
             channelAccessRevision++;
             channelCanSend = !revoked && canSend;
+            channelAccessKnown = true;
+            channelAccessLoadFailed = false;
             if (revoked) {
                 Toast.makeText(this, R.string.chat_channel_permission_revoked, Toast.LENGTH_LONG).show();
                 finish();
@@ -2320,8 +2349,13 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    private int channelBlockedRes() {
+        return channelAccessKnown ? R.string.chat_read_only
+                : channelAccessLoadFailed ? R.string.chat_access_retry : R.string.chat_access_checking;
+    }
+
     private void sendMessage() {
-        if (!channelCanSend) { Toast.makeText(this, R.string.chat_read_only, Toast.LENGTH_SHORT).show(); return; }
+        if (!channelCanSend) { Toast.makeText(this, channelBlockedRes(), Toast.LENGTH_SHORT).show(); return; }
         if (isRecordingVoice) {
             stopAndSendVoice();
             return;

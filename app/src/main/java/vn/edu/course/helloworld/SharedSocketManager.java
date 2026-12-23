@@ -148,6 +148,10 @@ final class SharedSocketManager {
             Log.d(TAG, "Connected");
             Long conversation = currentConversationId;
             if (conversation != null) emitConversation("join_conversation", conversation);
+            // User-room activity events are not replayed after a network outage.
+            // The visible inbox must REST-sync on every successful reconnect.
+            ConversationActivityListener listener = conversationActivityListener;
+            if (listener != null) listener.onActivity(0);
         });
         target.on(Socket.EVENT_DISCONNECT, args -> Log.d(TAG, "Disconnected"));
         target.on(Socket.EVENT_CONNECT_ERROR,
