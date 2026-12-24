@@ -35,8 +35,10 @@ public class QrCodeView extends View {
     }
 
     private void createMatrix() {
-        setContent("https://zolo.app");
+        clearContent();
     }
+
+    public void clearContent() { matrix = null; invalidate(); }
 
     public void setContent(String content) {
         try {

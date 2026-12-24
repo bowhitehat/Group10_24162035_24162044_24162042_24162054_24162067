@@ -23,6 +23,18 @@
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent" />
 
+    <vn.edu.course.helloworld.NetworkImageView
+        android:id="@+id/convAvatarImage"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:background="@drawable/preview_avatar_tile"
+        android:clipToOutline="true"
+        android:contentDescription="@string/tv1_profile_photo"
+        android:scaleType="centerCrop"
+        app:layout_constraintStart_toStartOf="@id/convAvatarText"
+        app:layout_constraintTop_toTopOf="@id/convAvatarText"
+        app:layout_constraintBottom_toBottomOf="@id/convAvatarText" />
+
     <ImageView
         android:id="@+id/previewConversationGroupIcon"
         android:layout_width="50dp"

@@ -126,7 +126,7 @@ public class AddFriendActivity extends AppCompatActivity {
         binding.profileQrHandle.setText(getString(R.string.tv1_handle, username));
         binding.shareQrButton.setEnabled(false);
         binding.rotateQrButton.setEnabled(false);
-        binding.qrCodeView.setContent("zolo://loading");
+        binding.qrCodeView.clearContent();
         binding.qrCodeView.setContentDescription(getString(R.string.tv1_qr_description, name));
         ZoloApi.IO.execute(() -> {
             try {
@@ -244,11 +244,15 @@ public class AddFriendActivity extends AppCompatActivity {
         String username = UiUtils.text(binding.usernameSearchInput.getText())
                 .replaceFirst("^@", "").toLowerCase(java.util.Locale.ROOT);
         binding.usernameSearchLayout.setError(null);
-        if (!username.matches("[a-z0-9._]{3,40}")) {
+        boolean email = username.contains("@");
+        boolean valid = email
+                ? username.length() <= 100 && android.util.Patterns.EMAIL_ADDRESS.matcher(username).matches()
+                : username.matches("[a-z0-9._]{3,40}");
+        if (!valid) {
             binding.usernameSearchLayout.setError(getString(R.string.tv1_username_rules));
             return;
         }
-        searchUser(username, "USERNAME", true);
+        searchUser(username, email ? "EMAIL" : "USERNAME", true);
     }
 
     private void pickContact() {
@@ -392,6 +396,10 @@ public class AddFriendActivity extends AppCompatActivity {
     private void showRequestDialog() {
         ZoloApi.UserDto user = selectedUser;
         if (user == null || busy) return;
+        if (user.isFriend || user.isSelf) {
+            startActivity(UserProfileActivity.newIntent(this, user.id));
+            return;
+        }
         EditText messageInput = new EditText(this);
         messageInput.setHint(getString(R.string.tv1_message_optional));
         messageInput.setMaxLines(3);

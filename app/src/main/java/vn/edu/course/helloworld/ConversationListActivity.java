@@ -207,10 +207,11 @@ public class ConversationListActivity extends AppCompatActivity {
                 chatCache.replaceConversations(convs, accessChangeGeneration);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || requestVersion != conversationLoadVersion) return;
-                    if (!chatCache.isAvailable()) {
-                        allConversations = convs;
-                        filterConversations(searchInput.getText().toString().trim());
-                    }
+                    // Render the fresh server order immediately. Room remains the
+                    // offline source and will emit the same updated rows after its
+                    // transaction commits.
+                    allConversations = convs;
+                    filterConversations(searchInput.getText().toString().trim());
                     emptyText.setText(R.string.conversation_empty);
                     swipeRefresh.setRefreshing(false);
                 });
@@ -234,6 +235,17 @@ public class ConversationListActivity extends AppCompatActivity {
         for (ChatApi.ConversationDto conversation : allConversations) {
             visible.add(conversation);
         }
+        // Keep newest activity first even when cached rows arrive before the
+        // server refresh, or timestamps have identical millisecond values.
+        visible.sort((left, right) -> {
+            // Empty seeded/demo conversations can have a newer createdAt than
+            // a real chat's last message. They must not bury conversations that
+            // already contain messages in the inbox.
+            int byMessagePresence = Boolean.compare(right.lastMessage != null, left.lastMessage != null);
+            if (byMessagePresence != 0) return byMessagePresence;
+            int byActivity = activityTimestamp(right).compareTo(activityTimestamp(left));
+            return byActivity != 0 ? byActivity : Long.compare(right.id, left.id);
+        });
         if (query.isEmpty()) {
             adapter.setData(visible);
             emptyText.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
@@ -246,6 +258,13 @@ public class ConversationListActivity extends AppCompatActivity {
         }
         adapter.setData(filtered);
         emptyText.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private static String activityTimestamp(ChatApi.ConversationDto conversation) {
+        if (conversation.lastMessageAt != null && !conversation.lastMessageAt.isEmpty()) {
+            return conversation.lastMessageAt;
+        }
+        return "";
     }
 
     @Override protected void onSaveInstanceState(@NonNull Bundle state) {
@@ -550,6 +569,10 @@ public class ConversationListActivity extends AppCompatActivity {
             }
             h.name.setText(name);
 
+            // Direct chats load the other member's profile image. Keep initials visible as fallback.
+            boolean direct = "DIRECT".equals(conv.type);
+            h.avatarImage.setImageUrl(direct ? conv.avatarUrl() : null);
+
             // Avatar initial text — group shows icon 👥
             h.groupIcon.setVisibility("GROUP".equals(conv.type) ? View.VISIBLE : View.GONE);
             h.avatarText.setVisibility("GROUP".equals(conv.type) ? View.INVISIBLE : View.VISIBLE);
@@ -624,10 +647,12 @@ public class ConversationListActivity extends AppCompatActivity {
 
         static class VH extends RecyclerView.ViewHolder {
             TextView avatarText, name, preview, time, badge;
+            NetworkImageView avatarImage;
             View groupIcon;
             VH(@NonNull View v) {
                 super(v);
                 avatarText = v.findViewById(R.id.convAvatarText);
+                avatarImage = v.findViewById(R.id.convAvatarImage);
                 groupIcon = v.findViewById(R.id.previewConversationGroupIcon);
                 name = v.findViewById(R.id.convName);
                 preview = v.findViewById(R.id.convPreview);

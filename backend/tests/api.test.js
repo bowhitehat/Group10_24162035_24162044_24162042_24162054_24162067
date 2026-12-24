@@ -53,6 +53,22 @@ async function registerUser({
 }
 
 describe('Zolo TV1 API', () => {
+  it('resolves QR for existing friends instead of treating the QR as invalid', async () => {
+    const minh = await registerUser();
+    const tran = await registerUser({ email: 'tran@example.com', username: 'bao.tran', deviceUid: 'tran-qr' });
+    const link = await request(app).get('/api/v1/me/profile-link').auth(minh.accessToken, { type: 'bearer' }).expect(200);
+    const invitation = await request(app).post('/api/v1/friends/requests')
+      .auth(tran.accessToken, { type: 'bearer' }).send({ targetUserId: minh.user.id, source: 'QR' }).expect(201);
+    await request(app).post(`/api/v1/friends/requests/${invitation.body.data.id}/accept`)
+      .auth(minh.accessToken, { type: 'bearer' }).expect(200);
+    const friendQr = await request(app).get(`/api/v1/profile-links/${link.body.data.token}`)
+      .auth(tran.accessToken, { type: 'bearer' }).expect(200);
+    expect(friendQr.body.data.isFriend).toBe(true);
+    const friendSearch = await request(app).get('/api/v1/users/search').query({ q: 'minh.nguyen', source: 'QR' })
+      .auth(tran.accessToken, { type: 'bearer' }).expect(200);
+    expect(friendSearch.body.data[0].isFriend).toBe(true);
+  });
+
   it('finds registered accounts by phone, username and QR while enforcing discovery and blocks', async () => {
     const target = await registerUser();
     const seeker = await registerUser({ email: 'seeker@example.com', username: 'search.user', deviceUid: 'search-device' });
@@ -67,10 +83,17 @@ describe('Zolo TV1 API', () => {
       const response = await find('minh.nguyen', source).expect(200);
       expect(response.body.data.map(user => user.id)).toEqual([target.user.id]);
     }
+    expect((await find('minh@example.com', 'EMAIL').expect(200)).body.data).toEqual([]);
+    await repository.updatePrivacy(target.user.id, { discoverableByEmail: true });
+    for (const q of ['minh@example.com', 'MINH@EXAMPLE.COM']) {
+      expect((await find(q, 'EMAIL').expect(200)).body.data.map(user => user.id)).toEqual([target.user.id]);
+    }
+    expect((await find('other@example.com', 'EMAIL').expect(200)).body.data).toEqual([]);
     expect((await find('091234567', 'PHONE').expect(200)).body.data).toEqual([]);
     expect((await find('minh', 'QR').expect(200)).body.data).toEqual([]);
     await find('minh.nguyen', 'UNKNOWN').expect(422);
     for (const [source, q, setting] of [
+      ['EMAIL', 'minh@example.com', 'discoverableByEmail'],
       ['PHONE', '0912345678', 'discoverableByPhone'],
       ['USERNAME', 'minh.nguyen', 'discoverableByUsername'],
       ['QR', 'minh.nguyen', 'discoverableByQr'],
@@ -80,7 +103,7 @@ describe('Zolo TV1 API', () => {
       await repository.updatePrivacy(target.user.id, { [setting]: true });
     }
     await repository.blockUser(target.user.id, seeker.user.id);
-    for (const [q, source] of [['0912345678', 'PHONE'], ['minh.nguyen', 'USERNAME'], ['minh.nguyen', 'QR']]) {
+    for (const [q, source] of [['minh@example.com', 'EMAIL'], ['0912345678', 'PHONE'], ['minh.nguyen', 'USERNAME'], ['minh.nguyen', 'QR']]) {
       expect((await find(q, source).expect(200)).body.data).toEqual([]);
     }
   });

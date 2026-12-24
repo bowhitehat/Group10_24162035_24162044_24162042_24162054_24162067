@@ -44,10 +44,10 @@
     <string name="tv1_search_result_avatar">Search result profile photo</string>
     <string name="tv1_add_friend">Add friend</string>
     <string name="tv1_contacts_tip">💡  You can sync contacts to find people already using Zolo.</string>
-    <string name="tv1_search_username_title">Search by username</string>
-    <string name="tv1_search_username_note">Enter the unique username of the person you want to find.</string>
+    <string name="tv1_search_username_title">Search by username or email</string>
+    <string name="tv1_search_username_note">Enter a username (for example minh.nguyen) or a complete email address.</string>
     <string name="tv1_search_and_add">Find and add friend</string>
-    <string name="tv1_username_privacy_note">Username discovery can be disabled in Privacy. Then the account will not appear in search.</string>
+    <string name="tv1_username_privacy_note">Results depend on whether the person allows discovery by username or email.</string>
     <string name="tv1_blocked_intro">Blocked people cannot send friend requests or view your profile.</string>
     <string name="tv1_blocked_empty">You have not blocked anyone</string>
     <string name="tv1_user_profile_title">Zolo profile</string>
@@ -59,4 +59,6 @@
     <string name="tv1_report">Report</string>
     <string name="tv1_block">Block</string>
     <string name="tv1_search_result_placeholder">Search result</string>
+    <string name="tv1_username_email_tab">Name / Email</string>
+    <string name="tv1_username_email_label">Username or email</string>
 </resources>

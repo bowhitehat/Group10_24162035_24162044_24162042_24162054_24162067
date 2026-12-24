@@ -96,7 +96,7 @@ export class UserService {
     return Promise.all(users.map(async (user) => {
       const privacy = await this.repository.getPrivacy(user.id);
       const isFriend = await this.repository.areFriends(currentUserId, user.id);
-      return applyProfilePrivacy(publicSearchUser(user), privacy, { isFriend });
+      return { ...applyProfilePrivacy(publicSearchUser(user), privacy, { isFriend }), isFriend };
     }));
   }
 

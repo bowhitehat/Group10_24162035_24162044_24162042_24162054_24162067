@@ -44,10 +44,10 @@
     <string name="tv1_search_result_avatar">Ảnh đại diện kết quả tìm kiếm</string>
     <string name="tv1_add_friend">Kết bạn</string>
     <string name="tv1_contacts_tip">💡  Bạn cũng có thể đồng bộ danh bạ để xem những người đã sử dụng Zolo.</string>
-    <string name="tv1_search_username_title">Tìm bằng username</string>
-    <string name="tv1_search_username_note">Nhập @username duy nhất của người bạn muốn kết nối.</string>
+    <string name="tv1_search_username_title">Tìm bằng tên tài khoản hoặc email</string>
+    <string name="tv1_search_username_note">Nhập tên tài khoản (ví dụ minh.nguyen) hoặc địa chỉ email đầy đủ.</string>
     <string name="tv1_search_and_add">Tìm và kết bạn</string>
-    <string name="tv1_username_privacy_note">Username có thể được tắt trong Quyền riêng tư. Khi đó tài khoản sẽ không xuất hiện trong tìm kiếm.</string>
+    <string name="tv1_username_privacy_note">Kết quả phụ thuộc vào quyền tìm bằng tên tài khoản hoặc email của người đó.</string>
     <string name="tv1_blocked_intro">Người bị chặn không thể gửi lời mời kết bạn hoặc xem hồ sơ của bạn.</string>
     <string name="tv1_blocked_empty">Bạn chưa chặn tài khoản nào</string>
     <string name="tv1_user_profile_title">Hồ sơ Zolo</string>
@@ -59,4 +59,6 @@
     <string name="tv1_report">Báo cáo</string>
     <string name="tv1_block">Chặn</string>
     <string name="tv1_search_result_placeholder">Kết quả tìm kiếm</string>
+    <string name="tv1_username_email_tab">Tên / Email</string>
+    <string name="tv1_username_email_label">Tên tài khoản hoặc email</string>
 </resources>

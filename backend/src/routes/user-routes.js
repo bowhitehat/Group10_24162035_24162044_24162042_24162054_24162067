@@ -141,7 +141,7 @@ export function createUserRouter({ userService, requireAuth }) {
     validateQuery(z.object({
       q: z.string().min(2).max(100),
       limit: z.coerce.number().int().min(1).max(50).default(20),
-      source: z.enum(['USERNAME', 'QR', 'PHONE']).default('USERNAME'),
+      source: z.enum(['USERNAME', 'QR', 'PHONE', 'EMAIL']).default('USERNAME'),
     })),
     async (request, response) => {
       const { q, limit, source } = request.validatedQuery;

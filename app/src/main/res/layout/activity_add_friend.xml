@@ -68,7 +68,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="@string/tv1_username_label"
+            android:text="@string/tv1_username_email_tab"
             app:icon="@drawable/ic_add_person" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -367,15 +367,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
-                    android:hint="@string/tv1_username_label"
-                    app:prefixText="@  ">
+                    android:hint="@string/tv1_username_email_label">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/usernameSearchInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="textNoSuggestions"
-                        android:maxLength="40"
+                        android:maxLength="100"
                         android:maxLines="1" />
                 </com.google.android.material.textfield.TextInputLayout>
 

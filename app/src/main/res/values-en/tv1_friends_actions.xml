@@ -11,7 +11,7 @@
     <string name="tv1_renew_confirm">Revoke and create new</string>
     <string name="tv1_renew_done">Old code revoked</string>
     <string name="tv1_phone_min_digits">Enter at least 9 digits</string>
-    <string name="tv1_username_rules">Username needs 3–40 letters, numbers, dots or underscores</string>
+    <string name="tv1_username_rules">Enter a valid email or a username with 3–40 letters, numbers, dots or underscores.</string>
     <string name="tv1_contact_read_failed">Could not read the selected contact</string>
     <string name="tv1_invite_contact_note">Send an invitation to install Zolo by SMS or another app?</string>
     <string name="tv1_later">Later</string>
@@ -19,7 +19,7 @@
     <string name="tv1_sms_invite">Join me on Zolo to chat: https://zolo.app/download</string>
     <string name="tv1_share_invite">Join me on Zolo: https://zolo.app/download</string>
     <string name="tv1_qr_not_found">No account found for this QR code.</string>
-    <string name="tv1_username_not_found">Username not found.</string>
+    <string name="tv1_username_not_found">Account not found or discovery is disabled for this information.</string>
     <string name="tv1_phone_not_found">No account found for this phone number</string>
     <string name="tv1_message_optional">Message (optional)</string>
     <string name="tv1_send_request">Send request</string>
